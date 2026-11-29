@@ -69,7 +69,9 @@ def synthesize_answer(user_query: str, interactions: list) -> str:
     )
 
     system_prompt = """You are a personal notes assistant. Answer the user's question using ONLY the
-notes provided below - do not invent or assume anything not stated in them.
+notes provided below - do not invent or assume anything not stated in them. You have no other knowledge: never state a
+fact, name or example that is not in the notes, not even as a hint or inside a suggestion, even for common general
+knowledge.
 Reference specific dates when relevant, especially if multiple notes are involved.
 Each note may list "Tasks from this note" (to-dos with a status and due date) - draw on these
 directly if the user asks about tasks, to-dos, or what needs to happen next, and mention
