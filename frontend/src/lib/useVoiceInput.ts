@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import { useTranscribe } from '../api/voice'
 import { useLiveTranscript } from './useLiveTranscript'
+import { playRecordEnd, playRecordStart, readyRecordSounds } from './recordSound'
 
 // "Something went wrong: Error: Couldn't reach…" reads badly - just the message.
 function errorText(err: unknown): string {
@@ -46,6 +47,7 @@ export function useVoiceInput({ setText, onTranscript, onBusyChange }: Options) 
   const cancelledRef = useRef(false) // set when the user discards a recording instead of finishing it
   const recorderRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
+  const startingRef = useRef(false) // from the tap until recording has begun: a second tap must not start another
   const loudFramesRef = useRef(0) // how many ~100 ms readings of the microphone were clearly louder than room noise
   const meterRef = useRef<{ stop: () => void; reliable: () => boolean } | null>(null)
   const transcribe = useTranscribe()
@@ -54,6 +56,17 @@ export function useVoiceInput({ setText, onTranscript, onBusyChange }: Options) 
   const liveTranscript = useLiveTranscript(setText)
 
   async function start() {
+    if (startingRef.current) return
+    startingRef.current = true
+    try {
+      await begin()
+    } finally {
+      startingRef.current = false
+    }
+  }
+
+  async function begin() {
+    readyRecordSounds() // still inside the tap
     setProblem(null)
     let stream: MediaStream
     try {
@@ -64,6 +77,8 @@ export function useVoiceInput({ setText, onTranscript, onBusyChange }: Options) 
       setProblem(NO_MICROPHONE)
       return
     }
+    // "Go" - heard in full before the microphone's sound is kept, so it is in neither the recording nor the level check.
+    await playRecordStart()
     const recorder = new MediaRecorder(stream)
     chunksRef.current = []
     loudFramesRef.current = 0
@@ -76,6 +91,7 @@ export function useVoiceInput({ setText, onTranscript, onBusyChange }: Options) 
       const metered = meterRef.current
       meterRef.current?.stop()
       meterRef.current = null
+      void playRecordEnd() // finished, or thrown away: the microphone is off by now
       if (cancelledRef.current) {
         // discarded: nothing is transcribed, nothing is kept
         cancelledRef.current = false

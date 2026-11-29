@@ -484,6 +484,17 @@ body {
   }
 }
 
+/* The label BELOW the button, lined up with its right edge (a button at the top right of a page). */
+@media (hover: hover) {
+  .tip-below:hover::after,
+  .tip-below:focus-visible::after {
+    top: calc(100% + 0.25rem);
+    bottom: auto;
+    left: auto;
+    right: 0;
+  }
+}
+
 @keyframes scrim-in {
   from {
     opacity: 0;

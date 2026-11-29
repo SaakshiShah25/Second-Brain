@@ -482,7 +482,7 @@ def _users_table(include_test: bool = False) -> list:
         if not signed_in:
             status = "Never signed in"
         elif idle is None or idle >= 30:
-            status = "Not using it (30+ days)"
+            status = "Inactive (30+ days)"
         elif idle >= 8:
             status = "Quiet (8-30 days)"
         else:
@@ -506,7 +506,7 @@ def _users_table(include_test: bool = False) -> list:
             "questions_30": counts[uid]["question"], "tokens_30": counts[uid]["tokens"],
             "stored_kb": round(((st.get("note_bytes") or 0) + (st.get("task_bytes") or 0) + (st.get("document_bytes") or 0) + (st.get("index_bytes") or 0)) / 1024) if st else None,
         })
-    order = {"Active (last 7 days)": 0, "Quiet (8-30 days)": 1, "Not using it (30+ days)": 2, "Never signed in": 3}
+    order = {"Active (last 7 days)": 0, "Quiet (8-30 days)": 1, "Inactive (30+ days)": 2, "Never signed in": 3}
     rows.sort(key=lambda r: (order[r["status"]], r["days_since_last_use"] if r["days_since_last_use"] is not None else 10**6))
     return rows
 
@@ -548,7 +548,7 @@ def users_workbook(rows: list) -> bytes:
         ws.freeze_panes = "B2"
         ws.auto_filter.ref = ws.dimensions
     sheet(wb.active, "All users", rows)
-    sheet(wb.create_sheet(), "Not using it", [r for r in rows if r["status"].startswith(("Not using", "Never"))])
+    sheet(wb.create_sheet(), "Inactive", [r for r in rows if r["status"].startswith(("Inactive", "Never"))])
     since = next((r["tracking_since"] for r in rows if r.get("tracking_since")), None)
     about = wb.create_sheet("About these columns")
     about.column_dimensions["A"].width = 120

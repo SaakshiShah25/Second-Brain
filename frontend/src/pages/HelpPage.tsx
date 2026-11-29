@@ -54,11 +54,11 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'What is different on a laptop or desktop?',
-        a: 'It opens on Today, with a slim line of counts across the top, your to-dos below them, and what you added lately on the right. “Show” beside Sort narrows the page to one space. Press ⌘K (Ctrl+K on Windows) or use Search in the sidebar to find any space, list, to-do or note. Inside a space, Notes, To-dos and Lists sit side by side, and details open in a panel on the right. Press ? to see the keyboard shortcuts.',
+        a: 'It opens on Today, with a slim line of counts across the top (pick one to see only those to-dos), your to-dos below them, and what you added lately on the right. “Show” beside Sort narrows the page to one space. Press ⌘K (Ctrl+K on Windows) or use Search in the sidebar to find any space, list, to-do or note. Inside a space, Notes, To-dos and Lists sit side by side, and details open in a panel on the right. Press ? to see the keyboard shortcuts.',
       },
       {
         q: 'What does “Clear chat” do?',
-        a: 'It empties the conversation on the Home screen of this device, after asking you to confirm. Your notes and to-dos are not touched - they stay in Today and Spaces. The chat shows a date wherever a new day starts; messages from before dates were recorded appear under “Earlier”.',
+        a: 'It empties the conversation on the Home screen of this device, after asking you to confirm. Your notes and to-dos are not touched - they stay in Today and Spaces. The button is the eraser at the top right. The chat shows the date wherever a new day starts; a few older messages may have none, if their date was never recorded.',
       },
       {
         q: 'What are lists?',
@@ -71,7 +71,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'How does voice work?',
-        a: 'Tap the mic, talk, tap the square to finish. The words appear in the box for you to read and fix before you send - nothing is saved until you press send. Use the pause button to stop for a moment, or the bin to throw the recording away. If your browser blocked the microphone, allow it from the lock icon by the address bar (on Android: Settings → Apps → MyConfía → Permissions).',
+        a: 'Tap the mic, wait for the short rising sound, talk, then tap the square to finish - a falling sound tells you it has stopped. (A phone on silent may not play them.) The words appear in the box for you to read and fix before you send - nothing is saved until you press send. Use the pause button to stop for a moment, or the bin to throw the recording away. If your browser blocked the microphone, allow it from the lock icon by the address bar (on Android: Settings → Apps → MyConfía → Permissions).',
       },
     ],
   },

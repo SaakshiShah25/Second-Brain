@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { AlertTriangle, Bug, Database, Download, FileCheck2, Gauge, LifeBuoy, MessageSquareHeart, RefreshCw, TrendingUp, UserX, Users } from 'lucide-react'
+import { AlertTriangle, Bug, Database, Download, FileCheck2, Gauge, LifeBuoy, MessageSquareHeart, RefreshCw, TrendingUp, Users } from 'lucide-react'
 import { fetchBlob } from '../api/client'
 import { showError } from '../lib/errorDialog'
 import { useAdminFeedback, useAdminOverview, useSetFeedbackStatus, type AdminOverview, type UserStorage } from '../api/admin'
@@ -366,7 +366,7 @@ function Storage({ o }: { o: AdminOverview }) {
   )
 }
 
-function Inactive({ o }: { o: AdminOverview }) {
+function AllUsers({ o }: { o: AdminOverview }) {
   const [busy, setBusy] = useState(false)
   async function download() {
     setBusy(true)
@@ -384,38 +384,32 @@ function Inactive({ o }: { o: AdminOverview }) {
       setBusy(false)
     }
   }
-  const days = (n: number | null) => (n === null ? '-' : n === 0 ? 'today' : `${n} ${n === 1 ? 'day' : 'days'} ago`)
   return (
-    <Card icon={UserX} title="Not using it" aside={o.inactive.length ? `${o.inactive.length}` : undefined}>
-      <button
-        type="button"
-        onClick={download}
-        disabled={busy}
-        className="pressable mb-3 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-border-strong bg-bg-elevated text-[0.875rem] font-medium disabled:opacity-50"
-      >
-        <Download size={16} strokeWidth={2} /> {busy ? 'Preparing…' : 'Download all users (Excel)'}
-      </button>
-      {o.inactive.length === 0 ? (
-        <Empty>Every account was active in this period.</Empty>
-      ) : (
-        <ul className="flex flex-col divide-y divide-border">
-          {o.inactive.map((u) => (
-            <li key={u.user_id} className="py-2.5 first:pt-0 last:pb-0">
-              <p className="truncate text-[0.9375rem] font-medium">{u.email}</p>
-              <p className="text-[0.8125rem] text-text-muted">
-                joined {u.joined ?? '-'} ({days(u.days_since_joined)}) · {u.last_sign_in ? `last sign-in ${days(u.days_since_sign_in)}` : 'never signed in'}
-                {u.storage ? ` · ${bytes(stored(u.storage))} stored` : ''}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
+    <section className="mb-4 rounded-2xl border border-border bg-bg-card p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 text-[0.9375rem] font-semibold">
+          <Users size={17} strokeWidth={2} className="text-text-muted" />
+          All users
+          <span className="font-normal text-text-muted">· {o.accounts}</span>
+        </h2>
+        <button
+          type="button"
+          onClick={download}
+          disabled={busy}
+          className="pressable flex h-10 items-center gap-2 rounded-xl border border-border-strong bg-bg-elevated px-3.5 text-[0.875rem] font-medium disabled:opacity-50"
+        >
+          <Download size={16} strokeWidth={2} /> {busy ? 'Preparing…' : 'Download Excel'}
+        </button>
+      </div>
+      <p className="mt-2 text-[0.8125rem] leading-snug text-text-muted">
+        One row per person in the Excel file: status, when they joined, last login and last use, notes, to-dos, questions and storage.
+      </p>
       {o.hidden_accounts > 0 && (
-        <p className="mt-3 text-[0.75rem] text-text-faint">
-          {o.hidden_accounts} test {o.hidden_accounts === 1 ? 'account is' : 'accounts are'} left out (…@myconfia.local, example.com). The Excel file leaves them out too.
+        <p className="mt-1.5 text-[0.75rem] text-text-faint">
+          {o.hidden_accounts} test {o.hidden_accounts === 1 ? 'account is' : 'accounts are'} left out (…@myconfia.local, example.com), here and in the file.
         </p>
       )}
-    </Card>
+    </section>
   )
 }
 
@@ -670,7 +664,7 @@ export default function AdminPage() {
           <Problems o={data} />
           <Limits o={data} />
           <UsersCard o={data} />
-          <Inactive o={data} />
+          <AllUsers o={data} />
           <Scale o={data} />
           <Storage o={data} />
           <Errors o={data} />

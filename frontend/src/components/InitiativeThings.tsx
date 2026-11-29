@@ -174,6 +174,8 @@ function ListBlock({
   )
 }
 
+const EDIT_HINT = 'mb-2 rounded-xl bg-accent-soft px-3 py-2 text-[0.8125rem] leading-snug text-text'
+
 const SECTION_LABEL: Record<SpaceSection, string> = { notes: 'Notes', todos: 'To-dos', lists: 'Lists' }
 
 // The three parts of a space on a phone, as pages side by side that you move between - one fills the screen at a time.
@@ -370,12 +372,15 @@ export default function InitiativeThings({
       title="To-dos"
       count={todos.length}
       add={<PlusButton onClick={() => setAddingTodo((v) => !v)} label={addingTodo ? 'Close' : 'Add a to-do'} open={addingTodo} />}
+      // A phone only: there a row can't be swiped away on this page, so the pencil brings out the bins. A laptop already
+      // shows a bin on every row and opens a to-do with a click, so a pencil would do nothing.
       editing={editTodos}
-      onEdit={todos.length ? () => setEditTodos((v) => !v) : undefined}
+      onEdit={!desktop && todos.length ? () => setEditTodos((v) => !v) : undefined}
       editLabel="Edit to-dos"
           mover={moverFor('todos')}
     />
     <div className={COLUMN_BODY}>
+    {editTodos && !desktop && <p className={EDIT_HINT}>Tap a to-do to change it, or its bin to remove it. Tap ✓ when done.</p>}
     {addingTodo && <QuickAdd listId={null} initiativeId={spaceId} placeholder="Add a to-do" autoFocus />}
     {todos.length > 0 ? (
       <div className={`divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card ${COLUMN_FLAT}`}>
@@ -404,6 +409,8 @@ export default function InitiativeThings({
           mover={moverFor('lists')}
     />
     <div className={COLUMN_BODY}>
+    {/* Said inside the panel it is about, right where the change happens. */}
+    {editLists && <p className={EDIT_HINT}>Rename a list by typing over its name, or remove a list or an entry with its bin. Press ✓ when done.</p>}
     {lists.size === 0 && (
       <p className={COLUMN_EMPTY}>No lists yet - use + to start one (a reading list, say), then add to it as you go.</p>
     )}
@@ -440,8 +447,6 @@ export default function InitiativeThings({
             }}
           />
         )}
-        {editTodos && <p className="mt-2 px-1 text-[0.8125rem] text-text-muted">Editing to-dos: tap one to change it, tap the bin to remove it. Tap ✓ when done.</p>}
-        {editLists && <p className="mt-2 px-1 text-[0.8125rem] text-text-muted">Editing lists: rename a list, remove a list or its entries. Tap ✓ when done.</p>}
         {active && <ItemSheet task={active} onClose={() => setOpenId(null)} />}
         {removing && (
           <ConfirmDialog

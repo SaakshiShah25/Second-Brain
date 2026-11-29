@@ -293,7 +293,7 @@ export default function Layout() {
                 data-tour-nav={tab.to}
                 onClick={() => tab.to === '/notes' && setInitiativeFilter(null, 'spaces')}
                 className={({ isActive }) =>
-                  `pressable flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] ${isActive ? `${tab.pill} font-semibold` : 'text-text-muted hover:bg-bg-hover'}`
+                  `pressable flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] ${isActive ? 'bg-accent-soft font-semibold text-accent' : 'text-text-muted hover:bg-bg-hover'}`
                 }
               >
                 <tab.icon size={20} strokeWidth={1.9} />

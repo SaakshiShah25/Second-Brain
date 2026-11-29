@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Eraser, ListTodo, MapPin, MessageCircleQuestion, Mic, X } from 'lucide-react'
+import { CalendarDays, Eraser, ListTodo, MapPin, MessageCircleQuestion, Mic, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useChat } from '../api/chat'
 import { useRatingPrompt } from '../api/feedback'
@@ -24,6 +24,8 @@ import { notePoints } from '../lib/initiativeFilter'
 import { isOffline } from '../lib/connection'
 import { useUsageMode } from '../lib/usageMode'
 import { groupChatByDay } from '../lib/chatDays'
+import { useTasks } from '../api/tasks'
+import { useNotes } from '../api/notes'
 
 // One shared soft tint for every Home starter tile - the tiles are
 // equal-weight shortcuts, so a different hue on each only added noise.
@@ -101,6 +103,9 @@ export default function ChatPage() {
   const abortControllerRef = useRef<AbortController | null>(null)
 
   const chatMutation = useChat()
+  // For the date headings of older messages (lib/chatDays): when the things their replies saved were created.
+  const { data: savedTasks } = useTasks('all')
+  const { data: savedNotes } = useNotes()
   // Recording, pausing, cancelling and Whisper transcription - shared with the Today box (lib/useVoiceInput.ts).
   // The transcript goes into the input for the user to review; it is never sent on its own.
   const voice = useVoiceInput({
@@ -295,10 +300,11 @@ export default function ChatPage() {
             type="button"
             onClick={() => setConfirmingClear(true)}
             disabled={isBusy}
-            className="pressable flex h-8 flex-shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-bg-card px-3 text-[0.8125rem] font-medium whitespace-nowrap text-text-muted disabled:opacity-40 lg:hover:text-text"
+            aria-label="Clear chat"
+            data-tip="Clear chat"
+            className="tip tip-below pressable flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-text-muted disabled:opacity-40 lg:hover:bg-bg-hover lg:hover:text-text"
           >
-            <Eraser size={15} strokeWidth={2} />
-            Clear chat
+            <Eraser size={19} strokeWidth={1.9} />
           </button>
         )}
         <ProfileButton />
@@ -337,12 +343,23 @@ export default function ChatPage() {
           </div>
         )}
 
-        {groupChatByDay(messages).map((day) => (
-          <section key={day.key} aria-label={day.label} className="flex flex-col gap-5">
-            {/* Stays at the top while that day's messages scroll under it; the next day's pushes it away. */}
-            <h2 className="pointer-events-none sticky top-14 z-30 flex justify-center lg:top-4">
-              <span className="rounded-full border border-border bg-bg-card px-3 py-1 text-[0.75rem] font-semibold text-text-muted shadow-card">{day.label}</span>
-            </h2>
+        {groupChatByDay(messages, {
+          tasks: new Map((savedTasks?.tasks ?? []).map((t) => [t.id, t.created_at])),
+          notes: new Map((savedNotes ?? []).map((n) => [n.id, n.created_at])),
+        }).map((day) => (
+          <section key={day.key} aria-label={day.label || 'Messages'} className="flex flex-col gap-5">
+            {/* A ruled line with the date in the accent colour: clearly a divider, not one more message bubble. It stays at
+                the top while that day scrolls under it. (Inset on a laptop to leave the clear-chat button free.) */}
+            {day.label && (
+              <h2 className="pointer-events-none sticky top-[3.25rem] z-30 flex items-center gap-3 bg-bg py-1.5 lg:top-3 lg:mx-12">
+                <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-transparent to-accent/50" />
+                <span className="flex items-center gap-1.5 whitespace-nowrap text-[0.75rem] font-bold uppercase tracking-[0.09em] text-accent">
+                  <CalendarDays size={13} strokeWidth={2.4} />
+                  {day.label}
+                </span>
+                <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-l from-transparent to-accent/50" />
+              </h2>
+            )}
             {day.items.map(({ message: m, index: i }) => (
               <ChatBubble
                 key={i}

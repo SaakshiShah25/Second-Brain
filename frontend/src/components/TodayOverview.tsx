@@ -14,30 +14,43 @@ import Sheet from './Sheet'
 // The parts of Today that only a laptop or desktop has: a slim line of figures across the top, a menu that narrows the page to one
 // space, and a column beside the to-dos with what was added most recently.
 
+export type StatKey = 'overdue' | 'today' | 'week' | 'done'
+
 export interface Stat {
-  key: string
+  key: StatKey
   label: string
   value: number
   Icon: LucideIcon
   color: string
-  onClick: () => void
 }
 
 export const STAT_ICONS = { overdue: TriangleAlert, today: CalendarClock, week: CalendarDays, done: CheckCircle2 }
 
-// One slim line, so that what to do next - not the figures - is the first thing on the page.
-export function StatCards({ stats }: { stats: Stat[] }) {
+// One slim line, so that what to do next - not the figures - is the first thing on the page. Each figure is also a
+// filter: pick one and the page lists only those; it stays lit while it applies, and picking it again goes back.
+export function StatCards({ stats, selected, onSelect }: { stats: Stat[]; selected: StatKey | null; onSelect: (key: StatKey | null) => void }) {
   return (
-    <div className="mb-5 grid grid-cols-4 divide-x divide-border overflow-hidden rounded-xl border border-border bg-bg-card">
-      {stats.map((s) => (
-        <button key={s.key} type="button" onClick={s.onClick} className="pressable flex min-w-0 items-center justify-center gap-2 px-3 py-2 text-left hover:bg-bg-hover">
-          <s.Icon size={15} strokeWidth={2.2} style={{ color: s.color }} className="flex-shrink-0" />
-          <span className="text-[1.0625rem] font-bold tabular-nums" style={s.value && s.key === 'overdue' ? { color: s.color } : undefined}>
-            {s.value}
-          </span>
-          <span className="truncate text-[0.8125rem] text-text-muted">{s.label}</span>
-        </button>
-      ))}
+    <div className="mb-5 grid grid-cols-4 divide-x divide-border overflow-hidden rounded-xl border border-border bg-bg-card" role="group" aria-label="Show only">
+      {stats.map((s) => {
+        const on = selected === s.key
+        return (
+          <button
+            key={s.key}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onSelect(on ? null : s.key)}
+            className={`pressable flex min-w-0 items-center justify-center gap-2 px-3 py-2.5 text-left ${on ? '' : 'hover:bg-bg-hover'}`}
+            // The chosen one is tinted in its own colour with a bar under it.
+            style={on ? { background: `color-mix(in srgb, ${s.color} 18%, transparent)`, boxShadow: `inset 0 -3px 0 ${s.color}` } : undefined}
+          >
+            <s.Icon size={15} strokeWidth={2.2} style={{ color: s.color }} className="flex-shrink-0" />
+            <span className="text-[1.0625rem] font-bold tabular-nums" style={s.value && s.key === 'overdue' ? { color: s.color } : undefined}>
+              {s.value}
+            </span>
+            <span className={`truncate text-[0.8125rem] ${on ? 'font-bold text-text' : 'text-text-muted'}`}>{s.label}</span>
+          </button>
+        )
+      })}
     </div>
   )
 }

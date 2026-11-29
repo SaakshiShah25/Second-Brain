@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpDown, Check, CheckCircle2, ChevronDown } from 'lucide-react'
+import { ArrowUpDown, Check, CheckCircle2, ChevronDown, X } from 'lucide-react'
 import { useDeleteItem, useTasks, useUpdateTaskStatus } from '../api/tasks'
 import type { Task } from '../api/types'
 import Button from '../components/Button'
@@ -18,7 +18,7 @@ import { matchesInitiative, useInitiativeFilter } from '../lib/initiativeFilter'
 import { byDue, isOverdue, openCountsByInitiative, todayIso } from '../lib/items'
 import { PRIORITY_RANK, priorityOf, taskInitiativeId } from '../lib/taskOptions'
 import { useOpenItem } from '../lib/useOpenItem'
-import { STAT_ICONS, SpaceFilter, StatCards, TodaySide } from '../components/TodayOverview'
+import { STAT_ICONS, SpaceFilter, StatCards, TodaySide, type StatKey } from '../components/TodayOverview'
 import { useIsDesktop } from '../lib/useIsDesktop'
 import UpNext from '../components/UpNext'
 import { byTimeToday, pickUpNext } from '../lib/timeline'
@@ -110,6 +110,8 @@ export default function TodayPage() {
     }
   }, [view])
   const [showDone, setShowDone] = useState(false)
+  // A laptop's summary row used as a filter: only those to-dos are listed. Null = the page as usual.
+  const [picked, setPicked] = useState<StatKey | null>(null)
   // By due date unless you have chosen otherwise: Today reads as a day, earliest first.
   const [sortMode, setSortMode] = useState<SortMode>(() => {
     try {
@@ -168,6 +170,14 @@ export default function TodayPage() {
   const shown = new Set([...overdue, ...todayItems].map((t) => t.id))
   const important = open.filter((t) => !t.list_id && priorityOf(t) === 'high' && !shown.has(t.id)).sort(cmp)
   const done = all.filter((t) => t.status === 'done' && !t.list_id && !justDone.has(t.id)).sort((a, b) => b.id - a.id).slice(0, 30)
+  const only = desktop ? picked : null // a phone has no summary row, so nothing can be picked there
+  const completed = all.filter((t) => t.status === 'done' && !t.list_id).sort((a, b) => b.id - a.id)
+  const ONLY: Record<StatKey, { title: string; tasks: Task[]; none: string }> = {
+    overdue: { title: 'Overdue', tasks: overdue, none: 'Nothing is overdue.' },
+    today: { title: 'Due today', tasks: todayItems, none: 'Nothing is due today.' },
+    week: { title: 'Next 7 days', tasks: soon, none: 'Nothing is due in the next 7 days.' },
+    done: { title: 'Completed', tasks: completed, none: 'Nothing completed yet.' },
+  }
   // For the summary at the top: what is still open on Today (one just ticked doesn't count), and what comes after.
   const stillOpen = [...overdue, ...todayItems, ...important].filter((t) => t.status === 'open')
   const upNext = pickUpNext(stillOpen, [...soon, ...later].filter((t) => t.status === 'open').sort(byDue), now)
@@ -195,21 +205,13 @@ export default function TodayPage() {
 
       {desktop && data && (
         <StatCards
+          selected={only}
+          onSelect={setPicked}
           stats={[
-            { key: 'overdue', label: 'Overdue', value: overdue.length, Icon: STAT_ICONS.overdue, color: 'var(--sb-danger)', onClick: () => setView('today') },
-            { key: 'today', label: 'Due today', value: todayItems.length, Icon: STAT_ICONS.today, color: 'var(--sb-accent)', onClick: () => setView('today') },
-            { key: 'week', label: 'Next 7 days', value: soon.length, Icon: STAT_ICONS.week, color: 'var(--sb-link)', onClick: () => setView('upcoming') },
-            {
-              key: 'done',
-              label: 'Completed',
-              value: all.filter((t) => t.status === 'done' && !t.list_id).length,
-              Icon: STAT_ICONS.done,
-              color: 'var(--sb-success)',
-              onClick: () => {
-                setView('anytime')
-                setShowDone(true)
-              },
-            },
+            { key: 'overdue', label: 'Overdue', value: overdue.length, Icon: STAT_ICONS.overdue, color: 'var(--sb-danger)' },
+            { key: 'today', label: 'Due today', value: todayItems.length, Icon: STAT_ICONS.today, color: 'var(--sb-accent)' },
+            { key: 'week', label: 'Next 7 days', value: soon.length, Icon: STAT_ICONS.week, color: 'var(--sb-link)' },
+            { key: 'done', label: 'Completed', value: completed.length, Icon: STAT_ICONS.done, color: 'var(--sb-success)' },
           ]}
         />
       )}
@@ -219,7 +221,14 @@ export default function TodayPage() {
       <div className="min-w-0">
       <ChipRow className="mb-4">
         {VIEWS.map((v) => (
-          <Chip key={v.id} active={view === v.id} onClick={() => setView(v.id)}>
+          <Chip
+            key={v.id}
+            active={!only && view === v.id}
+            onClick={() => {
+              setPicked(null)
+              setView(v.id)
+            }}
+          >
             {v.label}
             {counts[v.id] > 0 && <span className="text-[0.75rem] opacity-75">{counts[v.id]}</span>}
           </Chip>
@@ -284,7 +293,22 @@ export default function TodayPage() {
         </div>
       )}
 
-      {data && view === 'today' && (
+      {data && only && (
+        <div>
+          <div className="mb-3 flex items-center justify-between gap-3 px-1">
+            <p className="text-[0.875rem] text-text-muted">
+              Showing only <span className="font-bold text-text">{ONLY[only].title}</span>
+            </p>
+            <button type="button" onClick={() => setPicked(null)} className="pressable flex h-8 items-center gap-1 rounded-full border border-border-strong px-3 text-[0.8125rem] font-medium text-text-muted hover:text-text">
+              <X size={14} strokeWidth={2.2} /> Show all
+            </button>
+          </div>
+          {ONLY[only].tasks.length === 0 && <p className="rounded-2xl border border-dashed border-border-strong px-6 py-8 text-center text-[0.9375rem] text-text-muted">{ONLY[only].none}</p>}
+          <Section title={ONLY[only].title} tasks={ONLY[only].tasks} tone={only === 'overdue' ? 'danger' : undefined} timeline={only === 'overdue' || only === 'today'} {...rowProps} />
+        </div>
+      )}
+
+      {data && !only && view === 'today' && (
         <div>
           {upNext && (
             <UpNext count={stillOpen.length} overdue={stillOpen.filter((t) => overdueIds.has(t.id)).length} next={upNext} now={now} onOpen={sheet.open} />
@@ -298,7 +322,7 @@ export default function TodayPage() {
         </div>
       )}
 
-      {data && view === 'upcoming' && (
+      {data && !only && view === 'upcoming' && (
         <div>
           {soon.length + later.length === 0 && <Empty title="Nothing coming up." hint="Things with a date, a birthday or a routine show up here before their day." />}
           <Section title="Next 7 days" tasks={soon} {...rowProps} />
@@ -306,7 +330,7 @@ export default function TodayPage() {
         </div>
       )}
 
-      {data && view === 'anytime' && (
+      {data && !only && view === 'anytime' && (
         <div>
           <div>
             <QuickAdd listId={null} placeholder="Add a to-do" filterScope="today" />

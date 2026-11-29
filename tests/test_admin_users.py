@@ -60,19 +60,19 @@ def test_the_table_has_only_real_people_with_a_status_and_day_counts(world):
     assert a["captures_30"] == 1 and a["tokens_30"] == 5000 and a["days_since_last_use"] == 1
     assert rows["real.quiet@gmail.com"]["status"] == "Quiet (8-30 days)" and rows["real.quiet@gmail.com"]["days_used"] == 0
     assert rows["real.gone@gmail.com"]["days_used"] == 3          # 3 recorded days from long ago; the note was saved on one of them
-    assert rows["real.gone@gmail.com"]["status"] == "Not using it (30+ days)" and rows["real.gone@gmail.com"]["days_with_a_note"] == 1
+    assert rows["real.gone@gmail.com"]["status"] == "Inactive (30+ days)" and rows["real.gone@gmail.com"]["days_with_a_note"] == 1
     assert rows["never.came@gmail.com"]["status"] == "Never signed in" and rows["never.came@gmail.com"]["last_used"] is None
     assert len(admin._users_table(include_test=True)) == 6
 
 
 def test_the_excel_file_has_both_sheets_and_the_right_columns(world):
     wb = load_workbook(io.BytesIO(admin.users_workbook(admin._users_table())))
-    assert wb.sheetnames == ["All users", "Not using it", "About these columns"]
+    assert wb.sheetnames == ["All users", "Inactive", "About these columns"]
     header = [c.value for c in wb["All users"][1]]
     assert header[:2] == ["Email", "Status"] and "Days used (all time)" in header and "Days since last use" in header
     assert not any("could have been used" in h or "% of those" in h for h in header)
     assert wb["All users"].max_row == 5                      # header + 4 real people
-    not_using = [r[0].value for r in wb["Not using it"].iter_rows(min_row=2)]
+    not_using = [r[0].value for r in wb["Inactive"].iter_rows(min_row=2)]
     assert sorted(not_using) == ["never.came@gmail.com", "real.gone@gmail.com"]
 
 
