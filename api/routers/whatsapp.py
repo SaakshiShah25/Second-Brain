@@ -43,6 +43,7 @@ def verify(mode: str = Query(None, alias="hub.mode"), token: str = Query(None, a
 
 
 def _handle(message: dict) -> None:
+    print(f"[whatsapp] message {message['id']} ({message['type']})", flush=True)
     whatsapp.mark_read(message["id"])
     if message["type"] == "text" and message.get("text"):
         reply = ("MyConfía got your message ✅\n\n"
@@ -50,9 +51,10 @@ def _handle(message: dict) -> None:
     else:
         reply = "MyConfía can read text messages for now. Voice notes are coming soon."
     try:
-        whatsapp.send_text(message["from"], reply)
+        sent = whatsapp.send_text(message["from"], reply)
+        print(f"[whatsapp] reply accepted: {(sent.get('messages') or [{}])[0].get('id')}", flush=True)
     except Exception as e:  # noqa: BLE001 - nothing to tell Meta; it already has its 200
-        print(f"[whatsapp] reply failed: {e}")
+        print(f"[whatsapp] reply failed: {e}", flush=True)
 
 
 @router.post("/webhook")
@@ -66,6 +68,9 @@ async def receive(request: Request, background: BackgroundTasks):
         payload = json.loads(raw or b"{}")
     except ValueError:
         raise HTTPException(400, "Not JSON.")
+    for st in whatsapp.status_updates(payload):
+        # "failed" carries Meta's reason (e.g. outside the 24h window, number not allowed) - the only place it shows up
+        print(f"[whatsapp] status {st['status']} for {st['id']}" + (f": {st['errors']}" if st.get("errors") else ""), flush=True)
     for message in whatsapp.inbound_messages(payload):
         if _first_time(message["id"]):
             background.add_task(_handle, message)  # a plain function: run in a worker thread

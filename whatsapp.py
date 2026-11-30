@@ -64,7 +64,17 @@ def mark_read(message_id: str) -> None:
         _post({"messaging_product": "whatsapp", "status": "read", "message_id": message_id,
                "typing_indicator": {"type": "text"}})
     except Exception as e:  # noqa: BLE001
-        print(f"[whatsapp] mark_read failed: {e}")
+        print(f"[whatsapp] mark_read failed: {e}", flush=True)
+
+
+def status_updates(payload: dict) -> list:
+    """Delivery reports for messages we sent: {id, status (sent/delivered/read/failed), errors}."""
+    out = []
+    for entry in payload.get("entry") or []:
+        for change in entry.get("changes") or []:
+            for st in (change.get("value") or {}).get("statuses") or []:
+                out.append({"id": st.get("id"), "status": st.get("status"), "errors": st.get("errors")})
+    return out
 
 
 def inbound_messages(payload: dict) -> list:
