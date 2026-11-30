@@ -464,13 +464,15 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
         initiatives = await run_in_threadpool(db.get_initiatives, user_id)
         list_names = await run_in_threadpool(_list_names, user_id)
     initiative_names = [i["name"] for i in initiatives]
+    # "@Work ..." - the space is already known, so the model is not asked to pick one (a shorter prompt).
+    forced = next((i["name"] for i in initiatives if initiative_id is not None and i["id"] == initiative_id), None)
     if on_stage:
         await on_stage("extracting")
     try:
         with step("extraction"):
             # An obvious list add ("add Dune to my reading list") is read in code - no LLM call.
             extracted = extraction.quick_extract(raw_text, list_names) or await run_in_threadpool(
-                extraction.extract_info, raw_text, None, initiative_names, list_names)
+                extraction.extract_info, raw_text, None, None if forced else initiative_names, list_names, forced)
     except RateLimitError:
         raise HTTPException(429, llm_budget.BUSY_MESSAGE)
     except Exception as e:

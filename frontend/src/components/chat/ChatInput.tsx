@@ -1,11 +1,12 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, Loader2, MapPin, Mic, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
+import { ArrowUp, AtSign, Loader2, MapPin, Mic, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
 import CategoryBubbles from '../CategoryBubbles'
 import VoiceAlert from './VoiceAlert'
 import type { VoiceProblem } from '../../lib/useVoiceInput'
 import Sheet from '../Sheet'
 import { ListGroup, ListRow, Toggle } from '../ListGroup'
 import type { Initiative } from '../../api/types'
+import { activeMention, matchSpaces } from '../../lib/mention'
 
 export interface ChatInputHandle {
   focus: () => void
@@ -83,6 +84,10 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [elapsed, setElapsed] = useState(0)
   const [attachOpen, setAttachOpen] = useState(false)
+  // "@" in the text opens a list of spaces: picking one files the note there directly (no guessing).
+  const [caret, setCaret] = useState(0)
+  const [highlight, setHighlight] = useState(0)
+  const [pickerDismissed, setPickerDismissed] = useState(false)
 
   useImperativeHandle(ref, () => ({
     focus: () => textareaRef.current?.focus(),
@@ -129,7 +134,47 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
 
   // Enter inserts a newline on a phone keyboard (where there's no
   // Shift+Enter) - only a hardware keyboard's plain Enter sends.
+  const mention = onSelectInitiative && !isRecording && !pickerDismissed ? activeMention(value.slice(0, caret)) : null
+  const mentionMatches = mention ? matchSpaces(initiatives, mention.query) : []
+  const pickerOpen = mention !== null && mentionMatches.length > 0
+
+  function pickSpace(space: Initiative) {
+    if (!mention || !onSelectInitiative) return
+    // The "@query" is replaced by nothing: the space is shown as the chip, and the text stays just the note.
+    const after = value.slice(caret)
+    const before = value.slice(0, mention.start)
+    const next = `${before}${before && !/\s$/.test(before) ? ' ' : ''}${after.replace(/^\s+/, '')}`
+    onChange(next)
+    onSelectInitiative(space.id)
+    setHighlight(0)
+    requestAnimationFrame(() => {
+      const el = textareaRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(before.length, before.length)
+      setCaret(before.length)
+    })
+  }
+
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (pickerOpen) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const n = mentionMatches.length
+        setHighlight((h) => (e.key === 'ArrowDown' ? (h + 1) % n : (h - 1 + n) % n))
+        return
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        pickSpace(mentionMatches[Math.min(highlight, mentionMatches.length - 1)])
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setPickerDismissed(true)
+        return
+      }
+    }
     const coarse = window.matchMedia('(pointer: coarse)').matches
     if (e.key === 'Enter' && !e.shiftKey && !coarse) {
       e.preventDefault()
@@ -206,7 +251,31 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
           onClose={() => onDismissVoiceProblem?.()}
         />
       )}
-      <div className="flex items-end gap-2">
+      <div className="relative flex items-end gap-2">
+        {pickerOpen && (
+          <div
+            role="listbox"
+            aria-label="Spaces"
+            className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-56 overflow-y-auto rounded-2xl border border-border-strong bg-bg-card py-1 shadow-card"
+          >
+            <p className="px-3.5 pt-1.5 pb-1 text-[0.75rem] font-medium uppercase tracking-wide text-text-faint">File straight into a space</p>
+            {mentionMatches.map((space, i) => (
+              <button
+                key={space.id}
+                type="button"
+                role="option"
+                aria-selected={i === highlight}
+                // keeps the text box focused (and the keyboard open) while tapping
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => pickSpace(space)}
+                className={`flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[0.9375rem] text-text ${i === highlight ? 'bg-bg-elevated' : ''}`}
+              >
+                <AtSign size={15} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
+                <span className="min-w-0 flex-1 truncate">{space.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {isRecording && onCancelRecord && (
           <button
             type="button"
@@ -281,7 +350,11 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
               onChange={(e) => {
                 if (voiceProblem) onDismissVoiceProblem?.() // typing is the answer to it
                 onChange(e.target.value)
+                setCaret(e.target.selectionStart ?? e.target.value.length)
+                setHighlight(0)
+                setPickerDismissed(false)
               }}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
               onKeyDown={handleKeyDown}
               placeholder={placeholder}
               enterKeyHint="enter"

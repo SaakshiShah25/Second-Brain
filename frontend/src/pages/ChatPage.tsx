@@ -21,6 +21,7 @@ import { deleteCapture } from '../lib/undoCapture'
 import { useVoiceInput } from '../lib/useVoiceInput'
 import { dueLabel } from '../lib/dates'
 import { notePoints } from '../lib/initiativeFilter'
+import { splitLeadingMention } from '../lib/mention'
 import { isOffline } from '../lib/connection'
 import { useUsageMode } from '../lib/usageMode'
 import { groupChatByDay } from '../lib/chatDays'
@@ -210,7 +211,7 @@ export default function ChatPage() {
     }
   }
 
-  async function submitText(text: string, asNote = false) {
+  async function submitText(text: string, asNote = false, spaceId: number | null = null) {
     if (!text.trim() || isBusy) return
     const historyForRequest = messages.map(({ role, content }) => ({ role, content }))
     if (!asNote) appendMessage('user', text) // "save it as a note" re-sends text that is already on screen
@@ -224,7 +225,7 @@ export default function ChatPage() {
           history: historyForRequest,
           geoLat: pendingLocation?.lat,
           geoLng: pendingLocation?.lng,
-          initiativeId: selectedInitiativeId,
+          initiativeId: spaceId ?? selectedInitiativeId,
           asNote,
         },
         signal: controller.signal,
@@ -429,12 +430,20 @@ export default function ChatPage() {
                 appendMessage('assistant', "You're offline, so that wasn't sent. Your message is still in the box - send it once you're back online.", { status: true })
                 return
               }
+              // "@Work call the bank" typed out in full: filed straight into that space.
+              const mention = splitLeadingMention(inputText, initiativeList)
+              if (mention) {
+                setInputText('')
+                if (mention.rest) submitText(mention.rest, false, mention.space.id)
+                else setSelectedInitiativeId(mention.space.id) // just "@Work": the space is chosen, the note comes next
+                return
+              }
               submitText(inputText)
               setInputText('')
             }}
             placeholder={
               messages.length
-                ? 'Reply, log or ask…'
+                ? 'Reply, log or ask… (@ for a space)'
                 : usage.mode === 'work'
                   ? 'Log a meeting, add a task or ask…'
                   : usage.mode === 'personal'

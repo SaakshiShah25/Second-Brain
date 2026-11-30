@@ -20,8 +20,29 @@ import llm_budget
 from llm_client import MODEL_NAME
 
 
+# When the user has already said which space a note belongs to ("@Work ..."), the model has no filing to do: this
+# replaces the long multi-subject / classification instructions (~700 tokens) with a short fixed one.
+_FORCED_SPACE_BLOCK = """The user has already filed this note under the space "{name}" - there is nothing to classify.
+Return EXACTLY ONE group: "initiative" is "{name}" and "suggested_initiative" is null. Everything the note says -
+points, decisions, concerns, follow-ups - goes in that one group, however many subjects it touches.
+Keep it short and well organised: a few tight summary points for what is worth remembering, and every thing to
+do as its own to-do.
+
+"""
+
+
 def _build_system_prompt(reference_date: str, reference_weekday: str, initiative_names: list = None,
-                         list_names: list = None) -> str:
+                         list_names: list = None, forced_space: str = None) -> str:
+    prompt = _full_system_prompt(reference_date, reference_weekday, initiative_names, list_names)
+    if not forced_space:
+        return prompt
+    start = prompt.index('The user organizes notes into')
+    end = prompt.index('LISTS. Each item')
+    return prompt[:start] + _FORCED_SPACE_BLOCK.format(name=forced_space.replace('"', "'")) + prompt[end:]
+
+
+def _full_system_prompt(reference_date: str, reference_weekday: str, initiative_names: list = None,
+                        list_names: list = None) -> str:
     # The reference date is injected dynamically so the model has an anchor
     # to resolve relative expressions ("today", "yesterday", "by Friday")
     # into absolute ISO dates. Without this the model has no idea what
@@ -361,7 +382,7 @@ def _from_fallbacks(providers, system_prompt: str, user_content: str):
 
 
 def extract_info(raw_text: str, reference_date: date = None, initiative_names: list = None,
-                 list_names: list = None) -> dict:
+                 list_names: list = None, forced_space: str = None) -> dict:
     """
     Calls the LLM to extract structured info from a raw note.
     `reference_date` anchors relative date resolution (defaults to today).
@@ -382,6 +403,7 @@ def extract_info(raw_text: str, reference_date: date = None, initiative_names: l
         reference_weekday=reference_date.strftime("%A"),
         initiative_names=initiative_names,
         list_names=list_names,
+        forced_space=forced_space,
     )
 
     # Wrapped in <note> tags matching the system prompt's own instruction

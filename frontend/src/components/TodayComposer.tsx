@@ -6,6 +6,7 @@ import { ApiError } from '../api/client'
 import { useInitiatives } from '../api/initiatives'
 import type { CaptureSavedResult, ChatResult } from '../api/types'
 import { isOffline } from '../lib/connection'
+import { splitLeadingMention } from '../lib/mention'
 import { showError } from '../lib/errorDialog'
 import { deleteCapture } from '../lib/undoCapture'
 import { useVoiceInput } from '../lib/useVoiceInput'
@@ -75,7 +76,19 @@ export default function TodayComposer() {
   }
 
   async function send() {
-    const sentText = text.trim()
+    let sentText = text.trim()
+    let toSpace = spaceId
+    // "@Work call the bank" typed out in full: filed straight into that space.
+    const mention = splitLeadingMention(sentText, initiatives)
+    if (mention) {
+      if (!mention.rest) {
+        setSpaceId(mention.space.id) // just "@Work": the space is chosen, the note comes next
+        setText('')
+        return
+      }
+      sentText = mention.rest
+      toSpace = mention.space.id
+    }
     if (!sentText || sending) return
     if (isOffline()) {
       // Nothing to send it with: keep the text in the box so it isn't lost.
@@ -86,7 +99,7 @@ export default function TodayComposer() {
     setNotice(null)
     setText('')
     try {
-      const result = await chat.mutateAsync({ body: { text: sentText, history: [], initiativeId: spaceId, saveOnly: true } })
+      const result = await chat.mutateAsync({ body: { text: sentText, history: [], initiativeId: toSpace, saveOnly: true } })
       if (result.intent === 'capture') setSpaceId(null) // the chosen space is for one note, like on Home
       handleResult(result, sentText)
     } catch (err) {
@@ -130,12 +143,25 @@ export default function TodayComposer() {
           )}
         </div>
       )}
+      {spaceId !== null && initiatives.some((i) => i.id === spaceId) && (
+        <div className="flex">
+          <span
+            className="flex items-center gap-1.5 rounded-full border border-accent/30 py-1 pr-1 pl-2.5 text-xs font-medium text-accent"
+            style={{ background: 'color-mix(in srgb, var(--sb-accent) 14%, var(--sb-bg))' }}
+          >
+            Space: {initiatives.find((i) => i.id === spaceId)?.name}
+            <button type="button" onClick={() => setSpaceId(null)} aria-label="Remove space" className="pressable flex h-5 w-5 items-center justify-center rounded-full">
+              <X size={12} strokeWidth={2} />
+            </button>
+          </span>
+        </div>
+      )}
       <ChatInput
         ref={inputRef}
         value={text}
         onChange={setText}
         onSend={send}
-        placeholder="Add a task or note…"
+        placeholder="Add a task or note… (@ for a space)"
         disabled={(sending || transcribing) && !voice.isRecording}
         isBusy={sending || transcribing}
         isRecording={voice.isRecording}

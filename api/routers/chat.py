@@ -63,6 +63,8 @@ def _route_without_model(body: ChatRequest) -> Optional[str]:
         return "capture"
     if body.save_only:    # the Today box: never answers; only an obvious question (by rules) is turned away
         return "question_here" if intent.fast_classify(body.text) == "ask" else "capture"
+    if body.initiative_id is not None and intent.fast_classify(body.text) != "ask":
+        return "capture"  # "@Work ...": the person named the space, so it is saved there without asking a model what it is
     return None
 
 
