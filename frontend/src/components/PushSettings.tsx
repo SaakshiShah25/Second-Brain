@@ -168,7 +168,7 @@ export default function PushSettings() {
         message ? (
           <span className={message.tone === 'error' ? 'text-danger' : undefined}>{message.text}</span>
         ) : (
-          `You get your open tasks grouped by space in a morning and an evening summary (${deviceTimeZone()}) - choose the times below once reminders are on. Nothing is sent when you have none.`
+          `You get your open tasks grouped by space in a morning and an evening summary (${deviceTimeZone()}) - choose the times below once reminders are on. Nothing is sent when you have none. If you haven't opened MyConfía for 3 days you also get a gentle nudge (at most once a week) - switch both summaries off to stop it.`
         )
       }
     >

@@ -204,6 +204,16 @@ If an answer invents details that aren't in your notes, that is a bug — please
 - **Login / reset password:** the eye icon shows or hides what you typed.
 - **Settings → Notifications → Task reminders:** turn on (allow notifications) → **Send me a test now** → a notification listing your tasks grouped by category. The scheduled ones arrive at **9 AM and 5 PM**, once each, only if you have open tasks. (iPhone: add the app to the Home Screen first.)
 
+### Come-back nudge (not opened for 3 days)
+
+Needs `scripts/migration_51_inactivity_nudge.sql`, notifications on, and at least one summary switched on. To see it without waiting
+three days, in Supabase: `delete from user_activity_day where user_id = '<you>' and day > current_date - 3;` and
+`update push_subscription set nudged_on = null where user_id = '<you>';` (don't open the app afterwards - opening it counts as use).
+- Between **12:00 and 1:30 PM** on that device a notification arrives: *"Long time no see"* or *"Busy lately?"* with your overdue count (or open count, or a "jot something down" line when you have none). Tapping it opens Today.
+- It comes **once**: no repeat that day, none for 7 days; none if you opened the app in the last 3 days.
+- It never arrives at the same time as the 9 AM / 5 PM summary. A device with both summaries off gets none.
+- Before the migration has run: no nudge at all (and nothing else breaks).
+
 ### Admin dashboard: test accounts and the Excel file
 
 - **Admin → All users** shows only the number of accounts and **Download Excel** (no list of people on screen); the download leaves out test accounts (anything ending `.local`, `.test`, `example.com`, or listed in the `ADMIN_HIDE_EMAILS` setting); a line under it says how many are left out. Each real account shows its join date and last sign-in with "N days ago".

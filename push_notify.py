@@ -1,5 +1,5 @@
 """
-push_notify.py — Reminders as Web Push notifications. Three kinds:
+push_notify.py — Reminders as Web Push notifications. Four kinds:
 
   * The daily summary. At 9 AM and 5 PM in each user's own time zone every subscribed device
     gets one notification listing the user's open to-dos, grouped under their categories
@@ -12,6 +12,11 @@ push_notify.py — Reminders as Web Push notifications. Three kinds:
       - a yearly date with no time (a birthday): 8 PM the evening before; the morning summary
         has it on the day itself
       - an "every N hours" routine (drink water): every N hours from 9 AM until 9 PM
+  * The come-back nudge. Someone who has not opened the app for INACTIVE_DAYS (3) days gets one friendly
+    notification around midday (their time) that says how many tasks are waiting and how many are overdue.
+    Then at most one a week, and none once they have been away a month. Days of use come from
+    user_activity_day (schema.sql section 49); the last nudge is remembered in push_subscription.nudged_on
+    (section 51). A device with both summaries switched off does not get it. See send_inactivity_nudges().
 
 How it runs
     A Supabase pg_cron job (scripts/migration_42_reminder_cron.sql, every minute) calls POST
@@ -34,6 +39,7 @@ decrypted task descriptions, only at the moment of sending.
 
 import json
 import os
+import zlib
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Callable, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -448,6 +454,133 @@ def _send_item_reminders(subs: list, now_utc: Optional[datetime], sender: Callab
         if delivered:
             db.mark_task_reminded(item["id"], key)
             result["items_sent"] += 1
+
+
+# ---------- The come-back nudge ----------
+
+INACTIVE_DAYS = 3        # not opened for this many days: send the nudge
+NUDGE_REPEAT_DAYS = 7    # ...and after that at most one a week
+NUDGE_STOP_DAYS = 30     # ...until they have been away this long: a month is enough, more only gets the app uninstalled
+NUDGE_HOUR = 12         # local time: between the 9 AM and 5 PM summaries, so the two never arrive together
+
+_nudge_checked: dict = {}   # user id -> the local day this server already looked at them (spares the database a look per minute)
+
+
+def nudge_window(timezone_name: str, now_utc: Optional[datetime] = None) -> Optional[str]:
+    """The device's local date when its clock is inside the nudge window (NUDGE_HOUR, for WINDOW_MINUTES), else None."""
+    local = _local_now(timezone_name, now_utc)
+    start = NUDGE_HOUR * 60
+    return local.date().isoformat() if start <= local.hour * 60 + local.minute < start + WINDOW_MINUTES else None
+
+
+def wants_nudge(sub: dict) -> bool:
+    """A device that switched off both daily summaries has said it wants fewer notifications: no nudge there either."""
+    return bool(sub.get("morning_on", True) or sub.get("evening_on", True))
+
+
+def should_nudge(days_away: int, nudged_on, local_date: str) -> bool:
+    """days_away: whole days since the person last used the app. nudged_on: the day of the last nudge, if any."""
+    if days_away < INACTIVE_DAYS:
+        return False
+    if not nudged_on:
+        return True  # the first one, however long they have been gone
+    since = (date.fromisoformat(local_date) - date.fromisoformat(str(nudged_on)[:10])).days
+    return since >= NUDGE_REPEAT_DAYS and days_away <= NUDGE_STOP_DAYS
+
+
+def nudge_counts(user_id: str, today_iso: str) -> dict:
+    """{open, overdue, oldest}: the same to-dos the daily summary counts (a movie on a list only counts once its date
+    has come). `oldest` is the name of the longest-overdue one."""
+    tasks = [t for t in db.get_all_tasks_with_context(user_id, status="open")
+             if not t.get("list_id") or (t.get("due_date") and t["due_date"] <= today_iso)]
+    overdue = sorted((t for t in tasks if t.get("due_date") and t["due_date"] < today_iso),
+                     key=lambda t: (t["due_date"], t["id"]))
+    return {"open": len(tasks), "overdue": len(overdue), "oldest": _short(overdue[0]["description"]) if overdue else None}
+
+
+def _count(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def build_nudge_message(counts: dict, seed: str) -> dict:
+    """The come-back notification. The wording is picked from a few by `seed` (the same person and day always give the
+    same one), so it doesn't read identically every time. Says what is waiting when something is."""
+    n_open, n_over = counts["open"], counts["overdue"]
+    pick = zlib.crc32(seed.encode()) % 2
+    if n_over:
+        over = f"{n_over} task{' is' if n_over == 1 else 's are'} overdue"
+        title, body = [
+            ("Long time no see 👋", f"{over}, starting with “{counts['oldest']}”. Two minutes now stops them piling up."),
+            ("Busy lately? Let's sort your tasks 📋",
+             f"{over}" + (f", and {n_open} open in all" if n_open > n_over else "") + ". Open MyConfía and get back on top of them."),
+        ][pick]
+    elif n_open:
+        title, body = [
+            ("Long time no see 👋", f"You have {_count(n_open, 'open task')} waiting. Take two minutes to plan your day."),
+            ("Busy few days? 🙌",
+             f"{n_open} task{' is' if n_open == 1 else 's are'} waiting for you. Open MyConfía and pick what's next."),
+        ][pick]
+    else:
+        title, body = [
+            ("We miss you 👋", "Anything on your mind? Say it or type it and MyConfía files it for you."),
+            ("Quiet few days? ✨", "Jot down what's on your mind before it slips away."),
+        ][pick]
+    return {"title": title, "body": body, "url": TASKS_URL, "tag": "come-back-nudge"}
+
+
+def send_inactivity_nudges(now_utc: Optional[datetime] = None, sender: Optional[Callable] = None) -> dict:
+    """The come-back nudge. For each person with a device that is inside the midday window: if they have not used the app
+    for INACTIVE_DAYS days (and were not nudged lately), one notification goes to each of their devices that wants it.
+    Does nothing until scripts/migration_51_inactivity_nudge.sql has run - without a place to remember it sent one, it
+    would send every minute."""
+    sender = sender or _send_webpush
+    now_utc = now_utc or datetime.now(timezone.utc)
+    result = {"nudged_users": 0}
+    by_user: dict = {}
+    for sub in db.get_push_subscriptions():
+        by_user.setdefault(sub["user_id"], []).append(sub)
+    for user_id, subs in by_user.items():
+        if "nudged_on" not in subs[0]:
+            return result  # the column isn't there yet
+        window = next(((s, d) for s in subs if wants_nudge(s)
+                       for d in [nudge_window(s.get("timezone") or "UTC", now_utc)] if d), None)
+        if not window:
+            continue
+        local_date = window[1]
+        if _nudge_checked.get(user_id) == local_date:
+            continue
+        _nudge_checked[user_id] = local_date
+        nudged_on = max((str(s["nudged_on"])[:10] for s in subs if s.get("nudged_on")), default=None)
+        if nudged_on and (date.fromisoformat(local_date) - date.fromisoformat(nudged_on)).days < NUDGE_REPEAT_DAYS:
+            continue  # nudged this week already: no need to ask the database about them
+        try:
+            last = db.get_last_activity_day(user_id)
+            if not last:
+                continue  # nothing recorded for them at all: can't tell they are away, so say nothing
+            days_away = (now_utc.date() - date.fromisoformat(str(last)[:10])).days
+            if not should_nudge(days_away, nudged_on, local_date):
+                continue
+            message = build_nudge_message(nudge_counts(user_id, local_date), f"{user_id}:{local_date}")
+        except Exception as e:
+            print(f"[warn] couldn't prepare the come-back nudge for {user_id}: {e}")
+            continue
+        delivered = False
+        for sub in subs:
+            if not wants_nudge(sub):
+                continue
+            try:
+                sender(sub, message)
+                delivered = True
+            except SubscriptionGone:
+                db.delete_push_subscription(sub["endpoint"])
+            except Exception as e:
+                print(f"[warn] come-back nudge to {sub['endpoint'][:48]}… failed: {e}")
+        if delivered:
+            db.mark_nudged(user_id, local_date)
+            result["nudged_users"] += 1
+        else:
+            _nudge_checked.pop(user_id, None)  # nothing got through: try again on the next run, inside the window
+    return result
 
 
 def send_due(now_utc: Optional[datetime] = None, sender: Optional[Callable] = None) -> dict:

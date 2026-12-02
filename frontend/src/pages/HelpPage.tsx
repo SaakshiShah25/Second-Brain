@@ -41,6 +41,10 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'Say them naturally: “tomorrow at 5pm”, “every Monday”, “on the 20th”. To change one later, tap the to-do: you can edit the wording, date, time and repeat, set a priority (high, normal, low) and pick a reminder (a reminder doesn’t need a due date: just choose the day and time). Turn on notifications in Settings to get reminders on your phone.',
       },
       {
+        q: 'Why did MyConfía send me a “Long time no see” notification?',
+        a: 'If you have notifications on and haven’t opened MyConfía for 3 days, you get one friendly nudge around midday saying how many to-dos are waiting and how many are overdue. After that, at most one a week, and none once you have been away for a month. Opening the app any time starts the count again. To stop them, switch off both the morning and evening summary in Settings → Notifications, or turn Task reminders off.',
+      },
+      {
         q: 'Why is a to-do on the Today tab?',
         a: 'At the top, Today says how many things are on your list and shows the one to do next - tap it to open it. In the lists, when each to-do is due is in a column on the right, earliest first (change the order with Sort). A date on a to-do is always its due date; the bell is its reminder - orange when one is coming, and you can point at it or tap it to see when. Today shows only three kinds: overdue, due today (or reminded today), and high priority. Anything dated tomorrow or later is under Upcoming; undated ones are under Anytime.',
       },

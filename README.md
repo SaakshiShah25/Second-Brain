@@ -127,6 +127,13 @@ Web Push, sent by the backend (`push_notify.py`), shown by the app's service wor
 
 Nothing is sent when there are no open tasks. Push services relay the message but can't read it (it's encrypted to the device).
 
+**Come-back nudge.** Someone with Task reminders on who hasn't used the app for 3 days gets one friendly notification around midday
+(their time zone) - "Long time no see", how many to-dos are overdue and open. Then at most one a week, and none once they have been
+away a month; a device with both summaries switched off never gets it. "Used the app" is a day in `user_activity_day`
+(`scripts/migration_49_activity_days.sql`); the day of the last nudge is kept in `push_subscription.nudged_on`, so run
+`scripts/migration_51_inactivity_nudge.sql` (schema.sql section 51) first - until then no nudges are sent. It goes out from the same
+`/api/push/send-due` tick; the days and hours are constants at the top of that section of `push_notify.py`.
+
 ### Sign-in (Supabase Auth)
 
 1. Authentication → Providers → Email is on by default (signups may need email confirmation; turn "Confirm email" off while testing).

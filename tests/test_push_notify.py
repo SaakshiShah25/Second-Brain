@@ -139,14 +139,167 @@ def test_the_cron_endpoint_needs_the_shared_secret():
     os.environ["VAPID_PUBLIC_KEY"] = "pub"
     os.environ["VAPID_PRIVATE_KEY"] = "priv"
     push.push_notify = types.SimpleNamespace(configured=lambda: True, send_due=lambda: {"sent": 0},
-                                             send_task_reminders=lambda: {"reminded_tasks": 0})
+                                             send_task_reminders=lambda: {"reminded_tasks": 0},
+                                             send_inactivity_nudges=lambda: {"nudged_users": 0})
     for bad in (None, "", "wrong"):
         try:
             push.send_due(bad)
             assert False, bad
         except Exception as e:
             assert getattr(e, "status_code", None) == 403
+    assert push.send_due("s3cret") == {"sent": 0, "reminded_tasks": 0, "nudged_users": 0}
+    # a failing nudge never takes the summaries and reminders down with it
+    push.push_notify.send_inactivity_nudges = lambda: (_ for _ in ()).throw(RuntimeError("table missing"))
     assert push.send_due("s3cret") == {"sent": 0, "reminded_tasks": 0}
+
+
+# ---- the come-back nudge: someone who has not used the app for 3 days ----
+
+def test_the_nudge_window_is_midday_in_the_devices_own_time_zone():
+    # 06:30 UTC is 12:00 in Kolkata (UTC+5:30)
+    assert pn.nudge_window("Asia/Kolkata", utc(6, 30)) == "2026-10-28"
+    assert pn.nudge_window("Asia/Kolkata", utc(6, 29)) is None            # a minute early
+    assert pn.nudge_window("Asia/Kolkata", utc(7, 50)) == "2026-10-28"    # still inside the 90 minutes
+    assert pn.nudge_window("Asia/Kolkata", utc(8, 0)) is None             # 13:30 local: closed
+    # never at the same time as the 9 AM or 5 PM summary
+    assert pn.due_slot("Asia/Kolkata", utc(6, 30)) is None
+
+
+def test_who_gets_a_nudge_and_how_often():
+    day = "2026-10-28"
+    assert not pn.should_nudge(2, None, day)                   # used it two days ago: not away yet
+    assert pn.should_nudge(3, None, day)                       # three days: the first one
+    assert pn.should_nudge(90, None, day)                      # ...even for someone long gone
+    assert not pn.should_nudge(5, "2026-10-26", day)           # nudged two days ago
+    assert not pn.should_nudge(10, "2026-10-22", day)          # nudged six days ago
+    assert pn.should_nudge(10, "2026-10-21", day)              # a week since the last: again
+    assert pn.should_nudge(30, "2026-10-01", day)              # still within the month
+    assert not pn.should_nudge(31, "2026-10-01", day)          # away over a month and already nudged: enough
+    assert pn.should_nudge(3, "2026-08-01", day)               # came back, left again, long after the last nudge
+
+
+def test_a_device_with_both_summaries_off_gets_no_nudge():
+    assert pn.wants_nudge({}) and pn.wants_nudge({"morning_on": False}) and pn.wants_nudge({"evening_on": False})
+    assert not pn.wants_nudge({"morning_on": False, "evening_on": False})
+
+
+def _tasks_for_nudge():
+    def t(id, desc, due, list_id=None):
+        return {"id": id, "description": desc, "due_date": due, "status": "open", "list_id": list_id}
+    return [t(1, "Pay rent", "2026-10-20"), t(2, "Send Priya the deck", "2026-10-25"), t(3, "Book dentist", None),
+            t(4, "Dune", None, list_id=9), t(5, "Mom's birthday", "2026-10-30", list_id=9), t(6, "Today thing", "2026-10-28")]
+
+
+def test_the_nudge_counts_open_and_overdue_like_the_daily_summary_does():
+    pn.db, _ = _db(tasks=_tasks_for_nudge())
+    # open: the four plain to-dos (a list entry only counts once its date has come); overdue: due before today
+    assert pn.nudge_counts("u", "2026-10-28") == {"open": 4, "overdue": 2, "oldest": "Pay rent"}
+    pn.db, _ = _db(tasks=[])
+    assert pn.nudge_counts("u", "2026-10-28") == {"open": 0, "overdue": 0, "oldest": None}
+
+
+def test_the_nudge_wording_says_what_is_waiting():
+    seen = set()
+    for seed in ("a", "b", "c", "d", "e", "f"):
+        m = pn.build_nudge_message({"open": 5, "overdue": 2, "oldest": "Pay rent"}, seed)
+        assert m["url"] == "/today" and m["tag"] == "come-back-nudge" and "task_ids" not in m
+        assert "2 tasks are overdue" in m["body"]
+        seen.add(m["title"])
+    assert len(seen) == 2                                              # the wording varies, so it doesn't read the same each time
+    bodies = [pn.build_nudge_message({"open": 5, "overdue": 2, "oldest": "Pay rent"}, x)["body"] for x in "abcdef"]
+    assert any("“Pay rent”" in b for b in bodies) and any("and 5 open in all" in b for b in bodies)   # both wordings
+    one = pn.build_nudge_message({"open": 1, "overdue": 1, "oldest": "Pay rent"}, "x")["body"]
+    assert "1 task is overdue" in one and "and 1 open" not in one
+    plain = [pn.build_nudge_message({"open": 1, "overdue": 0, "oldest": None}, s)["body"] for s in "abcdef"]
+    assert all("1 open task" in b or "1 task is waiting" in b for b in plain)
+    empty = pn.build_nudge_message({"open": 0, "overdue": 0, "oldest": None}, "x")
+    assert "task" not in empty["body"].lower() and empty["title"]
+    assert pn.build_nudge_message({"open": 5, "overdue": 2, "oldest": "Pay rent"}, "same") == \
+        pn.build_nudge_message({"open": 5, "overdue": 2, "oldest": "Pay rent"}, "same")
+
+
+def _nudge_world(last_active, subs=None, tasks=None):
+    """A database with one person (u1) who last used the app on `last_active` (UTC day), and what was sent / remembered."""
+    subs = subs if subs is not None else [{**_sub(1, "https://push/a", tz="Asia/Kolkata"), "nudged_on": None}]
+    log = {"marked": [], "deleted": []}
+    pn._nudge_checked.clear()
+    pn.db = types.SimpleNamespace(
+        get_push_subscriptions=lambda uid=None: subs,
+        get_last_activity_day=lambda uid: last_active,
+        get_all_tasks_with_context=lambda uid, status=None: _tasks_for_nudge() if tasks is None else tasks,
+        mark_nudged=lambda uid, d: log["marked"].append((uid, d)),
+        delete_push_subscription=lambda endpoint, user_id=None: log["deleted"].append(endpoint),
+    )
+    sent = []
+    return log, sent, (lambda sub, msg: sent.append((sub["endpoint"], msg)))
+
+
+def test_someone_away_for_three_days_gets_one_nudge_at_midday_and_it_is_remembered():
+    log, sent, sender = _nudge_world("2026-10-25")                     # last used 25 Oct; it is the 28th
+    assert pn.send_inactivity_nudges(utc(6, 0), sender) == {"nudged_users": 0} and sent == []      # 11:30 in Kolkata: too early
+    assert pn.send_inactivity_nudges(utc(6, 30), sender) == {"nudged_users": 1}
+    assert len(sent) == 1 and sent[0][0] == "https://push/a" and "overdue" in sent[0][1]["body"]
+    assert log["marked"] == [("u1", "2026-10-28")]
+    # the next minutes of the same window say nothing more
+    assert pn.send_inactivity_nudges(utc(6, 31), sender) == {"nudged_users": 0} and len(sent) == 1
+
+
+def test_someone_who_used_the_app_recently_is_left_alone():
+    log, sent, sender = _nudge_world("2026-10-26")                     # two days ago
+    assert pn.send_inactivity_nudges(utc(6, 30), sender) == {"nudged_users": 0} and sent == [] and log["marked"] == []
+
+
+def test_a_nudge_is_not_repeated_within_a_week_and_every_device_gets_it_once():
+    subs = [{**_sub(1, "https://push/a", tz="Asia/Kolkata"), "nudged_on": None},
+            {**_sub(2, "https://push/b", tz="Asia/Kolkata"), "nudged_on": None}]
+    log, sent, sender = _nudge_world("2026-10-20", subs)
+    pn.send_inactivity_nudges(utc(6, 30), sender)
+    assert [e for e, _ in sent] == ["https://push/a", "https://push/b"] and log["marked"] == [("u1", "2026-10-28")]
+    # three days later (the database now holds the day it was sent) the person is still away: nothing yet
+    for s in subs:
+        s["nudged_on"] = "2026-10-28"
+    sent.clear(); pn._nudge_checked.clear()
+    assert pn.send_inactivity_nudges(utc(6, 30, day=31), sender)["nudged_users"] == 0 and sent == []
+    # a week later: one more
+    assert pn.send_inactivity_nudges(utc(6, 30, day=28).replace(month=11, day=4), sender)["nudged_users"] == 1
+
+
+def test_no_nudge_without_the_database_column_or_without_any_recorded_activity():
+    # the column from migration 51 isn't there: nothing is sent (it would repeat every minute)
+    log, sent, sender = _nudge_world("2026-10-01", subs=[_sub(1, "https://push/a", tz="Asia/Kolkata")])
+    assert pn.send_inactivity_nudges(utc(6, 30), sender) == {"nudged_users": 0} and sent == []
+    # nothing recorded about the person at all: they might be using the app right now, so say nothing
+    log, sent, sender = _nudge_world(None)
+    assert pn.send_inactivity_nudges(utc(6, 30), sender) == {"nudged_users": 0} and sent == []
+
+
+def test_the_nudge_skips_devices_with_summaries_off_and_cleans_up_dead_ones():
+    subs = [{**_sub(1, "https://push/quiet", tz="Asia/Kolkata"), "nudged_on": None, "morning_on": False, "evening_on": False},
+            {**_sub(2, "https://push/gone", tz="Asia/Kolkata"), "nudged_on": None},
+            {**_sub(3, "https://push/ok", tz="Asia/Kolkata"), "nudged_on": None}]
+    log, sent, sender = _nudge_world("2026-10-20", subs)
+
+    def flaky(sub, msg):
+        if sub["endpoint"] == "https://push/gone":
+            raise pn.SubscriptionGone()
+        sender(sub, msg)
+
+    assert pn.send_inactivity_nudges(utc(6, 30), flaky) == {"nudged_users": 1}
+    assert [e for e, _ in sent] == ["https://push/ok"] and log["deleted"] == ["https://push/gone"]
+
+
+def test_a_nudge_that_could_not_be_delivered_is_tried_again_and_not_remembered():
+    log, sent, _ = _nudge_world("2026-10-20")
+    boom = lambda s, m: (_ for _ in ()).throw(RuntimeError("push service down"))
+    assert pn.send_inactivity_nudges(utc(6, 30), boom) == {"nudged_users": 0} and log["marked"] == []
+    ok = lambda s, m: sent.append(m)
+    assert pn.send_inactivity_nudges(utc(6, 35), ok) == {"nudged_users": 1} and log["marked"] == [("u1", "2026-10-28")]
+
+
+def test_a_person_with_nothing_open_still_gets_a_friendly_nudge():
+    log, sent, sender = _nudge_world("2026-10-20", tasks=[])
+    assert pn.send_inactivity_nudges(utc(6, 30), sender)["nudged_users"] == 1
+    assert "task" not in sent[0][1]["body"].lower()
 
 
 if __name__ == "__main__":

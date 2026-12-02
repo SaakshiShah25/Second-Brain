@@ -919,6 +919,19 @@ def mark_push_sent(subscription_id: int, slot: str, local_date: str) -> None:
     get_client().table("push_subscription").update({f"last_{slot}": local_date}).eq("id", subscription_id).execute()
 
 
+def get_last_activity_day(user_id: str) -> Optional[str]:
+    """The most recent day (YYYY-MM-DD, UTC) this person used the app, or None when none is recorded (schema.sql
+    section 49). Used to see who has gone quiet (push_notify.send_inactivity_nudges)."""
+    rows = (get_client().table("user_activity_day").select("day").eq("user_id", user_id)
+            .order("day", desc=True).limit(1).execute().data)
+    return rows[0]["day"] if rows else None
+
+
+def mark_nudged(user_id: str, local_date: str) -> None:
+    """Remembers, on every device of this person, the day the come-back nudge was sent (schema.sql section 51)."""
+    get_client().table("push_subscription").update({"nudged_on": local_date}).eq("user_id", user_id).execute()
+
+
 # ---------- Observability events (schema.sql section 35, observability.py) ----------
 
 def insert_app_events(rows: list) -> None:

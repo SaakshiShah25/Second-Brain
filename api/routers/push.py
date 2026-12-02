@@ -7,7 +7,8 @@ api/routers/push.py — Task reminder push notifications (see push_notify.py).
                               again just refreshes the time zone
   POST /api/push/unsubscribe
   POST /api/push/test       - send the current task list to the caller's own devices right now
-  POST /api/push/send-due   - the scheduled job: sends every reminder that is due. There is no
+  POST /api/push/send-due   - the scheduled job: sends every reminder that is due (and the come-back nudge
+                              to people who have not used the app for 3 days). There is no
                               logged-in user for a job, so it is protected by a shared secret
                               header (the same CRON_SECRET the workflow holds)
 """
@@ -105,4 +106,8 @@ def send_due(x_cron_secret: str = Header(None)):
     _require_configured()
     result = push_notify.send_due()
     result.update(push_notify.send_task_reminders())  # the bell on individual tasks
+    try:
+        result.update(push_notify.send_inactivity_nudges())  # people who haven't opened the app for 3 days
+    except Exception as e:  # never let this take the summaries and reminders above down with it
+        print(f"[warn] come-back nudges failed: {e}")
     return result
