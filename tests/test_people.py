@@ -1,0 +1,394 @@
+"""People: who a note involves (people.py), how it is saved, answered and tidied up. db.py runs for real against an
+in-memory database (fake_supabase.py); only the AI models and the embedding service are pretend."""
+import json
+
+import pytest
+from cryptography.fernet import Fernet
+
+import agent
+import crypto_utils
+import db
+import embeddings
+import people
+import search_index
+from fake_supabase import FakeSupabase
+
+U = "user-1"
+TODAY = "2026-12-09"
+
+
+@pytest.fixture
+def world(monkeypatch):
+    """An empty account. `world.model` is what the small model will "read" from the next note."""
+    import api.routers.capture as cap
+
+    store = FakeSupabase()
+    store.model, store.model_calls = [], []
+    monkeypatch.setenv("ENCRYPTION_KEY", Fernet.generate_key().decode())
+    crypto_utils._fernet.cache_clear()
+    monkeypatch.setattr(db, "get_client", lambda: store)
+    for flag in ("_people_ok", "_source_links_ok", "_task_extras_ok", "_remind_time_ok"):
+        monkeypatch.setattr(db, flag, True)
+    monkeypatch.setattr(embeddings, "compute_embedding", lambda *a, **k: [0.1])
+    monkeypatch.setattr(embeddings, "compute_embeddings", lambda texts, **k: [[0.1] for _ in texts])
+    monkeypatch.setattr(embeddings, "rerank", lambda *a, **k: None)
+    # index at once instead of on the background thread
+    monkeypatch.setattr(search_index, "enqueue", lambda user, kind, ids, prune_after=False: (
+        search_index._write(user, search_index._build(user, {kind: set([ids] if isinstance(ids, int) else ids)})) if ids else None,
+        search_index.prune(user) if prune_after else None))
+    # other tests swap these on the capture module and don't put them back
+    monkeypatch.setattr(cap, "db", db)
+    monkeypatch.setattr(cap, "embeddings", embeddings)
+    monkeypatch.setattr(cap, "search_index", search_index)
+
+    def read(text):
+        store.model_calls.append(text)
+        return store.model
+
+    monkeypatch.setattr(people, "_read", read)
+    yield store
+    crypto_utils._fernet.cache_clear()
+
+
+def capture(world, text, model=(), **extracted):
+    """What capture.py does with one note, with the two models' answers given."""
+    import api.routers.capture as cap
+
+    world.model = list(model)
+    found = people.find(U, text)
+    extracted.setdefault("keep_note", True)
+    return cap._process_extracted(U, text, extracted, found_people=found)
+
+
+def person(name, involvement="met", relation=None, facts=()):
+    return {"name": name, "involvement": involvement, "relation": relation, "facts": list(facts)}
+
+
+def fact(value, type_="other", about="self", about_name=None):
+    return {"type": type_, "about": about, "about_name": about_name, "value": value}
+
+
+def rows(world, table):
+    return world.tables.get(table, [])
+
+
+# ---------------------------------------------------------------- names
+
+def P(i, name, **extra):
+    return {"id": i, "name": name, "aliases": [], "relation": "", "role": "", "company": "", **extra}
+
+
+def test_similar_spellings_are_never_the_same_person():
+    assert people.match("Riya", [P(1, "Priya")]) == ("none", [])
+    assert people.match("Rohan", [P(1, "Rohit Shah")]) == ("none", [])
+
+
+def test_a_first_name_finds_the_one_person_and_asks_between_two():
+    shah, mehta = P(1, "Priya Shah", company="Acme"), P(2, "Priya Mehta", relation="Cousin")
+    assert people.match("Priya", [shah]) == ("one", [shah])
+    assert people.match("Priya", [shah, mehta])[0] == "many"
+    assert people.match("Priya", [shah, mehta], "Priya from Acme called") == ("one", [shah])
+    assert people.match("Priya Mehta", [shah, mehta]) == ("one", [mehta])
+
+
+def test_a_new_surname_asks_rather_than_assumes():
+    assert people.match("Priya Mehta", [P(1, "Priya")]) == ("many", [P(1, "Priya")])
+    assert people.match("Priya Mehta", [P(1, "Priya Shah")]) == ("none", [])
+
+
+def test_respect_words_are_not_part_of_the_name():
+    assert people.match("Pratik Bhai", [P(1, "Pratik")])[0] == "one"
+    assert people.match("Pratik", [P(1, "Pratik Bhai")])[0] == "one"
+    assert people.clean_name("my mom") == "Mom"
+    for nobody in ("the team", "my boss", "someone", "HR", "he", "Client 4"):
+        assert people.clean_name(nobody) is None, nobody
+
+
+def test_ordinary_words_are_not_mistaken_for_names():
+    known = [P(1, "Mark"), P(2, "May")]
+    assert people.known_in_text("Mark the invoice as paid, it may be late", known) == []
+    assert people.known_in_text("Had lunch with Mark and May", known) == ["Mark", "May"]
+
+
+# ---------------------------------------------------------------- when to look at all
+
+def test_notes_with_nobody_in_them_cost_no_model_call():
+    for text in ("Buy milk and eggs", "Finish the UAT testing EOD", "Renew the car insurance next Monday",
+                 "startup idea: an app for recipes", "Submit the report by Friday"):
+        assert not people.might_mention_people(text, []), text
+    for text in ("Met Priya today", "call mom tonight", "Rohan will send the sheet", "spoke to arjun about pricing"):
+        assert people.might_mention_people(text, []), text
+
+
+def test_found_with_the_real_model_and_fixed():
+    # lower-case voice text with only a pronoun still gets read
+    assert people.might_mention_people("rohan from acme was unsure, need to send him a comparison", [])
+    text = "Had lunch with my sister Neha. She works at Infosys. Her son Aarav started school. She was excited about our app."
+    out = people.clean([
+        person("Neha", relation="Sister", facts=[fact("works at Infosys", "role"), fact("excited about our app", "likes")]),
+        person("Aarav", "about", facts=[fact("started school")]),
+    ], text)
+    assert [p["name"] for p in out] == ["Neha"]
+    assert [people.fact_text(f) for f in out[0]["facts"]] == ["Works at Infosys", "Child (Aarav): Started school"]
+
+
+def test_what_the_note_does_not_say_is_dropped():
+    text = "Met Priya today. She has two children and works at Acme. She had surgery last month."
+    out = people.clean([
+        person("Priya Sharma", facts=[fact("Has two children", "family"), fact("Works at Acme", "company"),
+                                      fact("Loves golf", "likes"), fact("Had surgery", "other"),
+                                      fact("Birthday 3 May", "other")]),
+        person("Elon Musk"),
+        person("the team"),
+    ], text)
+    assert [p["name"] for p in out] == ["Priya"]          # no invented surname, nobody who isn't there
+    assert [f["value"] for f in out[0]["facts"]] == ["Has two children", "Acme"]
+
+
+# ---------------------------------------------------------------- saving
+
+def test_meeting_someone_new_adds_them_with_the_note_the_todo_and_the_facts(world):
+    out = capture(world, "Met Priya today, she has two children and loved the demo. Send Priya the deck by Friday",
+                  [person("Priya", facts=[fact("Has two children", "family")])],
+                  summary="- Priya loved the demo", follow_ups=[{"description": "Send Priya the deck", "due_date": "Friday"}])
+    who = out["people"]
+    assert [(p["name"], p["new"]) for p in who["linked"]] == [("Priya", True)] and not who["ask"] and not who["offer"]
+    assert [f["text"] for f in who["linked"][0]["facts"]] == ["Has two children"]
+    pid = who["linked"][0]["id"]
+    assert db.get_note_links(U, pid) and db.get_task_links(U, pid)
+    stored = rows(world, "person_fact")[0]
+    assert stored["value"] != "Has two children"              # encrypted at rest
+    assert stored["source_id"] == out["parts"][0]["interaction_id"]
+    chunk = next(c for c in db.get_search_chunks(U, kinds=["note"]))
+    assert "People: Priya" in chunk["text"] and chunk["person_ids"] == [pid]
+
+
+def test_a_note_about_nobody_is_saved_exactly_as_before(world):
+    out = capture(world, "Finish the UAT testing EOD", follow_ups=[{"description": "Finish the UAT testing"}],
+                  keep_note=False)
+    assert out["people"] is None and world.model_calls == [] and rows(world, "person") == []
+    assert len(rows(world, "task")) == 1 and rows(world, "interaction") == []
+
+
+def test_a_passing_name_in_a_todo_is_offered_not_added(world):
+    out = capture(world, "Call Ravi tomorrow", [person("Ravi", "action")], keep_note=False,
+                  follow_ups=[{"description": "Call Ravi", "due_date": "tomorrow"}])
+    assert rows(world, "person") == [] and [o["name"] for o in out["people"]["offer"]] == ["Ravi"]
+    done = people.resolve(U, out["people"]["offer"][0]["pending_id"], "create")
+    assert done["person"]["name"] == "Ravi" and db.get_task_links(U, done["person"]["id"])
+
+
+def test_a_no_is_remembered(world):
+    todo = dict(keep_note=False, follow_ups=[{"description": "Call Ravi"}])
+    first = capture(world, "Call Ravi", [person("Ravi", "action")], **todo)
+    people.resolve(U, first["people"]["offer"][0]["pending_id"], "dismiss")
+    assert capture(world, "Call Ravi", [person("Ravi", "action")], **todo)["people"] is None
+    assert people.pending(U) == []
+
+
+def test_two_with_one_name_the_note_is_saved_and_the_question_asked_after(world):
+    shah, mehta = people.add_person(U, "Priya Shah"), people.add_person(U, "Priya Mehta")
+    out = capture(world, "Priya likes filter coffee", [person("Priya", "about", facts=[fact("Likes filter coffee", "likes")])],
+                  summary="- Priya likes filter coffee")
+    assert out["parts"][0]["interaction_id"] and rows(world, "person_fact") == []
+    ask = out["people"]["ask"][0]
+    assert {c["id"] for c in ask["candidates"]} == {shah["id"], mehta["id"]}
+    people.resolve(U, ask["pending_id"], "link", mehta["id"])
+    assert db.get_note_links(U, mehta["id"]) and not db.get_note_links(U, shah["id"])
+    assert [f["value"] for f in db.get_facts(U, mehta["id"])] == ["Likes filter coffee"]
+    assert people.pending(U) == []
+
+
+def test_something_learned_keeps_the_note_even_when_there_is_only_a_todo(world):
+    out = capture(world, "Neha is vegetarian, book a table for Neha",
+                  [person("Neha", "about", facts=[fact("Is vegetarian", "diet")])], keep_note=False,
+                  follow_ups=[{"description": "Book a table for Neha"}])
+    assert out["parts"][0]["interaction_id"] and db.get_facts(U)
+
+
+def test_a_birthday_adds_the_person_and_stays_a_yearly_item(world):
+    out = capture(world, "Mom's birthday is 14 March", [person("Mom", "about")], keep_note=False,
+                  follow_ups=[{"description": "Mom's birthday", "due_date": "2027-03-14", "repeat": "yearly",
+                               "list": "Birthdays"}])
+    pid = out["people"]["linked"][0]["id"]
+    profile = people.profile(U, pid)
+    assert profile["dates"][0]["description"] == "Mom's birthday" and profile["tasks"] == []
+
+
+def test_a_birthday_said_in_passing_becomes_a_yearly_item_once(world):
+    text = "Met Priya, her birthday is 12 March"
+    mention = {**person("Priya"), "birthday": {"day": 12, "month": 3}}
+    out = capture(world, text, [mention], summary="- Priya's birthday is March 12")
+    item = out["parts"][0]["tasks_created"][0]
+    assert (item["description"], item["repeat"], item["list_name"]) == ("Priya's birthday", "yearly", "Birthdays")
+    assert item["due_date"].endswith("-03-12")
+    assert people.profile(U, out["people"]["linked"][0]["id"])["dates"]
+    assert people.overview(U)[0]["open_tasks"] == 0   # a birthday is not counted as a to-do
+    # when the main model already made the item, nothing is added twice
+    again = capture(world, text, [mention], follow_ups=[
+        {"description": "Priya's birthday", "due_date": item["due_date"], "repeat": "yearly", "list": "Birthdays"}])
+    assert len(again["parts"][0]["tasks_created"]) == 1
+
+
+def test_a_birthday_the_note_does_not_give_is_ignored():
+    for text, claimed in (("Met Priya today", {"day": 12, "month": 3}),
+                          ("Priya's birthday is coming up", {"day": 12, "month": 3}),
+                          ("Priya's birthday is 12 March", {"day": 31, "month": 2})):
+        assert people.clean([{**person("Priya"), "birthday": claimed}], text)[0]["birthday"] is None, text
+
+
+def test_download_my_data_includes_people(world):
+    capture(world, "Met Priya, she has two children", [person("Priya", facts=[fact("Has two children")])])
+    row = people.export(U)[0]
+    assert (row["name"], row["remembered"], len(row["note_ids"])) == ("Priya", ["Has two children"], 1)
+
+
+def test_a_person_is_never_offered_as_a_new_space(world):
+    out = capture(world, "Met Jeevika, she lives in Pune",
+                  [person("Jeevika", facts=[fact("Lives in Pune", "lives_in")])],
+                  groups=[{"suggested_initiative": "Jeevika", "summary": "- Jeevika lives in Pune"}])
+    assert out["parts"][0]["suggested_initiative"] is None
+
+
+def test_a_known_person_is_linked_even_if_the_model_misses_them(world):
+    arjun = people.add_person(U, "Arjun")
+    capture(world, "Pricing discussion with arjun went well", [], summary="- Pricing discussion with Arjun went well")
+    assert db.get_note_links(U, arjun["id"])
+
+
+def test_a_new_job_replaces_the_old_one_and_deleting_that_note_brings_it_back(world):
+    capture(world, "Met Rohan, he works at Acme", [person("Rohan", facts=[fact("Acme", "company")])], summary="- x")
+    second = capture(world, "Rohan now works at Zenith", [person("Rohan", "about", facts=[fact("Zenith", "company")])],
+                     summary="- y")
+    pid = db.get_people(U)[0]["id"]
+    assert [f["value"] for f in db.get_facts(U, pid)] == ["Zenith"]
+    people.forget_notes(U, [second["parts"][0]["interaction_id"]])
+    db.delete_interaction(U, second["parts"][0]["interaction_id"])
+    assert [f["value"] for f in db.get_facts(U, pid)] == ["Acme"]
+
+
+def test_adding_a_person_by_hand_finds_what_was_already_written(world):
+    capture(world, "Lunch went long", [], summary="- Lunch with Kabir went long")
+    kabir = people.add_person(U, "Kabir")
+    assert db.get_note_links(U, kabir["id"])
+
+
+def test_removing_a_person_keeps_every_note_and_todo(world):
+    capture(world, "Met Priya. Send Priya the deck", [person("Priya")], summary="- Met Priya",
+            follow_ups=[{"description": "Send Priya the deck"}])
+    people.remove(U, db.get_people(U)[0]["id"])
+    assert len(rows(world, "interaction")) == 1 and len(rows(world, "task")) == 1
+    assert rows(world, "person") == [] and rows(world, "task_person") == []
+    assert all(c["kind"] != "person" and c["person_ids"] == [] for c in db.get_search_chunks(U))
+
+
+def test_merging_two_people_moves_everything(world):
+    capture(world, "Met Pri, she likes golf", [person("Pri", facts=[fact("Likes golf", "likes")])], summary="- Met Pri")
+    priya = people.add_person(U, "Priya")
+    pri = next(p for p in db.get_people(U) if p["name"] == "Pri")
+    merged = people.merge(U, pri["id"], priya["id"])
+    assert merged["aliases"] == ["Pri"] and len(db.get_people(U)) == 1
+    assert db.get_note_links(U, priya["id"]) and db.get_facts(U, priya["id"])
+
+
+def test_nothing_happens_until_the_database_update_is_run(world, monkeypatch):
+    monkeypatch.setattr(db, "people_supported", lambda: False)
+    out = capture(world, "Met Priya today", [person("Priya")], summary="- Met Priya")
+    assert out["people"] is None and world.model_calls == [] and rows(world, "person") == []
+
+
+def test_a_failure_while_linking_never_loses_the_note(world, monkeypatch):
+    monkeypatch.setattr(people, "attach", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    out = capture(world, "Met Priya today", [person("Priya")], summary="- Met Priya")
+    assert out["status"] == "saved" and out["people"] is None and len(rows(world, "interaction")) == 1
+
+
+# ---------------------------------------------------------------- asking
+
+class _Reply:
+    def __init__(self, content):
+        message = type("M", (), {"content": content, "tool_calls": None})()
+        self.choices = [type("C", (), {"message": message})()]
+
+
+def ask(world, monkeypatch, question, written):
+    """The agent with a pretend writer (no planning round). Returns (result, the evidence the writer was given)."""
+    seen = {}
+
+    def chat(*_a, **k):
+        seen["prompt"] = k["messages"][-1]["content"]
+        return _Reply(json.dumps(written))
+
+    monkeypatch.setattr(db, "get_user_preference", lambda _u: {})
+    monkeypatch.setattr(agent.llm_budget, "can_spend", lambda model, _t: model != agent.FAST_MODEL_NAME)
+    monkeypatch.setattr(agent.llm_budget, "chat", chat)
+    return agent.run(U, question, []), seen["prompt"]
+
+
+def test_a_question_naming_someone_reads_their_profile_first(world, monkeypatch):
+    capture(world, "Met Priya, she has two children. Send Priya the deck",
+            [person("Priya", facts=[fact("Has two children", "family")])], summary="- Met Priya",
+            follow_ups=[{"description": "Send Priya the deck"}])
+    pid = db.get_people(U)[0]["id"]
+    out, evidence = ask(world, monkeypatch, "What do I know about Priya?",
+                        {"answered": True, "answer": "She has two children.", "sources": [f"person:{pid}"]})
+    assert "Has two children" in evidence and "Send Priya the deck" in evidence
+    assert out["sources"][0]["kind"] == "person" and out["answer"] == "She has two children."
+
+
+def test_a_question_about_nobody_gets_no_person_lookup(world, monkeypatch):
+    people.add_person(U, "Priya")
+    assert [c[0] for c in agent._obvious_calls("what is overdue", db.get_people(U))] == ["search", "list_tasks"]
+
+
+def test_two_priyas_are_both_shown_to_the_writer(world, monkeypatch):
+    people.add_person(U, "Priya Shah"), people.add_person(U, "Priya Mehta")
+    _, evidence = ask(world, monkeypatch, "When did I meet Priya?", {"answered": False, "answer": "", "sources": []})
+    assert "Priya Shah" in evidence and "Priya Mehta" in evidence
+
+
+def test_people_tools_are_only_offered_to_someone_with_people():
+    names = lambda tools: [t["function"]["name"] for t in tools]  # noqa: E731
+    assert "person" not in names(agent._tools(False)) and "person" in names(agent._tools(True))
+    assert "person" not in agent.TOOLS[0]["function"]["parameters"]["properties"]   # the shared spec is not changed
+
+
+def test_tell_me_about_a_saved_person_is_a_question(world):
+    import api.routers.chat as chat
+    from api.schemas import ChatRequest
+
+    people.add_person(U, "Priya")
+    assert chat._route_without_model(ChatRequest(text="Tell me about Priya"), U) == "ask"
+    assert chat._route_without_model(ChatRequest(text="Tell me about black holes"), U) is None
+
+
+# ---------------------------------------------------------------- the People screen's API
+
+def test_people_api(world):
+    from fastapi.testclient import TestClient
+
+    from api.auth import get_current_user_id
+    from api.main import app
+
+    app.dependency_overrides[get_current_user_id] = lambda: U
+    try:
+        client = TestClient(app)
+        capture(world, "Met Priya, she likes golf. Send Priya the deck",
+                [person("Priya", facts=[fact("Likes golf", "likes")])], summary="- Met Priya",
+                follow_ups=[{"description": "Send Priya the deck"}])
+        listed = client.get("/api/people").json()
+        assert listed["supported"] and listed["people"][0]["open_tasks"] == 1 and listed["people"][0]["notes"] == 1
+        pid = listed["people"][0]["id"]
+        assert client.post("/api/people", json={"name": "priya"}).status_code == 409
+        assert client.patch(f"/api/people/{pid}", json={"name": "Priya Shah"}).json()["aliases"] == ["Priya"]
+        page = client.get(f"/api/people/{pid}").json()
+        assert page["facts"][0]["text"] == "Likes golf"
+        note_id = page["notes"][0]["id"]
+        client.post(f"/api/people/{pid}/unlink", json={"note_ids": [note_id], "task_ids": []})
+        page = client.get(f"/api/people/{pid}").json()
+        assert page["notes"] == [] and page["facts"] == [] and len(page["tasks"]) == 1
+        assert client.delete(f"/api/people/{pid}?only_if_unused=true").json()["kept"] is True
+        assert client.delete(f"/api/people/{pid}").status_code == 200
+        assert client.get(f"/api/people/{pid}").status_code == 404 and len(rows(world, "task")) == 1
+    finally:
+        app.dependency_overrides.clear()

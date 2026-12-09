@@ -41,8 +41,9 @@ export default function TodayComposer() {
   })
 
   // The card and any notice tidy themselves away; touching the card (Change, Undo) starts the clock again.
+  // A card that is asking something ("which Priya?") waits for the answer instead of tidying itself away.
   useEffect(() => {
-    if (!saved && !notice) return
+    if ((!saved && !notice) || saved?.capture.people?.ask.length) return
     const timer = setTimeout(() => {
       setSaved(null)
       setNotice(null)

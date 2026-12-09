@@ -20,8 +20,8 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'On the Home tab, ask in your own words - “what did I note about pricing?”, “what’s overdue?”. The answer comes from your own notes and tasks, and a chip under it shows which note it used (tap it to open that note).',
       },
       {
-        q: 'What are Home, Today and Spaces?',
-        a: 'Home is where you log things and ask questions. Today is what needs you - overdue, due today, and anything marked high priority - plus Upcoming and Anytime (to-dos with no date). Spaces is everything you logged, grouped by area of your life (Work, Family, Health…), with its notes, to-dos and lists.',
+        q: 'What are Home, Today, Spaces and People?',
+        a: 'Home is where you log things and ask questions. Today is what needs you - overdue, due today, and anything marked high priority - plus Upcoming and Anytime (to-dos with no date). Spaces is everything you logged, grouped by area of your life (Work, Family, Health…), with its notes, to-dos and lists. People is who those notes and to-dos involve.',
       },
     ],
   },
@@ -67,6 +67,31 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       {
         q: 'What are lists?',
         a: 'Things you collect rather than do - books, movies, places. Say “add Dune to my reading list” and it lands in the right list. “Create a reading list in Personal” makes one.',
+      },
+    ],
+  },
+  {
+    title: 'People',
+    items: [
+      {
+        q: 'How does someone get into People?',
+        a: 'Mention them in a note. If you met them or noted something about them, they are added, and the reply says so. If the name only comes up in a to-do (“call Ravi”), you are asked “Add Ravi to People?” instead. You can also add someone yourself on the People tab. A note that involves no one works exactly as before.',
+      },
+      {
+        q: 'What does it remember about a person?',
+        a: 'Lasting things you said, such as their family, work, city or what they like. A birthday becomes a yearly reminder. Health, money, religion and politics are not turned into facts - they stay in your note only. On a person’s page you can add a fact or remove any with ✕.',
+      },
+      {
+        q: 'It asked “Which Priya did you mean?”',
+        a: 'You have more than one. Your note is already saved; pick who it was about, choose “Someone new”, or Skip. Unanswered questions wait at the top of the People tab.',
+      },
+      {
+        q: 'It linked a note to the wrong person.',
+        a: 'Tap ✕ beside the name under the reply, or on the note on their page. The note stays; only the link and what was learned from it are removed. If one person ended up twice, open one and choose “Merge with someone else”.',
+      },
+      {
+        q: 'What can I ask about people?',
+        a: 'On Home, for example “what do I know about Priya?”, “what do I owe Priya?” or “who suggested changing the pricing page?”.',
       },
     ],
   },
@@ -117,7 +142,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'Can I download or delete my data?',
-        a: 'Yes, both from Settings: “Download my data” gives you every note, task and space as a file, and “Delete account” permanently removes your account and everything in it.',
+        a: 'Yes, both from Settings: “Download my data” gives you every note, task, space and person as a file, and “Delete account” permanently removes your account and everything in it.',
       },
     ],
   },

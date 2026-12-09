@@ -1,10 +1,10 @@
 """
 search_index.py — The unified retrieval index: one searchable layer over
-the user's notes and follow-ups.
+the user's notes, follow-ups and people.
 
 Write side ("indexer")
     Every source row becomes a short, self-contained chunk of text plus
-    filterable metadata (date, initiative), embedded with Cohere and stored
+    filterable metadata (date, initiative, people involved), embedded with Cohere and stored
     in `search_chunk` (schema.sql section 28). Chunks are DERIVED data: the
     source tables stay the truth, chunks are rebuilt from them on every
     write (enqueue(), from a background worker so capture latency doesn't
@@ -19,7 +19,7 @@ Read side ("search")
          in Python because chunk text is encrypted at rest;
       3. reciprocal-rank fusion of the two lists, then Cohere's reranker
          orders the top candidates by how well they actually answer.
-    Filters (kinds, initiative, date range) apply to both sides.
+    Filters (kinds, initiative, person, date range) apply to both sides.
 """
 
 
@@ -35,7 +35,7 @@ import db
 import observability
 import embeddings
 
-KINDS = ("note", "task")
+KINDS = ("note", "task", "person")
 
 
 # ---------------------------------------------------------------- chunk text
@@ -45,11 +45,17 @@ def _join(label: str, items) -> str:
     return f"{label}: " + "; ".join(items) if items else ""
 
 
-def _note_chunk(n: dict) -> dict:
+def _who(involved: list) -> str:
+    """"People: Priya, Rohan" - so a search for a name finds a note that only says "she"."""
+    return _join("People", [p["name"] for p in involved or []])
+
+
+def _note_chunk(n: dict, involved: list = None) -> dict:
     initiative = (n.get("initiative") or {}).get("name")
     title = f"Note · {n.get('date') or 'undated'}" + (f" · {initiative}" if initiative else "")
     text = "\n".join(p for p in [
         title,
+        _who(involved),
         f"Location: {n['location']}" if n.get("location") else "",
         f"Summary: {n.get('summary') or ''}",
         _join("Decisions", n.get("decisions")),
@@ -58,10 +64,10 @@ def _note_chunk(n: dict) -> dict:
         f"What was said: {(n.get('raw_text') or '')[:2500]}",
     ] if p)
     return {"kind": "note", "entity_id": n["id"], "title": title, "text": text, "item_date": n.get("date"),
-            "person_ids": [], "initiative_id": n.get("initiative_id"), "meta": {}}
+            "person_ids": [p["id"] for p in involved or []], "initiative_id": n.get("initiative_id"), "meta": {}}
 
 
-def _task_chunk(t: dict) -> dict:
+def _task_chunk(t: dict, involved: list = None) -> dict:
     inter = t.get("interaction") or {}
     lst = t.get("item_list") or {}
     if lst:
@@ -77,13 +83,44 @@ def _task_chunk(t: dict) -> dict:
         head + when + (f", repeats {t['repeat']}" if t.get("repeat") else ""),
         t.get("description", ""),
         t.get("detail") or "",
+        _who(involved),
         f"From a note on {inter.get('date')}: {inter.get('summary') or ''}" if inter else "",
     ] if p)
     return {"kind": "task", "entity_id": t["id"], "title": title, "text": text,
             "item_date": t.get("due_date") or inter.get("date") or (t.get("created_at") or "")[:10] or None,
-            "person_ids": [],
+            "person_ids": [p["id"] for p in involved or []],
             "initiative_id": t.get("initiative_id") or (inter.get("initiative") or {}).get("id"),
             "meta": {"status": t.get("status"), "owner": t.get("owner"), "list": lst.get("name")}}
+
+
+def _person_chunk(p: dict, facts: list) -> dict:
+    import people  # here, not at the top: people.py imports this module
+
+    title = p["name"] + (f" · {p['relation']}" if p.get("relation") else "")
+    text = "\n".join(x for x in [
+        f"Person: {title}",
+        _join("Also called", p.get("aliases")),
+        f"Role: {p['role']}" if p.get("role") else "",
+        f"Company: {p['company']}" if p.get("company") else "",
+        _join("Known", [people.fact_text(f) for f in facts]),
+    ] if x)
+    return {"kind": "person", "entity_id": p["id"], "title": title, "text": text, "item_date": None,
+            "person_ids": [p["id"]], "initiative_id": None, "meta": {}}
+
+
+def _people_links(user_id: str) -> tuple:
+    """(people by id, {note id: [people]}, {task id: [people]}) - all empty until the People tables exist."""
+    if not db.people_supported():
+        return {}, {}, {}
+    known = {p["id"]: p for p in db.get_people(user_id)}
+    maps = []
+    for links in (db.get_note_links(user_id), db.get_task_links(user_id)):
+        by_item: dict = {}
+        for item_id, person_id in links:
+            if person_id in known:
+                by_item.setdefault(item_id, []).append(known[person_id])
+        maps.append(by_item)
+    return known, maps[0], maps[1]
 
 
 def _build(user_id: str, wanted: Optional[dict] = None) -> list:
@@ -95,10 +132,18 @@ def _build(user_id: str, wanted: Optional[dict] = None) -> list:
         return wanted is None or _id in wanted.get(kind, set())
 
     chunks = []
+    known, note_people, task_people = _people_links(user_id)
     if want("note"):
-        chunks += [_note_chunk(n) for n in db.get_all_interactions_with_context(user_id) if keep("note", n["id"])]
+        chunks += [_note_chunk(n, note_people.get(n["id"])) for n in db.get_all_interactions_with_context(user_id)
+                   if keep("note", n["id"])]
     if want("task"):
-        chunks += [_task_chunk(t) for t in db.get_all_tasks_with_context(user_id) if keep("task", t["id"])]
+        chunks += [_task_chunk(t, task_people.get(t["id"])) for t in db.get_all_tasks_with_context(user_id)
+                   if keep("task", t["id"])]
+    if want("person") and known:
+        facts: dict = {}
+        for f in db.get_facts(user_id):
+            facts.setdefault(f["person_id"], []).append(f)
+        chunks += [_person_chunk(p, facts.get(i, [])) for i, p in known.items() if keep("person", i)]
     return chunks
 
 
@@ -118,6 +163,7 @@ def prune(user_id: str) -> int:
     live = {
         "note": {n["id"] for n in db.get_all_interactions(user_id)},
         "task": {t["id"] for t in db.get_all_tasks_with_context(user_id)},
+        "person": {p["id"] for p in db.get_people(user_id)} if db.people_supported() else set(),
     }
     stale: dict = {}
     for row in db.get_search_chunk_keys(user_id):
@@ -213,11 +259,14 @@ def _bm25(query: str, rows: list, k1: float = 1.2, b: float = 0.75) -> dict:
 
 
 def search(user_id: str, query: str, kinds=None, initiative_id: Optional[int] = None,
-           date_from: Optional[str] = None, date_to: Optional[str] = None, k: int = 8) -> list:
+           date_from: Optional[str] = None, date_to: Optional[str] = None, k: int = 8,
+           person_id: Optional[int] = None) -> list:
     """Best `k` chunks for `query` under the filters, best first:
     [{kind, entity_id, title, text, item_date, meta, score}]."""
     kinds = [x for x in (kinds or KINDS) if x in KINDS] or list(KINDS)
     filters = dict(kinds=kinds, initiative_id=initiative_id, date_from=date_from, date_to=date_to)
+    if person_id is not None:
+        filters["person_id"] = person_id
     rows = db.get_search_chunks(user_id, **filters)
     if not rows:
         return []

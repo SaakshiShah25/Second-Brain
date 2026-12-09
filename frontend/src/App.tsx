@@ -7,6 +7,8 @@ import ResetPasswordPage from './pages/ResetPasswordPage'
 import TodayPage from './pages/TodayPage'
 import ChatPage from './pages/ChatPage'
 import NotesPage from './pages/NotesPage'
+import PeoplePage from './pages/PeoplePage'
+import PersonPage from './pages/PersonPage'
 import SettingsPage from './pages/SettingsPage'
 import HelpPage from './pages/HelpPage'
 import AdminPage from './pages/AdminPage'
@@ -55,6 +57,8 @@ export default function App() {
         >
           <Route path="/" element={<ChatPage />} />
           <Route path="/notes" element={<NotesPage />} />
+          <Route path="/people" element={<PeoplePage />} />
+          <Route path="/people/:personId" element={<PersonPage />} />
           <Route path="/today" element={<TodayPage />} />
           {/* Tasks and Lists became views inside Today and Spaces; old links (and ?open=<id>) still land. */}
           <Route path="/tasks" element={<RedirectToToday />} />

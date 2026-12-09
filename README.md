@@ -5,7 +5,7 @@ A simple notes-and-tasks app you can talk or type to, with everything sorted int
 **FastAPI backend** (`api/`) + **React / Vite / Tailwind frontend** (`frontend/`), on **Supabase**
 (Postgres + pgvector + Auth), **Groq** (LLMs, Whisper) and **Cohere** (embeddings + rerank).
 
-> This branch (`version/1.0`) is deliberately small. People/contacts, the Documents organizer,
+> This branch (`version/1.0`) is deliberately small. The Documents organizer,
 > business-card scanning, the Google Calendar/Drive integrations, the calendar view and the morning brief were removed from the UI **and**
 > the backend. They still exist on the `ui-revamp-pwa` branch. Production setup (invite-only access, backups,
 > alerts, the admin page) is in `PRODUCTION_SETUP.md`.
@@ -18,6 +18,7 @@ A simple notes-and-tasks app you can talk or type to, with everything sorted int
 | **Today** | What needs you, across every space. The Today view opens with how many things are on the list and the one to do next, then lists them as a day, each time in a column on the right (sorted by due date unless you choose otherwise). Three views: **Today** (overdue and due today - timed things by time, routines, dates), **Upcoming** (the coming week and later - birthdays included) and **Anytime** (the to-dos with no date, with a quick-add box and a folded list of completed ones). Tap anything to open it: tick it off, edit it (wording, date, time, repeat, label, details), set its **priority** (high / normal / low colours its tick circle) and a **reminder**, move it to another space (or **press and hold, then drag it onto a space** - on Today and on a space's page - and you are asked whether its note should move too), flip who owes it, or delete it. The space chips at the foot narrow any view to one space. **The box at the foot** works like Home's (type, or tap the mic; **+** picks a space) but only ever **saves**: whatever you type or say becomes tasks and notes, a small card shows exactly what was filed (change its space, or Undo), and a question is not answered there - it is left in the box with a pointer to the Home tab. |
 | **Labels** | Things you collect rather than finish - a movie, a book, groceries, a birthday, a routine - carry a label (Movies, Books, Groceries...) that the AI picks as you go. There is no separate Lists screen: they appear inside their space, grouped by label. Loose wording is merged (films / watchlist / movie list all mean Movies), so you never get three lists for one pile. Items can repeat (daily, weekdays, weekly, monthly, yearly, every N hours); ticking a repeating item moves it to its next date. |
 | **Spaces** | Organised **by initiative**: a block per initiative showing its newest key points and how much it holds ("3 notes · 2 decisions · 2 concerns"); tap one to open its page: everything extracted from its notes, as bullets grouped under a short topic label, with **Decisions:** and **Concerns:** as bold sub-lists under each, each bullet dated and tappable to open the note it came from. **All of that is extracted once, when a note is logged - opening Notes never calls an AI model.** "Source notes" lists the notes exactly as you wrote them; open one to read, edit or delete it. An initiative's page also gathers everything else that belongs to it - its open to-dos and its list entries ("🎬 Movies", "📚 Books") - so it is the whole map of what belongs where; each item's sheet has a Category row to change that in one tap, and the chips at the foot of Today and Lists narrow them to one category. Initiatives (name, colour, order) are yours to manage. |
+| **People** | Who your notes and to-dos involve, alongside Spaces (what they are about). Mention someone you met or learned something about and they get a page: what is remembered about them, their dates, what you owe each other and the notes they are in. A name that only appears in a to-do is offered, not added; a shared name asks "which Priya?" after saving; every link has an ✕. Notes that involve no one are untouched. Needs `scripts/migration_52_people.sql`. |
 | **Reminders** | Optional push notifications at **9 AM and 5 PM** (each device's own time zone) listing your open tasks grouped by space, plus a **reminder on any task** at the day and time you pick (or at its due time). Turn them on per device in Settings → Notifications. See "Task reminders" below. | One reminder per item: the **Reminder** row on an item (a day and a time, or at its due time) - and when none is set, an item with a time, a yearly date or an "every N hours" repeat reminds you on its own; setting one replaces that, so you are never nudged twice.
 
 Also: a name for the greeting (typed at signup, asked once after sign-in, editable in Settings → Your name; kept in the Supabase account's metadata, never guessed from the email), sign-in (email or Google via Supabase Auth), light/dark themes, text size, app lock, a first-run tour (with an animated sample note and question), **Help & FAQ** (Settings → Help), a one-tap **rating card** after a few saved notes, **Report a problem** (Settings, and the flag under any reply) an **Excel export** of every real account (days used, days away, last sign-in; test accounts are left out), and a **Feedback** card on the admin page (average rating, reasons, reported problems you can mark New / Seen / Fixed; needs `scripts/migration_47_feedback.sql`),
@@ -36,9 +37,13 @@ capture ─► extraction (one LLM call: pulls out key points, decisions, concer
         ─► one note per initiative mentioned (a note about one subject stays one note; picking a category yourself
            keeps the whole message together); tasks follow their item's initiative. The original text is stored once,
            on the first note; the others point at it (`interaction.source_id`) and are deleted with it
+        ─► people (only when a free code check says someone may be involved): a second small LLM call, alongside
+           extraction, names who is involved and what was learned; code drops anything the note does not say,
+           matches names exactly (never by guessing), links the note and to-dos, and asks when unsure (people.py)
         ─► reply shown as one coloured section per initiative; note + tasks saved, queued for the search index
 ask     ─► retrieval agent: Round 0 plain-code search (+ task list if it sounds like to-dos),
-           planner (≤3 rounds, tools: search / read_notes / list_tasks), writer answers with sources
+           planner (≤3 rounds, tools: search / read_notes / list_tasks, plus person / find_people once you have people),
+           writer answers with sources
            └ if the agent can't run: embed the question → closest notes → answer (api/routers/ask.py)
 ```
 
@@ -47,7 +52,7 @@ Search is hybrid: pgvector similarity + BM25 keywords, fused, then reranked by C
 ## API surface
 
 `/api/chat` (+`/stream`), `/api/capture` (+`/voice`), `/api/ask`, `/api/transcribe`, `/api/notes`,
-`/api/tasks`, `/api/initiatives`, `/api/push`, `/api/settings`, `/api/admin`, `/api/health`. Swagger UI at `http://localhost:8000/docs`.
+`/api/tasks`, `/api/initiatives`, `/api/people`, `/api/push`, `/api/settings`, `/api/admin`, `/api/health`. Swagger UI at `http://localhost:8000/docs`.
 
 ## Run it locally
 
@@ -82,10 +87,14 @@ Backend settings go in a repo-root `.env`; the frontend's go in `frontend/.env.d
 
 ### Database
 
-Run `schema.sql` in the Supabase SQL Editor (every statement is `if not exists`, so re-running is safe).
+On a **new** Supabase project, run `schema.sql` once in the SQL Editor. On a database that already holds data, do
+**not** run it again (some older sections move or remove data) - run only the newer files in `scripts/`.
 For this version the tables that matter are `interaction`, `task`, `initiative`, `user_preference`,
-`search_chunk`, `subscription` / `usage_counter`. Older tables from the full app (`person`,
-`document`, graph tables…) can stay in place — nothing in v1.0 reads or writes them.
+`search_chunk`, `subscription` / `usage_counter`, and for People `person`, `interaction_person`, `task_person`,
+`person_fact`, `person_pending`. Older tables from the full app (`document`, graph tables…) can stay in place.
+
+For People, run `scripts/migration_52_people.sql` (schema.sql section 52). Until then the app behaves as before and the
+People tab says what to run. People saved by the full app come back.
 
 Needed for task times (section 32):
 
@@ -175,6 +184,6 @@ agent can't run, a fixed pipeline answers; if the moderation models are down, me
 
 ## Not in this version (and where it lives)
 
-People / contacts, memory layer (birthdays, family, preferences), the Documents organizer, Google Drive, Google Calendar sync,
+The Documents organizer, Google Drive, Google Calendar sync,
 business-card scanning, pre-meeting briefings, the calendar view and the morning brief: branch `ui-revamp-pwa`.
 Reminders timed to an individual task's due time (rather than the fixed 9 AM / 5 PM list) aren't built.

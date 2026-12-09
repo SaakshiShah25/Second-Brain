@@ -1,0 +1,83 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from './client'
+import type { CapturedPerson, PeopleResponse, PersonProfile, PersonRow } from './types'
+
+// People: who notes and to-dos involve (api/routers/people.py).
+
+export function usePeople() {
+  return useQuery({ queryKey: ['people'], queryFn: () => api.get<PeopleResponse>('/api/people') })
+}
+
+export function usePerson(id: number) {
+  return useQuery({ queryKey: ['people', id], queryFn: () => api.get<PersonProfile>(`/api/people/${id}`), retry: false })
+}
+
+function useRefresh() {
+  const queryClient = useQueryClient()
+  return () => queryClient.invalidateQueries({ queryKey: ['people'] })
+}
+
+export function useAddPerson() {
+  const refresh = useRefresh()
+  return useMutation({
+    meta: { handlesOwnErrors: true }, // "you already have Priya" is shown in the form
+    mutationFn: (body: { name: string; relation: string }) => api.post<PersonRow>('/api/people', body),
+    onSuccess: refresh,
+  })
+}
+
+export function useUpdatePerson() {
+  const refresh = useRefresh()
+  return useMutation({
+    meta: { handlesOwnErrors: true },
+    mutationFn: ({ id, ...fields }: { id: number; name: string; relation: string; role: string; company: string }) =>
+      api.patch<PersonRow>(`/api/people/${id}`, fields),
+    onSuccess: refresh,
+  })
+}
+
+export function useRemovePerson() {
+  const refresh = useRefresh()
+  return useMutation({ mutationFn: (id: number) => api.delete(`/api/people/${id}`), onSuccess: refresh })
+}
+
+export function useMergePerson() {
+  const refresh = useRefresh()
+  return useMutation({
+    mutationFn: ({ id, into }: { id: number; into: number }) => api.post<PersonRow>(`/api/people/${id}/merge`, { into }),
+    onSuccess: refresh,
+  })
+}
+
+export function useAddFact() {
+  const refresh = useRefresh()
+  return useMutation({
+    mutationFn: ({ id, text }: { id: number; text: string }) => api.post(`/api/people/${id}/facts`, { text }),
+    onSuccess: refresh,
+  })
+}
+
+export function useDeleteFact() {
+  const refresh = useRefresh()
+  return useMutation({ mutationFn: (factId: number) => api.delete(`/api/people/facts/${factId}`), onSuccess: refresh })
+}
+
+// "That wasn't about them": the note or to-do stays, only the link goes (and anything learned from that note).
+export function useUnlinkPerson() {
+  const refresh = useRefresh()
+  return useMutation({
+    mutationFn: ({ id, noteIds = [], taskIds = [] }: { id: number; noteIds?: number[]; taskIds?: number[] }) =>
+      api.post(`/api/people/${id}/unlink`, { note_ids: noteIds, task_ids: taskIds }),
+    onSuccess: refresh,
+  })
+}
+
+// The answer to "which Priya?" / "add Ravi to People?".
+export function useAnswerPerson() {
+  const refresh = useRefresh()
+  return useMutation({
+    mutationFn: ({ pendingId, action, personId }: { pendingId: number; action: 'link' | 'create' | 'dismiss'; personId?: number }) =>
+      api.post<{ ok: boolean; person?: CapturedPerson }>(`/api/people/pending/${pendingId}`, { action, person_id: personId }),
+    onSettled: refresh, // also after "already answered", so the question disappears
+  })
+}

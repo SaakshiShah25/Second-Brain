@@ -12,6 +12,7 @@ function useInvalidateOnCapture() {
     // on-screen lists are refreshed - so they would show the old list for a moment when you opened them.
     queryClient.invalidateQueries({ queryKey: ['tasks'], refetchType: 'all' })
     queryClient.invalidateQueries({ queryKey: ['notes'], refetchType: 'all' })
+    queryClient.invalidateQueries({ queryKey: ['people'], refetchType: 'all' })
   }
 }
 

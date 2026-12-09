@@ -2,14 +2,14 @@ import { useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useNavigate } from 'react-router-dom'
-import { Flag, ListChecks, NotebookText } from 'lucide-react'
+import { Flag, ListChecks, NotebookText, UserRound } from 'lucide-react'
 import type { AnswerSource, CaptureSavedResult, ChatMessage } from '../../api/types'
 import { friendlyDate } from '../../lib/dates'
 import CopyButton from '../CopyButton'
 import { useOpenSpace } from '../../lib/useOpenSpace'
 import CaptureReply from './CaptureReply'
 
-const SOURCE_ICON = { note: NotebookText, task: ListChecks }
+const SOURCE_ICON = { note: NotebookText, task: ListChecks, person: UserRound }
 
 
 // Where a tap on a source chip goes: a list entry or a note opens in its own space (Lists / Notes part), where it is stored;
@@ -18,6 +18,7 @@ function Sources({ sources }: { sources: AnswerSource[] }) {
   const navigate = useNavigate()
   const openSpace = useOpenSpace()
   const go = (s: AnswerSource) => {
+    if (s.kind === 'person') return navigate(`/people/${s.id}`)
     if (s.kind === 'task' && s.in_list && s.space_id !== undefined) return openSpace(s.space_id ?? null, 'lists')
     if (s.kind === 'task') return navigate(`/today?open=${s.id}`)
     if (s.space_id !== undefined) return openSpace(s.space_id ?? null, 'notes')

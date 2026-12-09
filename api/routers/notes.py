@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 import db
 import embeddings
+import people
 import search_index
 from api.auth import get_current_user_id
 from api.schemas import InteractionUpdate, NoteCreate
@@ -63,6 +64,7 @@ def create_note(body: NoteCreate, user_id: str = Depends(get_current_user_id)):
         embedding=embeddings.compute_embedding(text), initiative_id=body.initiative_id,
     )
     search_index.enqueue(user_id, "note", [note_id])
+    people.link_known(user_id, text, note_ids=[note_id])
     return {"id": note_id}
 
 
@@ -81,11 +83,14 @@ def update_note(interaction_id: int, body: InteractionUpdate, user_id: str = Dep
             db.set_tasks_initiative(user_id, interaction_id, fields["initiative_id"])  # its tasks move with it
         search_index.enqueue(user_id, "note", [interaction_id])
         search_index.enqueue(user_id, "task", [t["id"] for t in db.get_tasks_for_interactions(user_id, [interaction_id])])
+        if fields.get("raw_text"):
+            people.link_known(user_id, fields["raw_text"], note_ids=[interaction_id])
     return {"ok": True}
 
 
 @router.delete("/{interaction_id}")
 def delete_note(interaction_id: int, user_id: str = Depends(get_current_user_id)):
+    people.forget_notes(user_id, [interaction_id])
     db.delete_interaction(user_id, interaction_id)
     search_index.enqueue(user_id, "note", [], prune_after=True)
     return {"ok": True}

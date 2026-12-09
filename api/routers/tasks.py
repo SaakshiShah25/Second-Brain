@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 import date_utils
 import db
+import people
 import search_index
 from api.auth import get_current_user_id
 from api.schemas import TaskCreate, TaskStatusUpdate
@@ -88,6 +89,7 @@ def create_task(body: TaskCreate, user_id: str = Depends(get_current_user_id)):
     task_id = db.create_task(user_id, None, text, due_date=due_date, due_time=due_time,
                              list_id=body.list_id, repeat=repeat, initiative_id=space)
     search_index.enqueue(user_id, "task", [task_id])
+    people.link_known(user_id, text, task_ids=[task_id])
     return {"id": task_id}
 
 
@@ -228,4 +230,6 @@ def update_task(task_id: int, body: TaskStatusUpdate, user_id: str = Depends(get
                 raise HTTPException(503, "Task times aren't available yet - run schema.sql section 32 first.")
             raise
     search_index.enqueue(user_id, "task", [task_id])
+    if changes.get("description"):
+        people.link_known(user_id, changes["description"], task_ids=[task_id])
     return {"ok": True}

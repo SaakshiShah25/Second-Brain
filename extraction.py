@@ -86,8 +86,8 @@ from "suggested_initiative" (they confirm or rename it before it exists), so:
 - If no existing initiative reasonably fits, set "initiative" to null and "suggested_initiative" to a short
   (1-3 words), BROAD, reusable name for the life area or project the group is about - a heading a person
   would keep for months: "Health", "Finance", "Shopping", "Family", "Home", "Travel", "Learning", or the
-  name of a person or project that keeps coming up ("Jeevika", "Synapse Partnership"). Name the AREA, never
-  the single errand: an Amazon parcel and a gift are "Shopping", selling shares is "Finance", exercising
+  name of a project that keeps coming up ("Synapse Partnership"). Never a person's name - people are kept
+  separately. Name the AREA, never the single errand: an Amazon parcel and a gift are "Shopping", selling shares is "Finance", exercising
   daily is "Health" - never "Amazon Parcel" or "Sell Jio Shares".
 - Never suggest a name that duplicates or is a close variant of an existing initiative above: use that
   initiative instead. "suggested_initiative" must always be null whenever "initiative" is non-null.

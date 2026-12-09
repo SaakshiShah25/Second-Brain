@@ -257,9 +257,24 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 - **Report a problem:** Settings → Help → **Send feedback → Report a problem**, or the **flag** under a reply (its category is pre-picked). Needs a category (optional) and a description. The box "Include this reply…" is **off** unless you tick it - nothing from your notes is attached otherwise.
 - **Admin → Feedback card:** average rating out of 4, a bar per face, the common reasons, and each reported problem with who sent it, where, and **New / Seen / Fixed** buttons. A Poor rating or a report also emails the admin (throttled). Before the migration, the card says to run it.
 
+### People (needs `scripts/migration_52_people.sql`)
+
+| Type this on Home | What should happen |
+|---|---|
+| `Met Priya today, she has two children and her birthday is 12 March. Send her the deck by Friday` | Note and to-do as usual, plus **Priya - Added to People**, "Remembered: Has two children", and a yearly **Priya's birthday** |
+| `Call Ravi tomorrow about the invoice` | The to-do, then **Add Ravi to People?** (not added until you say) |
+| `Finish the UAT testing by EOD` | No people section at all |
+| `Read Conscious Capitalism by John Mackey` | No people section (an author is not someone in your life) |
+| (with a Priya Shah and a Priya Nair saved) `Priya likes filter coffee` | Saved, then **Which Priya did you mean?** |
+| `What do I know about Priya?` | Facts, last note and open to-dos, with a chip that opens Priya's page |
+| `What do I owe Priya?` | Only your open to-dos that involve Priya |
+
+Also check: ✕ beside a name removes the link but keeps the note; Undo removes someone that note had just added; on a
+person's page, Merge moves everything to the other person and Remove keeps all notes and to-dos.
+
 ## 5. Things v1.0 deliberately does not do
 
-People/contact profiles and birthdays, documents and files, a calendar view, the morning brief, answering general-knowledge
+Documents and files, a calendar view, the morning brief, answering general-knowledge
 questions, and reminders timed to an individual task's own due time (reminders are the fixed 9 AM / 5 PM list).
 
 ### Laptop and desktop layout (a window 1024px or wider)

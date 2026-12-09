@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
 import db
+import people
 from api.auth import get_current_user_id
 from api.schemas import UserPreferenceUpdate
 
@@ -63,7 +64,7 @@ def complete_tour(user_id: str = Depends(get_current_user_id)):
 @router.get("/export")
 def export_data(user_id: str = Depends(get_current_user_id)):
     """Everything the user has stored, decrypted, as one JSON download -
-    notes, tasks and list items, lists, initiatives and settings. Search vectors and other
+    notes, tasks and list items, lists, initiatives, people and settings. Search vectors and other
     derived data are left out; they're rebuilt from these."""
     drop = {"embedding", "user_id"}
     clean = lambda rows: [{k: v for k, v in r.items() if k not in drop} for r in rows]
@@ -76,6 +77,7 @@ def export_data(user_id: str = Depends(get_current_user_id)):
         "notes": clean(db.get_all_interactions_with_context(user_id)),
         "lists": clean(db.get_lists(user_id)),
         "tasks": clean(tasks),
+        "people": people.export(user_id),
         "settings": {k: v for k, v in db.get_user_preference(user_id).items() if k not in drop},
     }
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")

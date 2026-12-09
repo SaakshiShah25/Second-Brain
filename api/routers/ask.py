@@ -12,6 +12,7 @@ import db
 import embeddings
 import entitlements
 import moderation
+import people
 import retrieval
 import search_index
 from api.auth import get_current_user_id
@@ -35,7 +36,20 @@ def _enforce(user_id: str, resource: str):
         )
 
 
+def _about_people(user_id: str, query: str) -> list:
+    """The profiles of the people the question names (empty when it names nobody, or People isn't set up)."""
+    try:
+        if not db.people_supported():
+            return []
+        named = people.named_in_question(query, db.get_people(user_id))
+        return [p for p in (people.profile(user_id, n["id"]) for n in named) if p]
+    except Exception as e:
+        print(f"[warn] couldn't read people for the question: {e}")
+        return []
+
+
 def _answer(user_id: str, query: str) -> str:
+    about = _about_people(user_id, query)
     query_embedding = embeddings.compute_embedding(query, input_type="search_query")
     if query_embedding is None:
         # The embedding service (Cohere) could not be reached or is rate limited, so
@@ -45,16 +59,21 @@ def _answer(user_id: str, query: str) -> str:
             hits = search_index.search(user_id, query, kinds=["note"], k=5)
         except Exception:
             hits = []
-        if not hits:
+        if not hits and not about:
             return ("I couldn't search your notes by meaning just now - the search service didn't respond "
                     "(it may be rate limited), and a word search found nothing. Please try again in a minute.")
         selected = db.get_interactions_by_ids(user_id, [h["entity_id"] for h in hits])
     else:
         matches = db.search_interactions_by_embedding(user_id, query_embedding, top_k=5)
-        if not matches:
+        if not matches and not about:
             return "I couldn't find anything matching that."
         selected = db.get_interactions_by_ids(user_id, [m["id"] for m in matches])
-    return retrieval.synthesize_answer(query, retrieval.attach_tasks(user_id, selected))
+    # The named people's own notes first, so they are never crowded out by notes that only sound alike.
+    theirs = [n["id"] for p in about for n in p["notes"][:4]]
+    if theirs:
+        have = {n["id"] for n in selected}
+        selected = db.get_interactions_by_ids(user_id, [i for i in theirs if i not in have]) + selected
+    return retrieval.synthesize_answer(query, retrieval.attach_tasks(user_id, selected), about)
 
 
 def _ask_core(user_id: str, body: AskRequest, enforce: bool = True) -> dict:

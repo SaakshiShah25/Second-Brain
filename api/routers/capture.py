@@ -6,6 +6,7 @@ Everything saved is queued for the search index. `_capture_text_core` is also wh
 api/routers/chat.py calls for the main chat input.
 """
 
+import asyncio
 import time
 import uuid
 from datetime import date
@@ -23,6 +24,7 @@ import extraction
 import google_maps
 import llm_budget
 import moderation
+import people
 import search_index
 import text_utils
 import voice
@@ -330,18 +332,26 @@ def _list_names(user_id: str) -> list:
 
 def _process_extracted(user_id: str, raw_text: str, extracted: dict,
                         geo_lat: Optional[float] = None, geo_lng: Optional[float] = None,
-                        forced_initiative_id: Optional[int] = None) -> dict:
+                        forced_initiative_id: Optional[int] = None, found_people: Optional[list] = None) -> dict:
     """Files a logged message. The model extracted everything in ONE call and tagged each item with the initiative
     it is about (extraction.note_groups), so one message can land in several initiatives: one note per initiative,
     each with its own tasks. If the user picked the category themselves, nothing is split: the whole message goes
-    there."""
+    there. `found_people` (people.find) is linked to what was saved, after it is saved."""
     interaction_date, date_warning = _resolve_interaction_date(extracted)
     groups = extraction.note_groups(raw_text, extracted)
+    involved = found_people or []
+    people.add_birthdays(involved, groups)
     # A message that is only instructions ("add Dune to my reading list", "call mom tomorrow") saves just its
     # items. Anything else - or a message that produced no items at all, so the input is never lost - is also
     # kept as a note.
     has_items = any(g.get("follow_ups") for g in groups)
-    keep_note = extracted.get("keep_note") is not False or not has_items
+    # Something learned about a person is kept as a note too: it is where the fact came from.
+    learned = any(p.get("facts") or p.get("birthday") for p in involved)
+    keep_note = extracted.get("keep_note") is not False or not has_items or learned
+    names = {people.name_key(p["name"]) for p in involved}
+    for group in groups:
+        if people.name_key(group.get("suggested_initiative") or "") in names:
+            group["suggested_initiative"] = None   # a person is not a space
     forced = forced_initiative_id is not None and db.get_initiative(user_id, forced_initiative_id)
     if forced:
         groups = [extraction.collapse_groups(raw_text, groups)]
@@ -388,7 +398,16 @@ def _process_extracted(user_id: str, raw_text: str, extracted: dict,
     if not keep_note:
         saved = [p for p in saved if p["tasks_created"]]  # a group with no items has nothing to show
 
+    who = None
+    if involved:
+        with step("people"):
+            try:
+                who = people.attach(user_id, involved, saved, raw_text, interaction_date)
+            except Exception as e:  # the note is saved; linking people must never undo that
+                observability.error("people: linking a capture", e)
+
     return {
+        "people": who,
         "status": "saved",
         "parts": saved,
         "date_warning": date_warning,
@@ -468,11 +487,18 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
     forced = next((i["name"] for i in initiatives if initiative_id is not None and i["id"] == initiative_id), None)
     if on_stage:
         await on_stage("extracting")
+    found_people: list = []
     try:
         with step("extraction"):
             # An obvious list add ("add Dune to my reading list") is read in code - no LLM call.
-            extracted = extraction.quick_extract(raw_text, list_names) or await run_in_threadpool(
-                extraction.extract_info, raw_text, None, None if forced else initiative_names, list_names, forced)
+            extracted = extraction.quick_extract(raw_text, list_names)
+            if not extracted:
+                # Who is involved is read at the same time (a small model, only when someone might be), so it
+                # adds no waiting; it never raises.
+                extracted, found_people = await asyncio.gather(
+                    run_in_threadpool(extraction.extract_info, raw_text, None,
+                                      None if forced else initiative_names, list_names, forced),
+                    run_in_threadpool(people.find, user_id, raw_text))
     except RateLimitError:
         raise HTTPException(429, llm_budget.BUSY_MESSAGE)
     except Exception as e:
@@ -487,7 +513,7 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
     with step("process_extracted"):
         return await run_in_threadpool(
             lambda: _process_extracted(user_id, raw_text, extracted, geo_lat=geo_lat, geo_lng=geo_lng,
-                                       forced_initiative_id=initiative_id)
+                                       forced_initiative_id=initiative_id, found_people=found_people)
         )
 
 
@@ -532,13 +558,17 @@ async def capture_voice(
         initiative_names = [i["name"] for i in initiatives]
         try:
             list_names = _list_names(user_id)
-            extracted = extraction.quick_extract(text, list_names) or extraction.extract_info(
-                text, None, initiative_names, list_names)
+            extracted = extraction.quick_extract(text, list_names)
+            found_people = []
+            if not extracted:
+                extracted = extraction.extract_info(text, None, initiative_names, list_names)
+                found_people = people.find(user_id, text)
         except RateLimitError:
             raise HTTPException(429, llm_budget.BUSY_MESSAGE)
         except Exception as e:
             raise HTTPException(500, f"Extraction failed: {e}")
-        result = _process_extracted(user_id, text, extracted, geo_lat=geo_lat, geo_lng=geo_lng)
+        result = _process_extracted(user_id, text, extracted, geo_lat=geo_lat, geo_lng=geo_lng,
+                                    found_people=found_people)
     except HTTPException as e:
         _record_outcome(user_id, False, e.status_code)
         raise

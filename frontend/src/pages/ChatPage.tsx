@@ -70,6 +70,8 @@ function formatSavedMessage(result: CaptureSavedResult): string {
   const split = result.parts.length > 1
   const blocks = result.parts.map((p) => formatPart(p, split)).filter(Boolean)
   const lines: string[] = [blocks.join('\n\n')]
+  const involved = result.people?.linked ?? []
+  if (involved.length) lines.push(`**People:** ${involved.map((p) => p.name).join(', ')}`)
   if (result.date_warning) lines.push(`_Note: ${result.date_warning}_`)
   for (const skipped of result.skipped_due_dates) {
     lines.push(

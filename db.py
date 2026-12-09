@@ -91,6 +91,8 @@ _ENCRYPTED_TEXT_FIELDS = {
     "interaction": ["raw_text", "summary", "location", "appearance", "geo_address"],
     "task": ["description", "detail"],
     "search_chunk": ["title", "text"],
+    "person_fact": ["value", "subject_name"],
+    "person_pending": ["name", "payload"],
 }
 _ENCRYPTED_JSON_FIELDS = {
     "interaction": ["sentiment", "topics", "extracted_facts", "decisions", "concerns"],
@@ -822,7 +824,7 @@ def get_search_chunk_keys(user_id: str) -> list:
 
 
 def get_search_chunks(user_id: str, kinds=None, initiative_id=None,
-                      date_from=None, date_to=None) -> list:
+                      date_from=None, date_to=None, person_id=None) -> list:
     """All chunks matching the filters, decrypted, WITHOUT embeddings -
     the keyword (BM25) side of hybrid search scores these in Python."""
     q = (get_client().table("search_chunk")
@@ -836,14 +838,16 @@ def get_search_chunks(user_id: str, kinds=None, initiative_id=None,
         q = q.gte("item_date", date_from)
     if date_to:
         q = q.lte("item_date", date_to)
+    if person_id is not None:
+        q = q.contains("person_ids", [person_id])
     return _decrypt_rows("search_chunk", q.execute().data)
 
 
 def match_search_chunks(user_id: str, query_embedding, k: int = 40, kinds=None,
-                        initiative_id=None, date_from=None, date_to=None) -> list:
+                        initiative_id=None, date_from=None, date_to=None, person_id=None) -> list:
     return get_client().rpc("match_search_chunks", {
         "query_embedding": query_embedding, "filter_user_id": user_id, "match_count": k,
-        "filter_kinds": list(kinds) if kinds else None, "filter_person_id": None,
+        "filter_kinds": list(kinds) if kinds else None, "filter_person_id": person_id,
         "filter_initiative_id": initiative_id, "date_from": date_from, "date_to": date_to,
     }).execute().data
 
@@ -1059,3 +1063,196 @@ def get_feedback(since_iso: str) -> list:
 def update_feedback_status(feedback_id: int, status: str) -> None:
     get_client().table("feedback").update({"status": status}).eq("id", feedback_id).execute()
 
+
+# ---------- People (schema.sql section 52, people.py) ----------
+# person.name / aliases / role / company / relation are plain text (matching needs them, like initiative.name);
+# facts and the pending questions are encrypted.
+
+_people_ok = False
+
+
+def people_supported() -> bool:
+    """True once the People tables exist (scripts/migration_52_people.sql). Until then the app behaves exactly as
+    before: nothing is linked and the People screen says what to run. Only a yes is remembered."""
+    global _people_ok
+    if _people_ok:
+        return True
+    try:
+        get_client().table("task_person").select("task_id").limit(1).execute()
+        get_client().table("person_pending").select("id").limit(1).execute()
+        get_client().table("person").select("relation").limit(1).execute()
+    except Exception:
+        return False
+    _people_ok = True
+    return True
+
+
+_PERSON_COLUMNS = "id, name, aliases, relation, role, company, first_met_date, created_at"
+
+
+def get_people(user_id: str) -> list:
+    rows = get_client().table("person").select(_PERSON_COLUMNS).eq("user_id", user_id).order("name").execute().data
+    return [{**r, "aliases": r.get("aliases") if isinstance(r.get("aliases"), list) else [],
+             "relation": r.get("relation") or "", "role": r.get("role") or "", "company": r.get("company") or ""}
+            for r in rows]
+
+
+def get_person(user_id: str, person_id: int) -> Optional[dict]:
+    return next((p for p in get_people(user_id) if p["id"] == person_id), None)
+
+
+def create_person(user_id: str, name: str, relation: str = "", first_met_date: str = None) -> dict:
+    row = {"user_id": user_id, "name": name, "relation": relation or ""}
+    if first_met_date:
+        row["first_met_date"] = first_met_date
+    made = get_client().table("person").insert(row).execute().data[0]
+    return {**made, "aliases": made.get("aliases") or [], "relation": made.get("relation") or "",
+            "role": made.get("role") or "", "company": made.get("company") or ""}
+
+
+def update_person(user_id: str, person_id: int, **fields) -> None:
+    if fields:
+        get_client().table("person").update(fields).eq("id", person_id).eq("user_id", user_id).execute()
+
+
+def delete_person(user_id: str, person_id: int) -> None:
+    """Removes the person, their facts and their links. Notes and to-dos stay. The two old direct columns are
+    cleared first, so this is safe even on a database whose old "on delete cascade" link wasn't changed."""
+    for table in ("interaction", "task"):
+        get_client().table(table).update({"person_id": None}).eq("person_id", person_id).eq("user_id", user_id).execute()
+    for table in ("interaction_person", "task_person", "person_fact"):
+        get_client().table(table).delete().eq("person_id", person_id).eq("user_id", user_id).execute()
+    get_client().table("person").delete().eq("id", person_id).eq("user_id", user_id).execute()
+
+
+def _links(user_id: str, table: str, source: str, source_key: str, person_id: Optional[int]) -> list:
+    """[(item_id, person_id)] from the link table plus the old direct person_id column."""
+    q = get_client().table(table).select(f"{source_key}, person_id").eq("user_id", user_id)
+    old = get_client().table(source).select("id, person_id").eq("user_id", user_id)
+    if person_id is not None:
+        q, old = q.eq("person_id", person_id), old.eq("person_id", person_id)
+    pairs = {(r[source_key], r["person_id"]) for r in q.execute().data}
+    pairs |= {(r["id"], r["person_id"]) for r in old.execute().data if r.get("person_id") is not None}
+    return sorted(pairs)
+
+
+def get_note_links(user_id: str, person_id: int = None) -> list:
+    return _links(user_id, "interaction_person", "interaction", "interaction_id", person_id)
+
+
+def get_task_links(user_id: str, person_id: int = None) -> list:
+    return _links(user_id, "task_person", "task", "task_id", person_id)
+
+
+def link_notes(user_id: str, person_id: int, note_ids: list) -> None:
+    have = {i for i, _ in get_note_links(user_id, person_id)}
+    rows = [{"user_id": user_id, "interaction_id": i, "person_id": person_id} for i in sorted(set(note_ids) - have)]
+    if rows:
+        get_client().table("interaction_person").insert(rows).execute()
+
+
+def link_tasks(user_id: str, person_id: int, task_ids: list) -> None:
+    have = {i for i, _ in get_task_links(user_id, person_id)}
+    rows = [{"user_id": user_id, "task_id": i, "person_id": person_id} for i in sorted(set(task_ids) - have)]
+    if rows:
+        get_client().table("task_person").insert(rows).execute()
+
+
+def unlink_person(user_id: str, person_id: int, note_ids: list = None, task_ids: list = None) -> None:
+    for ids, table, source, key in ((note_ids, "interaction_person", "interaction", "interaction_id"),
+                                    (task_ids, "task_person", "task", "task_id")):
+        if ids:
+            get_client().table(table).delete().eq("user_id", user_id).eq("person_id", person_id).in_(key, list(ids)).execute()
+            get_client().table(source).update({"person_id": None}).eq("user_id", user_id).eq("person_id", person_id) \
+                .in_("id", list(ids)).execute()
+
+
+def existing_ids(user_id: str, table: str, ids: list) -> list:
+    """Which of `ids` are this user's own rows - links are only ever made to those."""
+    if not ids:
+        return []
+    rows = get_client().table(table).select("id").eq("user_id", user_id).in_("id", list(ids)).execute().data
+    return [r["id"] for r in rows]
+
+
+def get_facts(user_id: str, person_id: int = None) -> list:
+    """Facts that are still current, oldest first."""
+    q = get_client().table("person_fact").select(
+        "id, person_id, attribute, subject, subject_name, value, source_type, source_id, observed_on, valid_to"
+    ).eq("user_id", user_id).is_("valid_to", "null")
+    if person_id is not None:
+        q = q.eq("person_id", person_id)
+    return _decrypt_rows("person_fact", q.order("id").execute().data)
+
+
+def add_fact(user_id: str, person_id: int, attribute: str, value: str, subject: str = "self", subject_name: str = None,
+             source_type: str = "manual", source_id: int = None, observed_on: str = None) -> int:
+    row = {"user_id": user_id, "person_id": person_id, "attribute": attribute, "subject": subject,
+           "subject_name": subject_name, "value": value, "source_type": source_type, "source_id": source_id,
+           "observed_on": observed_on}
+    return get_client().table("person_fact").insert(_encrypt_fields("person_fact", row)).execute().data[0]["id"]
+
+
+def supersede_fact(user_id: str, fact_id: int, by_id: int, on_date: str) -> None:
+    get_client().table("person_fact").update({"valid_to": on_date, "superseded_by": by_id}) \
+        .eq("id", fact_id).eq("user_id", user_id).execute()
+
+
+def delete_facts(user_id: str, fact_ids: list) -> None:
+    """Deletes facts; anything one of them had replaced becomes current again."""
+    if not fact_ids:
+        return
+    get_client().table("person_fact").update({"valid_to": None, "superseded_by": None}) \
+        .eq("user_id", user_id).in_("superseded_by", list(fact_ids)).execute()
+    get_client().table("person_fact").delete().eq("user_id", user_id).in_("id", list(fact_ids)).execute()
+
+
+def get_fact_ids_from_notes(user_id: str, note_ids: list) -> list:
+    if not note_ids:
+        return []
+    rows = get_client().table("person_fact").select("id").eq("user_id", user_id).eq("source_type", "interaction") \
+        .in_("source_id", list(note_ids)).execute().data
+    return [r["id"] for r in rows]
+
+
+def move_facts(user_id: str, from_person: int, to_person: int) -> None:
+    get_client().table("person_fact").update({"person_id": to_person}).eq("user_id", user_id) \
+        .eq("person_id", from_person).execute()
+
+
+def add_pending(user_id: str, kind: str, name: str, payload: str) -> int:
+    row = {"user_id": user_id, "kind": kind, "name": name, "payload": payload}
+    return get_client().table("person_pending").insert(_encrypt_fields("person_pending", row)).execute().data[0]["id"]
+
+
+def get_pending(user_id: str) -> list:
+    rows = get_client().table("person_pending").select("id, kind, name, payload, created_at").eq("user_id", user_id) \
+        .order("id").execute().data
+    return _decrypt_rows("person_pending", rows)
+
+
+def update_pending(user_id: str, pending_id: int, payload: str) -> None:
+    get_client().table("person_pending").update(_encrypt_fields("person_pending", {"payload": payload})) \
+        .eq("id", pending_id).eq("user_id", user_id).execute()
+
+
+def delete_pending(user_id: str, pending_id: int) -> None:
+    get_client().table("person_pending").delete().eq("id", pending_id).eq("user_id", user_id).execute()
+
+
+def get_follower_note_ids(user_id: str, note_ids: list) -> list:
+    """The notes that point at these ones (one message, several spaces) - deleted along with them."""
+    if not note_ids or not source_links_supported():
+        return []
+    rows = get_client().table("interaction").select("id").eq("user_id", user_id).in_("source_id", list(note_ids)).execute().data
+    return [r["id"] for r in rows]
+
+
+def get_note_date_map(user_id: str) -> dict:
+    rows = get_client().table("interaction").select("id, date").eq("user_id", user_id).execute().data
+    return {r["id"]: r.get("date") for r in rows}
+
+
+def get_open_task_ids(user_id: str) -> set:
+    rows = get_client().table("task").select("*").eq("user_id", user_id).eq("status", "open").execute().data
+    return {r["id"] for r in rows if r.get("repeat") != "yearly"}   # birthdays are dates, not things to do

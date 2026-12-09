@@ -147,6 +147,36 @@ class UserPreferenceUpdate(BaseModel):
     usage_mode: Optional[str] = None                    # 'work' | 'personal' | 'both'
 
 
+class PersonCreate(BaseModel):
+    name: str = Field(..., max_length=60)
+    relation: str = Field("", max_length=40)
+
+
+class PersonUpdate(BaseModel):
+    name: Optional[str] = Field(None, max_length=60)
+    relation: Optional[str] = Field(None, max_length=40)
+    role: Optional[str] = Field(None, max_length=80)
+    company: Optional[str] = Field(None, max_length=80)
+
+
+class PersonFactCreate(BaseModel):
+    text: str = Field(..., max_length=200)
+
+
+class PersonMerge(BaseModel):
+    into: int
+
+
+class PersonUnlink(BaseModel):
+    note_ids: list[int] = []
+    task_ids: list[int] = []
+
+
+class PendingAnswer(BaseModel):
+    action: str = Field(..., max_length=10)     # "link" | "create" | "dismiss"
+    person_id: Optional[int] = None
+
+
 class InitiativeCreate(BaseModel):
     name: str
     color: Optional[str] = None

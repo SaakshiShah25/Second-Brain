@@ -136,8 +136,73 @@ export interface CapturePart {
   concerns: string[]
 }
 
+// ---------- People (who a note or to-do involves) ----------
+
+export interface CapturedPerson {
+  id: number
+  name: string
+  new: boolean // added by this capture
+  facts: { id: number; text: string }[]
+  note_ids: number[]
+  task_ids: number[]
+}
+
+export interface PersonCandidate {
+  id: number
+  name: string
+  hint: string // what tells them apart: relation, role, company
+}
+
+export interface PersonQuestion {
+  pending_id: number
+  name: string
+  candidates: PersonCandidate[]
+}
+
+export interface CapturedPeople {
+  linked: CapturedPerson[]
+  ask: PersonQuestion[] // "which Priya?"
+  offer: { pending_id: number; name: string }[] // "add Ravi to People?"
+}
+
+export interface PersonRow {
+  id: number
+  name: string
+  aliases: string[]
+  relation: string
+  role: string
+  company: string
+  notes?: number
+  open_tasks?: number
+  last_noted?: string | null
+}
+
+export interface PeopleResponse {
+  supported: boolean // false until scripts/migration_52_people.sql has run
+  people: PersonRow[]
+  pending: (PersonQuestion & { kind: 'ask' | 'offer' })[]
+}
+
+export interface PersonProfile {
+  person: PersonRow
+  facts: { id: number; text: string; type: string; noted_on: string | null; note_id: number | null }[]
+  dates: { task_id: number; description: string; date: string | null }[]
+  tasks: Task[]
+  notes: {
+    id: number
+    date: string | null
+    summary: string
+    raw_text: string
+    decisions: string[]
+    concerns: string[]
+    initiative_id: number | null
+  }[]
+  last_noted: string | null
+}
+
 export interface CaptureSavedResult {
   status: 'saved'
+  people?: CapturedPeople | null
   parts: CapturePart[]
   date_warning: string | null
   skipped_due_dates: { description: string; raw_due_date: string }[]
@@ -150,7 +215,7 @@ export type CaptureResult = CaptureSavedResult
 // One item the answer relied on (agent.py) - shown as a tappable chip.
 export interface AnswerSource {
   ref: string
-  kind: 'note' | 'task'
+  kind: 'note' | 'task' | 'person'
   id: number
   title: string
   date: string | null

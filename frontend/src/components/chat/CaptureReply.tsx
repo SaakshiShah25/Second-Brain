@@ -15,6 +15,7 @@ import Receipt, { UndoButton } from './Receipt'
 import CategorySheet from '../CategorySheet'
 import { toast } from '../Toast'
 import { Input } from '../fields'
+import PeopleSection from './PeopleSection'
 
 // The reply to a logged note: ONE card, with a section per initiative it touched, in that initiative's colour -
 //   Space: <name>
@@ -319,6 +320,7 @@ export default function CaptureReply({
           />
         )
       })}
+      {result.people && <PeopleSection people={result.people} onChange={(people) => onChange?.({ ...result, people })} />}
       {result.date_warning && (
         <p className="flex items-start gap-1.5 text-[0.8125rem] text-text-muted">
           <TriangleAlert size={14} strokeWidth={2} className="mt-0.5 flex-shrink-0" /> {result.date_warning}

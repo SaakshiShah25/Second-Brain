@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { CalendarCheck, FileText, Home, Keyboard, LayoutGrid, Search, Settings as SettingsIcon, type LucideIcon } from 'lucide-react'
+import { CalendarCheck, FileText, Home, Keyboard, LayoutGrid, Search, Settings as SettingsIcon, UsersRound, type LucideIcon } from 'lucide-react'
 import ConfiaLogo from './ConfiaLogo'
 import Toaster from './Toast'
 import ConnectionBanner from './ConnectionBanner'
@@ -32,6 +32,7 @@ const tabs: { to: string; label: string; icon: LucideIcon; end: boolean; pill: s
   { to: '/today', label: 'Today', icon: CalendarCheck, end: false, pill: 'bg-fun-pink/15 text-fun-pink', text: 'text-fun-pink' },
   { to: '/', label: 'Home', icon: Home, end: true, pill: 'bg-fun-orange/15 text-fun-orange', text: 'text-fun-orange' },
   { to: '/notes', label: 'Spaces', icon: LayoutGrid, end: false, pill: 'bg-fun-sky/15 text-fun-sky', text: 'text-fun-sky' },
+  { to: '/people', label: 'People', icon: UsersRound, end: false, pill: 'bg-fun-teal/15 text-fun-teal', text: 'text-fun-teal' },
 ]
 
 // Screens pushed on top of a tab (Settings) hide the tab bar, like a
@@ -117,12 +118,13 @@ function useHoverLabels() {
 }
 
 // Keyboard shortcuts for a laptop (ignored while typing in a field, and on a phone-sized window):
-//   g then t / h / s   go to Today / Home / Spaces      / or n   jump to the add / search box      ?   this list
+//   g then t / h / s / p   go to Today / Home / Spaces / People      / or n   jump to the add / search box      ?   this list
 const SHORTCUTS: { keys: string; does: string }[] = [
   { keys: SEARCH_KEYS, does: 'Search everything' },
   { keys: 'g  then  t', does: 'Go to Today' },
   { keys: 'g  then  h', does: 'Go to Home' },
   { keys: 'g  then  s', does: 'Go to Spaces' },
+  { keys: 'g  then  p', does: 'Go to People' },
   { keys: '/   or   n', does: 'Jump to the add / search box' },
   { keys: 'Esc', does: 'Close a pop-up' },
   { keys: '?', does: 'Show this list' },
@@ -142,7 +144,7 @@ function useShortcuts(onHelp: () => void) {
       if (waitingForSecondKey) {
         waitingForSecondKey = false
         window.clearTimeout(timer)
-        const to = { t: '/today', h: '/', s: '/notes' }[e.key.toLowerCase()]
+        const to = { t: '/today', h: '/', s: '/notes', p: '/people' }[e.key.toLowerCase()]
         if (to) {
           e.preventDefault()
           navigate(to)

@@ -35,6 +35,7 @@ import intent
 import llm_budget
 import observability
 import moderation
+import people
 import text_utils
 from timing import step
 from api.auth import get_current_user_id
@@ -56,11 +57,28 @@ _QUESTION_HERE_MESSAGE = (
 )
 
 
-def _route_without_model(body: ChatRequest) -> Optional[str]:
+# "Tell me about Priya" reads like a request to an assistant, but about someone saved here it is a question.
+_ABOUT_SOMEONE = re.compile(
+    r"^\s*(?:please\s+)?(?:tell me (?:more )?about|what do (?:i|you) (?:know|have) (?:about|on)|anything (?:about|on)|"
+    r"brief me on|catch me up on|remind me (?:about|who)|who(?:'s| is))\b", re.I)
+
+
+def _asks_about_a_person(user_id: str, text: str) -> bool:
+    if not _ABOUT_SOMEONE.match(text or "") or len(text) > 200:
+        return False
+    try:
+        return db.people_supported() and bool(people.named_in_question(text, db.get_people(user_id)))
+    except Exception:
+        return False
+
+
+def _route_without_model(body: ChatRequest, user_id: Optional[str] = None) -> Optional[str]:
     """Where a message goes when no model is needed to decide: "capture" (saved), or "question_here" (the Today box
     was given an obvious question). None means the usual model-assisted classification applies."""
     if body.as_note:      # "Save it as a note instead": no need to decide again
         return "capture"
+    if user_id and _asks_about_a_person(user_id, body.text):
+        return "question_here" if body.save_only else "ask"
     if body.save_only:    # the Today box: never answers; only an obvious question (by rules) is turned away
         return "question_here" if intent.fast_classify(body.text) == "ask" else "capture"
     if body.initiative_id is not None and intent.fast_classify(body.text) != "ask":
@@ -217,7 +235,7 @@ async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_c
             return result
 
     with step("intent_classify"):
-        detected = _route_without_model(body) or await run_in_threadpool(intent.classify, body.text)
+        detected = await run_in_threadpool(_route_without_model, body, user_id) or await run_in_threadpool(intent.classify, body.text)
 
     if detected == "question_here":
         return _question_here_reply()
@@ -305,7 +323,7 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
                 await queue.put(("result", result))
                 return
 
-        detected = _route_without_model(body)
+        detected = await run_in_threadpool(_route_without_model, body, user_id)
         if detected is None:
             await push_stage("classifying")
             detected = await run_in_threadpool(intent.classify, body.text)

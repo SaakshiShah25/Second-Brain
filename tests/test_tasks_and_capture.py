@@ -264,7 +264,7 @@ def test_obvious_calls_are_just_search_plus_tasks_when_asked_about_to_dos():
     calls = agent._obvious_calls("what do I owe this week")
     assert [c[0] for c in calls] == ["search", "list_tasks"] and calls[1][1]["owner"] == "me"
     assert agent._obvious_calls("what do they owe me")[1][1]["owner"] == "them"
-    assert agent._normalise_kinds(["notes", "People", "documents", "todo"]) == ["note", "task"]
+    assert agent._normalise_kinds(["notes", "People", "documents", "todo"]) == ["note", "person", "task"]
 
 
 def test_intent_routes_obvious_messages_for_free():
