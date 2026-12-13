@@ -171,8 +171,9 @@ def test_who_gets_a_nudge_and_how_often():
     assert pn.should_nudge(3, None, day)                       # three days: the first one
     assert pn.should_nudge(90, None, day)                      # ...even for someone long gone
     assert not pn.should_nudge(5, "2026-10-26", day)           # nudged two days ago
-    assert not pn.should_nudge(10, "2026-10-22", day)          # nudged six days ago
-    assert pn.should_nudge(10, "2026-10-21", day)              # a week since the last: again
+    assert not pn.should_nudge(10, "2026-10-26", day)          # nudged two days ago, even if away for ages
+    assert not pn.should_nudge(10, "2026-10-25", day)          # nudged three days ago: only two quiet days since
+    assert pn.should_nudge(10, "2026-10-24", day)              # nudged on the 24th, quiet the 25th-27th: again on the 28th
     assert pn.should_nudge(30, "2026-10-01", day)              # still within the month
     assert not pn.should_nudge(31, "2026-10-01", day)          # away over a month and already nudged: enough
     assert pn.should_nudge(3, "2026-08-01", day)               # came back, left again, long after the last nudge
@@ -203,19 +204,30 @@ def test_the_nudge_wording_says_what_is_waiting():
     for seed in ("a", "b", "c", "d", "e", "f"):
         m = pn.build_nudge_message({"open": 5, "overdue": 2, "oldest": "Pay rent"}, seed)
         assert m["url"] == "/today" and m["tag"] == "come-back-nudge" and "task_ids" not in m
-        assert "2 tasks are overdue" in m["body"]
+        assert "“Pay rent”" in m["body"]                                # the longest-waiting one is named
         seen.add(m["title"])
     assert len(seen) == 2                                              # the wording varies, so it doesn't read the same each time
-    bodies = [pn.build_nudge_message({"open": 5, "overdue": 2, "oldest": "Pay rent"}, x)["body"] for x in "abcdef"]
-    assert any("“Pay rent”" in b for b in bodies) and any("and 5 open in all" in b for b in bodies)   # both wordings
     one = pn.build_nudge_message({"open": 1, "overdue": 1, "oldest": "Pay rent"}, "x")["body"]
-    assert "1 task is overdue" in one and "and 1 open" not in one
+    assert "“Pay rent”" in one
     plain = [pn.build_nudge_message({"open": 1, "overdue": 0, "oldest": None}, s)["body"] for s in "abcdef"]
-    assert all("1 open task" in b or "1 task is waiting" in b for b in plain)
+    assert all("1 to-do" in b for b in plain)
     empty = pn.build_nudge_message({"open": 0, "overdue": 0, "oldest": None}, "x")
-    assert "task" not in empty["body"].lower() and empty["title"]
+    assert "to-do" not in empty["body"].lower() and empty["title"]
     assert pn.build_nudge_message({"open": 5, "overdue": 2, "oldest": "Pay rent"}, "same") == \
         pn.build_nudge_message({"open": 5, "overdue": 2, "oldest": "Pay rent"}, "same")
+
+
+def test_the_nudge_is_personal_it_greets_by_name_and_asks_how_they_are_not_just_a_task_count():
+    counts = {"open": 5, "overdue": 2, "oldest": "Pay rent"}
+    seeds = "abcdefgh"
+    msgs = [pn.build_nudge_message(counts, x, "Priya", 3) for x in seeds]
+    assert all(m["title"].startswith("Hey Priya") for m in msgs)
+    assert all(m["body"][0].isalpha() and not m["body"].lower().startswith(("2 ", "5 ")) for m in msgs)   # never opens like a report
+    assert any("a few days" in m["body"] for m in msgs)                                                    # says how long it has been
+    assert all("Hey Priya" not in pn.build_nudge_message(counts, x, "", 3)["title"] for x in seeds)
+    assert all(pn.build_nudge_message(counts, x, "", 3)["title"].startswith("Hey,") for x in seeds)        # no name saved: just "Hey"
+    long_away = [pn.build_nudge_message(counts, x, "Priya", 9) for x in seeds]
+    assert any("a while" in m["body"] for m in long_away) and not any("a few days" in m["body"] for m in long_away)
 
 
 def _nudge_world(last_active, subs=None, tasks=None):
@@ -226,6 +238,7 @@ def _nudge_world(last_active, subs=None, tasks=None):
     pn.db = types.SimpleNamespace(
         get_push_subscriptions=lambda uid=None: subs,
         get_last_activity_day=lambda uid: last_active,
+        get_first_name=lambda uid: "Priya",
         get_all_tasks_with_context=lambda uid, status=None: _tasks_for_nudge() if tasks is None else tasks,
         mark_nudged=lambda uid, d: log["marked"].append((uid, d)),
         delete_push_subscription=lambda endpoint, user_id=None: log["deleted"].append(endpoint),
@@ -249,19 +262,19 @@ def test_someone_who_used_the_app_recently_is_left_alone():
     assert pn.send_inactivity_nudges(utc(6, 30), sender) == {"nudged_users": 0} and sent == [] and log["marked"] == []
 
 
-def test_a_nudge_is_not_repeated_within_a_week_and_every_device_gets_it_once():
+def test_a_nudge_comes_again_after_three_more_quiet_days_and_every_device_gets_it_once():
     subs = [{**_sub(1, "https://push/a", tz="Asia/Kolkata"), "nudged_on": None},
             {**_sub(2, "https://push/b", tz="Asia/Kolkata"), "nudged_on": None}]
     log, sent, sender = _nudge_world("2026-10-20", subs)
     pn.send_inactivity_nudges(utc(6, 30), sender)
     assert [e for e, _ in sent] == ["https://push/a", "https://push/b"] and log["marked"] == [("u1", "2026-10-28")]
-    # three days later (the database now holds the day it was sent) the person is still away: nothing yet
+    # three days later (the database now holds the day it was sent) the person is still away: not yet
     for s in subs:
         s["nudged_on"] = "2026-10-28"
     sent.clear(); pn._nudge_checked.clear()
     assert pn.send_inactivity_nudges(utc(6, 30, day=31), sender)["nudged_users"] == 0 and sent == []
-    # a week later: one more
-    assert pn.send_inactivity_nudges(utc(6, 30, day=28).replace(month=11, day=4), sender)["nudged_users"] == 1
+    # the 1st (three quiet days after the 28th, nudged again on the 4th day): one more
+    assert pn.send_inactivity_nudges(utc(6, 30, day=28).replace(month=11, day=1), sender)["nudged_users"] == 1
 
 
 def test_no_nudge_without_the_database_column_or_without_any_recorded_activity():

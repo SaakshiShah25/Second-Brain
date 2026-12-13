@@ -639,6 +639,16 @@ def get_user_email(user_id: str) -> str:
     return user.user.email
 
 
+def get_first_name(user_id: str) -> str:
+    """The first word of the name the person gave ("What should we call you?"), kept in the account's own metadata, or ''.
+    Only used to make a notification personal; any failure just means no name."""
+    try:
+        meta = get_client().auth.admin.get_user_by_id(user_id).user.user_metadata or {}
+        return (str(meta.get("full_name") or meta.get("name") or "").split() or [""])[0]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def delete_account(user_id: str) -> None:
     """Permanently deletes the account and every row of their data - the
     Play Store's required "delete my account and data" action (see

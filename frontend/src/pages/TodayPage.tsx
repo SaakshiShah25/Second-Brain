@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { ArrowUpDown, Check, CheckCircle2, ChevronDown, X } from 'lucide-react'
+import { createContext, useContext, useEffect, useState } from 'react'
+import { ArrowUpDown, Check, CheckCircle2, ChevronDown, Search, X } from 'lucide-react'
+import { useInitiatives } from '../api/initiatives'
 import { useDeleteItem, useTasks, useUpdateTaskStatus } from '../api/tasks'
 import type { Task } from '../api/types'
 import Button from '../components/Button'
@@ -10,21 +11,20 @@ import ItemRow from '../components/ItemRow'
 import ItemSheet from '../components/ItemSheet'
 import PageHeader from '../components/PageHeader'
 import TodayComposer from '../components/TodayComposer'
-import QuickAdd from '../components/QuickAdd'
 import Sheet from '../components/Sheet'
 import { useConnection } from '../lib/connection'
+import { matchesAll, rank, tokens } from '../lib/search'
 import { isoLocal } from '../lib/dates'
-import { matchesInitiative, useInitiativeFilter } from '../lib/initiativeFilter'
+import { matchesInitiative, setInitiativeFilter, useInitiativeFilter } from '../lib/initiativeFilter'
 import { byDue, isOverdue, openCountsByInitiative, todayIso } from '../lib/items'
 import { PRIORITY_RANK, priorityOf, taskInitiativeId } from '../lib/taskOptions'
 import { useOpenItem } from '../lib/useOpenItem'
 import { STAT_ICONS, SpaceFilter, StatCards, TodaySide, type StatKey } from '../components/TodayOverview'
 import { useIsDesktop } from '../lib/useIsDesktop'
-import UpNext from '../components/UpNext'
-import { byTimeToday, pickUpNext } from '../lib/timeline'
+import { byTimeToday } from '../lib/timeline'
 
 const UPCOMING_DAYS = 7
-type View = 'today' | 'upcoming' | 'anytime'
+type View = 'today' | 'upcoming' | 'anytime' | 'all'
 
 // What you marked high first, then the nearest date and time.
 const byPriorityThenDue = (a: Task, b: Task) => PRIORITY_RANK[priorityOf(a)] - PRIORITY_RANK[priorityOf(b)] || byDue(a, b) || a.id - b.id
@@ -39,6 +39,9 @@ const SORTS: { id: SortMode; label: string; hint: string }[] = [
   { id: 'date', label: 'Due date', hint: 'Soonest due first, ignoring priority' },
 ]
 
+// The to-dos that were just added: their rows glow for a moment (see TodayComposer's "Added" strip).
+const FlashContext = createContext<Set<number>>(new Set())
+
 function Section({ title, tasks, tone, ...rowProps }: {
   title: string
   tasks: Task[]
@@ -49,6 +52,7 @@ function Section({ title, tasks, tone, ...rowProps }: {
   onOpen: (t: Task) => void
   onSwipeRemove: (t: Task) => void
 }) {
+  const flash = useContext(FlashContext)
   if (tasks.length === 0) return null
   return (
     <section className="mb-5" aria-label={title}>
@@ -60,7 +64,7 @@ function Section({ title, tasks, tone, ...rowProps }: {
       </h3>
       <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
         {tasks.map((t) => (
-          <Draggable key={t.id} task={t}>
+          <Draggable key={t.id} task={t} flash={flash.has(t.id)}>
             <ItemRow task={t} showList compactDate {...rowProps} />
           </Draggable>
         ))}
@@ -97,7 +101,7 @@ export default function TodayPage() {
   const [view, setView] = useState<View>(() => {
     try {
       const saved = sessionStorage.getItem('confia.todayView')
-      return saved === 'upcoming' || saved === 'anytime' ? saved : 'today'
+      return saved === 'upcoming' || saved === 'anytime' || saved === 'all' ? saved : 'today'
     } catch {
       return 'today'
     }
@@ -139,6 +143,36 @@ export default function TodayPage() {
     return () => window.clearInterval(timer)
   }, [])
   const everything = data?.tasks ?? []
+  const { data: initiatives } = useInitiatives()
+  // Phone search: finds a to-do by its words, its notes, its list or its space - across every space and every date.
+  // Just-added to-dos glow for a moment; "Show" takes you to them (the All view always lists every open to-do).
+  const [flashIds, setFlashIds] = useState<Set<number>>(new Set())
+  useEffect(() => {
+    if (flashIds.size === 0) return
+    const timer = window.setTimeout(() => setFlashIds(new Set()), 3000)
+    return () => window.clearTimeout(timer)
+  }, [flashIds])
+  function showAdded(ids: number[]) {
+    const first = everything.find((t) => ids.includes(t.id))
+    setPicked(null)
+    setSearchOpen(false)
+    setQuery('')
+    setView('all')
+    // A space chosen below that doesn't hold it would hide it.
+    if (first && !matchesInitiative(initiativeFilter, taskInitiativeId(first))) setInitiativeFilter(null, 'today')
+    setFlashIds(new Set(ids))
+    window.setTimeout(() => document.querySelector(`[data-task-id="${ids[0]}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 150)
+  }
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const words = tokens(query)
+  const spaceName = (id: number | null) => (id ? initiatives?.find((i) => i.id === id)?.name : 'Others')
+  const results = words.length
+    ? everything
+        .filter((t) => matchesAll(words, [t.description, t.detail, t.item_list?.name, spaceName(taskInitiativeId(t))]))
+        .sort((a, b) => (a.status === b.status ? 0 : a.status === 'open' ? -1 : 1) || rank(words, b.description) - rank(words, a.description))
+    : []
+  const searching = searchOpen && words.length > 0
   const [initiativeFilter] = useInitiativeFilter('today')
   const all = everything.filter((t) => matchesInitiative(initiativeFilter, taskInitiativeId(t)))
   // An item opened from a link (a chat reply, an answer's source) opens whatever view it is in.
@@ -170,6 +204,18 @@ export default function TodayPage() {
   const shown = new Set([...overdue, ...todayItems].map((t) => t.id))
   const important = open.filter((t) => !t.list_id && priorityOf(t) === 'high' && !shown.has(t.id)).sort(cmp)
   const done = all.filter((t) => t.status === 'done' && !t.list_id && !justDone.has(t.id)).sort((a, b) => b.id - a.id).slice(0, 30)
+  // Every open to-do (not a movie or book on a list), a block per space - the whole picture, or one space's when the
+  // chips pick one. Spaces in your own order, Others last.
+  const everyOpen = open.filter((t) => !t.list_id)
+  const spaceBlocks = (() => {
+    const byId = new Map<number, Task[]>()
+    for (const t of everyOpen.sort(cmp)) {
+      const id = taskInitiativeId(t) ?? 0
+      ;(byId.get(id) ?? byId.set(id, []).get(id)!).push(t)
+    }
+    const named = (initiatives ?? []).filter((i) => byId.has(i.id)).map((i) => ({ key: String(i.id), title: i.name, tasks: byId.get(i.id)! }))
+    return byId.has(0) ? [...named, { key: 'others', title: 'Others', tasks: byId.get(0)! }] : named
+  })()
   const only = desktop ? picked : null // a phone has no summary row, so nothing can be picked there
   const completed = all.filter((t) => t.status === 'done' && !t.list_id).sort((a, b) => b.id - a.id)
   const ONLY: Record<StatKey, { title: string; tasks: Task[]; none: string }> = {
@@ -178,9 +224,6 @@ export default function TodayPage() {
     week: { title: 'Next 7 days', tasks: soon, none: 'Nothing is due in the next 7 days.' },
     done: { title: 'Completed', tasks: completed, none: 'Nothing completed yet.' },
   }
-  // For the summary at the top: what is still open on Today (one just ticked doesn't count), and what comes after.
-  const stillOpen = [...overdue, ...todayItems, ...important].filter((t) => t.status === 'open')
-  const upNext = pickUpNext(stillOpen, [...soon, ...later].filter((t) => t.status === 'open').sort(byDue), now)
   const rowProps = {
     onToggle: (t: Task) => {
       const finishing = t.status !== 'done'
@@ -190,15 +233,38 @@ export default function TodayPage() {
     onOpen: sheet.open,
     onSwipeRemove: (t: Task) => deleteItem.mutate(t.id),
   }
+  // Finished to-dos, tucked away until asked for (Anytime and All).
+  const completedBlock = done.length > 0 && (
+    <section className="mb-5">
+      <button
+        type="button"
+        onClick={() => setShowDone((v) => !v)}
+        aria-expanded={showDone}
+        className="pressable mb-2 flex items-center gap-1.5 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint"
+      >
+        Completed <span className="font-medium normal-case tracking-normal">· {done.length}</span>
+        <ChevronDown size={15} strokeWidth={2.2} className={showDone ? 'rotate-180' : ''} />
+      </button>
+      {showDone && (
+        <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
+          {done.map((t) => (
+            <ItemRow key={t.id} task={t} compactDate {...rowProps} />
+          ))}
+        </div>
+      )}
+    </section>
+  )
   const subtitle = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
-  const counts: Record<View, number> = { today: overdue.length + todayItems.length + important.length, upcoming: soon.length + later.length, anytime: anytime.length }
+  const counts: Record<View, number> = { today: overdue.length + todayItems.length + important.length, upcoming: soon.length + later.length, anytime: anytime.length, all: everyOpen.length }
   const VIEWS: { id: View; label: string }[] = [
     { id: 'today', label: 'Today' },
     { id: 'upcoming', label: 'Upcoming' },
     { id: 'anytime', label: 'Anytime' },
+    { id: 'all', label: 'All' },
   ]
 
   return (
+    <FlashContext.Provider value={flashIds}>
     <DragToSpace tasks={everything}>
     <div className="flex flex-1 flex-col">
       <PageHeader title="Today" subtitle={subtitle} showProfile />
@@ -219,10 +285,44 @@ export default function TodayPage() {
       {/* A laptop: the to-dos, with what was added lately beside them. */}
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0">
-      <ChipRow className="mb-4">
+      {searchOpen && !desktop && (
+        <div className="mb-4 flex min-h-11 items-center rounded-2xl border border-border-strong bg-bg-card focus-within:border-accent">
+          <Search size={17} strokeWidth={2} className="ml-3.5 flex-shrink-0 text-text-faint" />
+          <input
+            autoFocus
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search your to-dos"
+            aria-label="Search your to-dos"
+            className="min-w-0 flex-1 appearance-none bg-transparent px-3 py-2.5 text-base text-text placeholder:text-text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen(false)
+              setQuery('')
+            }}
+            className="pressable mr-1 flex h-9 flex-shrink-0 items-center rounded-full px-3 text-[0.875rem] font-medium text-link"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+      {searchOpen && !desktop && searching && (
+        <div>
+          <Section title="Results" tasks={results} {...rowProps} />
+          {results.length === 0 && (
+            <p className="rounded-2xl border border-dashed border-border-strong px-6 py-8 text-center text-[0.9375rem] text-text-muted">Nothing matches “{query.trim()}”.</p>
+          )}
+        </div>
+      )}
+      <ChipRow className={`mb-4 !gap-1.5 ${searchOpen && !desktop ? 'hidden' : ''}`}>
         {VIEWS.map((v) => (
           <Chip
             key={v.id}
+            // Four views have to fit a phone's width without scrolling.
+            className="!min-w-0 !px-3"
             active={!only && view === v.id}
             onClick={() => {
               setPicked(null)
@@ -235,19 +335,31 @@ export default function TodayPage() {
         ))}
       </ChipRow>
 
-      <div className="-mt-2 mb-3 flex items-center justify-end gap-2">
+      <div className={`-mt-2 mb-3 flex items-center justify-end gap-2 ${searchOpen && !desktop ? 'hidden' : ''}`}>
         {desktop && (
           <div className="mr-auto">
             <SpaceFilter tasks={everything} />
           </div>
         )}
+        {!desktop && (
+          // Beside the list it searches, in the row's empty left side - not up with the profile button.
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Search your to-dos"
+            className="pressable -ml-2.5 mr-auto flex h-9 items-center gap-2 rounded-full px-3 text-[1rem] font-semibold leading-none text-text"
+          >
+            <Search size={18} strokeWidth={2.2} />
+            Search
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setPickingSort(true)}
           aria-label="Change the order of to-dos"
-          className="pressable flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] font-medium text-text-muted"
+          className="pressable -mr-2.5 flex h-9 items-center gap-1.5 rounded-full px-3 text-[0.9375rem] font-medium leading-none text-text-muted"
         >
-          <ArrowUpDown size={14} strokeWidth={2.2} />
+          <ArrowUpDown size={16} strokeWidth={2.2} />
           <span className="text-text-faint">Sort:</span> {SORTS.find((x) => x.id === sortMode)!.label}
         </button>
       </div>
@@ -293,7 +405,7 @@ export default function TodayPage() {
         </div>
       )}
 
-      {data && only && (
+      {data && !searching && only && (
         <div>
           <div className="mb-3 flex items-center justify-between gap-3 px-1">
             <p className="text-[0.875rem] text-text-muted">
@@ -308,12 +420,9 @@ export default function TodayPage() {
         </div>
       )}
 
-      {data && !only && view === 'today' && (
+      {data && !searching && !only && view === 'today' && (
         <div>
-          {upNext && (
-            <UpNext count={stillOpen.length} overdue={stillOpen.filter((t) => overdueIds.has(t.id)).length} next={upNext} now={now} onOpen={sheet.open} />
-          )}
-          {!upNext && overdue.length + todayItems.length + important.length === 0 && (
+          {overdue.length + todayItems.length + important.length === 0 && (
             <Empty title="Nothing on your plate." hint="Say “remind me to…” or “every night…” on Home and it shows up here on its day." />
           )}
           <Section title="Overdue" tasks={overdue} tone="danger" timeline {...rowProps} />
@@ -322,7 +431,7 @@ export default function TodayPage() {
         </div>
       )}
 
-      {data && !only && view === 'upcoming' && (
+      {data && !searching && !only && view === 'upcoming' && (
         <div>
           {soon.length + later.length === 0 && <Empty title="Nothing coming up." hint="Things with a date, a birthday or a routine show up here before their day." />}
           <Section title="Next 7 days" tasks={soon} {...rowProps} />
@@ -330,33 +439,21 @@ export default function TodayPage() {
         </div>
       )}
 
-      {data && !only && view === 'anytime' && (
+      {data && !searching && !only && view === 'anytime' && (
         <div>
-          <div>
-            <QuickAdd listId={null} placeholder="Add a to-do" filterScope="today" />
-          </div>
           {anytime.length === 0 && <Empty title="No loose to-dos." hint="Anything you need to do with no date lands here." />}
           <Section title="To-dos" tasks={anytime} {...rowProps} />
-          {done.length > 0 && (
-            <section className="mb-5">
-              <button
-                type="button"
-                onClick={() => setShowDone((v) => !v)}
-                aria-expanded={showDone}
-                className="pressable mb-2 flex items-center gap-1.5 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint"
-              >
-                Completed <span className="font-medium normal-case tracking-normal">· {done.length}</span>
-                <ChevronDown size={15} strokeWidth={2.2} className={showDone ? 'rotate-180' : ''} />
-              </button>
-              {showDone && (
-                <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
-                  {done.map((t) => (
-                    <ItemRow key={t.id} task={t} compactDate {...rowProps} />
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
+          {completedBlock}
+        </div>
+      )}
+
+      {data && !searching && !only && view === 'all' && (
+        <div>
+          {everyOpen.length === 0 && <Empty title="No open to-dos." hint="Add one in the box below, or say it on Home." />}
+          {spaceBlocks.map((g) => (
+            <Section key={g.key} title={g.title} tasks={g.tasks} {...rowProps} />
+          ))}
+          {completedBlock}
         </div>
       )}
 
@@ -367,8 +464,9 @@ export default function TodayPage() {
       {sheet.active && <ItemSheet task={sheet.active} onClose={sheet.close} />}
 
       {/* The space chips are the phone's way to narrow the page; a laptop has the "Show" menu instead. */}
-      <InitiativeBar counts={openCountsByInitiative(everything)} scope="today" hideChips={desktop} search={<TodayComposer />} />
+      <InitiativeBar counts={openCountsByInitiative(everything)} scope="today" hideChips={desktop} tight search={<TodayComposer onAdded={(ids) => setFlashIds(new Set(ids))} onShow={showAdded} />} />
     </div>
     </DragToSpace>
+    </FlashContext.Provider>
   )
 }

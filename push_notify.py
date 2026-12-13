@@ -13,8 +13,8 @@ push_notify.py — Reminders as Web Push notifications. Four kinds:
         has it on the day itself
       - an "every N hours" routine (drink water): every N hours from 9 AM until 9 PM
   * The come-back nudge. Someone who has not opened the app for INACTIVE_DAYS (3) days gets one friendly
-    notification around midday (their time) that says how many tasks are waiting and how many are overdue.
-    Then at most one a week, and none once they have been away a month. Days of use come from
+    notification around midday (their time): a personal check-in by first name that invites a quick look at their to-dos.
+    Then again after three more quiet days (every 4th day), and none once they have been away a month. Days of use come from
     user_activity_day (schema.sql section 49); the last nudge is remembered in push_subscription.nudged_on
     (section 51). A device with both summaries switched off does not get it. See send_inactivity_nudges().
 
@@ -459,7 +459,7 @@ def _send_item_reminders(subs: list, now_utc: Optional[datetime], sender: Callab
 # ---------- The come-back nudge ----------
 
 INACTIVE_DAYS = 3        # not opened for this many days: send the nudge
-NUDGE_REPEAT_DAYS = 7    # ...and after that at most one a week
+NUDGE_REPEAT_DAYS = 4    # ...and again after three more quiet days (nudged on the 8th, still away the 9th-11th: the 12th)
 NUDGE_STOP_DAYS = 30     # ...until they have been away this long: a month is enough, more only gets the app uninstalled
 NUDGE_HOUR = 12         # local time: between the 9 AM and 5 PM summaries, so the two never arrive together
 
@@ -502,28 +502,37 @@ def _count(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
-def build_nudge_message(counts: dict, seed: str) -> dict:
-    """The come-back notification. The wording is picked from a few by `seed` (the same person and day always give the
-    same one), so it doesn't read identically every time. Says what is waiting when something is."""
+def build_nudge_message(counts: dict, seed: str, name: str = "", days_away: int = 3) -> dict:
+    """The come-back notification: a friendly check-in from a person, not a report. It greets them by first name when
+    we have one, asks how they are, and only then - lightly - says what is waiting and invites a two-minute look. The
+    wording is picked from a few by `seed` (the same person and day always give the same one), and "a few days" becomes
+    "a while" once they have been gone over a week."""
     n_open, n_over = counts["open"], counts["overdue"]
+    hey = f"Hey {name}" if name else "Hey"
+    away = "a few days" if days_away < 7 else "a while"
     pick = zlib.crc32(seed.encode()) % 2
     if n_over:
-        over = f"{n_over} task{' is' if n_over == 1 else 's are'} overdue"
+        over = f"{n_over} {'is' if n_over == 1 else 'are'} overdue"
         title, body = [
-            ("Long time no see 👋", f"{over}, starting with “{counts['oldest']}”. Two minutes now stops them piling up."),
-            ("Busy lately? Let's sort your tasks 📋",
-             f"{over}" + (f", and {n_open} open in all" if n_open > n_over else "") + ". Open MyConfía and get back on top of them."),
+            (f"{hey}, all okay? 👋",
+             f"It's been {away} since we last saw you. Want to take a quick look at your to-dos? {over[0].upper() + over[1:]}, "
+             f"starting with “{counts['oldest']}” - no stress, one tick-off at a time."),
+            (f"{hey}, we've missed you 💛",
+             f"No pressure at all. A two-minute look at your list can make things feel lighter - “{counts['oldest']}” has been "
+             f"waiting the longest."),
         ][pick]
     elif n_open:
         title, body = [
-            ("Long time no see 👋", f"You have {_count(n_open, 'open task')} waiting. Take two minutes to plan your day."),
-            ("Busy few days? 🙌",
-             f"{n_open} task{' is' if n_open == 1 else 's are'} waiting for you. Open MyConfía and pick what's next."),
+            (f"{hey}, all okay? 👋",
+             f"It's been {away} since we last saw you. You have {_count(n_open, 'to-do')} waiting - want to have a look and "
+             f"tick one off?"),
+            (f"{hey}, how's it going? 🌿",
+             f"A quick peek at your to-dos might make the day feel lighter. {_count(n_open, 'to-do')} waiting whenever you're ready."),
         ][pick]
     else:
         title, body = [
-            ("We miss you 👋", "Anything on your mind? Say it or type it and MyConfía files it for you."),
-            ("Quiet few days? ✨", "Jot down what's on your mind before it slips away."),
+            (f"{hey}, all okay? 👋", f"It's been {away} since we last saw you. Anything on your mind? Say it or type it and MyConfía files it for you."),
+            (f"{hey}, what's on your mind? ✨", "Even a one-line note keeps things from slipping away. Tap to jot it down."),
         ][pick]
     return {"title": title, "body": body, "url": TASKS_URL, "tag": "come-back-nudge"}
 
@@ -560,7 +569,11 @@ def send_inactivity_nudges(now_utc: Optional[datetime] = None, sender: Optional[
             days_away = (now_utc.date() - date.fromisoformat(str(last)[:10])).days
             if not should_nudge(days_away, nudged_on, local_date):
                 continue
-            message = build_nudge_message(nudge_counts(user_id, local_date), f"{user_id}:{local_date}")
+            try:
+                name = db.get_first_name(user_id)
+            except Exception:  # noqa: BLE001
+                name = ""
+            message = build_nudge_message(nudge_counts(user_id, local_date), f"{user_id}:{local_date}", name, days_away)
         except Exception as e:
             print(f"[warn] couldn't prepare the come-back nudge for {user_id}: {e}")
             continue

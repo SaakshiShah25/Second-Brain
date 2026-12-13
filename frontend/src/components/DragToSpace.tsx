@@ -22,10 +22,10 @@ import { useMoveItem } from '../lib/useMoveItem'
 
 // Wraps an open item so it can be picked up (a press-and-hold on a phone, a drag with the mouse) and dropped on
 // a space. Done items aren't draggable. Must sit inside <DragToSpace>.
-export function Draggable({ task, children }: { task: Task; children: ReactNode }) {
+export function Draggable({ task, flash = false, children }: { task: Task; flash?: boolean; children: ReactNode }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.id, disabled: task.status !== 'open' })
   return (
-    <div ref={setNodeRef} {...attributes} {...listeners} style={{ opacity: isDragging ? 0.35 : 1, touchAction: 'manipulation' }} className="outline-none">
+    <div ref={setNodeRef} {...attributes} {...listeners} data-task-id={task.id} style={{ opacity: isDragging ? 0.35 : 1, touchAction: 'manipulation' }} className={`outline-none ${flash ? 'row-flash' : ''}`}>
       {children}
     </div>
   )

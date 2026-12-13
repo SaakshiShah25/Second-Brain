@@ -76,6 +76,13 @@ export default function NotesPage() {
     return map
   }, [groups, itemGroups])
 
+  // Inside a space (a tile opened), the search looks only in that space - a box that searched everything from in
+  // there would answer a question nobody asked. On the list of spaces it searches everything.
+  const focusId = filter === null ? null : filter === -1 ? 0 : filter
+  const focusInitiative = focusId ? initiatives?.find((i) => i.id === focusId) ?? null : null
+  const focusName = focusId === null ? null : focusId === 0 ? 'Others' : focusInitiative?.name ?? 'this space'
+  const inFocus = (id: number | null | undefined) => focusId === null || (id ?? 0) === focusId
+
   const q = query.trim()
   // Results are listed from the top (Spaces first); if the page was scrolled down, show them instead of the tail end.
   useEffect(() => {
@@ -85,19 +92,19 @@ export default function NotesPage() {
   const spaceName = (id: number | null | undefined) => (id ? (initiatives ?? []).find((i) => i.id === id)?.name : 'Others')
   // Everything the search looks through: space names, list names (and the space they sit in), to-dos and list
   // entries (their wording, detail, list and space), and notes (summary, full text, space).
-  const spaceHits = words.length
+  const spaceHits = words.length && focusId === null
     ? (initiatives ?? []).filter((i) => matchesAll(words, [i.name])).sort((a, b) => rank(words, b.name) - rank(words, a.name))
     : []
   const listHits = words.length
-    ? (allLists ?? []).filter((l) => matchesAll(words, [l.name, spaceName(l.initiative_id)])).sort((a, b) => rank(words, b.name) - rank(words, a.name))
+    ? (allLists ?? []).filter((l) => inFocus(l.initiative_id) && matchesAll(words, [l.name, spaceName(l.initiative_id)])).sort((a, b) => rank(words, b.name) - rank(words, a.name))
     : []
   const itemHits = words.length
     ? (taskData?.tasks ?? [])
-        .filter((t) => matchesAll(words, [t.description, t.detail, t.item_list?.name, spaceName(taskInitiativeId(t))]))
+        .filter((t) => inFocus(taskInitiativeId(t)) && matchesAll(words, [t.description, t.detail, t.item_list?.name, spaceName(taskInitiativeId(t))]))
         .sort((a, b) => (a.status === b.status ? 0 : a.status === 'open' ? -1 : 1) || rank(words, b.description) - rank(words, a.description))
     : []
   const searchResults = words.length
-    ? (notes ?? []).filter((n) => matchesAll(words, [n.summary, n.raw_text, n.initiative?.name, n.initiative_id ? undefined : 'others']))
+    ? (notes ?? []).filter((n) => inFocus(n.initiative_id) && matchesAll(words, [n.summary, n.raw_text, n.initiative?.name, n.initiative_id ? undefined : 'others']))
     : []
   const nothingFound = spaceHits.length + listHits.length + itemHits.length + searchResults.length === 0
   const updateStatus = useUpdateTaskStatus()
@@ -142,12 +149,10 @@ export default function NotesPage() {
     ...(has(0) ? [{ id: 0, initiative: null }] : []),
   ]
 
-  const focusId = filter === null ? null : filter === -1 ? 0 : filter
-  const focusInitiative = focusId ? initiatives?.find((i) => i.id === focusId) ?? null : null
   const empty = { notes: [] as Interaction[] }
 
   const hasSomething = !!notes && (notes.length > 0 || (initiatives?.length ?? 0) > 0 || (taskData?.tasks.length ?? 0) > 0)
-  const inSpace = filter !== null && !q
+  const inSpace = filter !== null
   // At the foot of the screen on a phone (under the thumb); at the top of the page on a laptop.
   const searchBar = hasSomething ? (
           // The same field as the composer on Home and Today (height, outline, rounding, shadow), so every page's box at the
@@ -174,7 +179,7 @@ export default function NotesPage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search spaces, lists, to-dos and notes"
+              placeholder={focusName ? `Search in ${focusName}` : 'Search spaces, lists, to-dos and notes'}
               className="block min-w-0 flex-1 bg-transparent px-3 py-2.5 text-base leading-6 text-text placeholder:text-text-faint focus:outline-none [&::-webkit-search-cancel-button]:hidden"
             />
             {query && (
@@ -247,7 +252,8 @@ export default function NotesPage() {
 
       {q ? (
         <div>
-          {nothingFound && <p className="py-10 text-center text-[0.9375rem] text-text-muted">Nothing matches “{query}”.</p>}
+          {focusName && <p className="mb-3 px-1 text-[0.8125rem] font-medium text-text-muted">Searching in {focusName}</p>}
+          {nothingFound && <p className="py-10 text-center text-[0.9375rem] text-text-muted">Nothing matches “{query}”{focusName ? ` in ${focusName}` : ''}.</p>}
           {spaceHits.length > 0 && (
             <section className="mb-5">
               {heading('Spaces', spaceHits.length)}

@@ -537,3 +537,59 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+
+/* A to-do you just added: its row glows for a moment so it is easy to spot, and the "Added" strip pops in. */
+@keyframes row-flash {
+  0%, 35% {
+    background-color: color-mix(in srgb, var(--sb-accent) 22%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+.row-flash {
+  animation: row-flash 2.6s ease-out;
+}
+@keyframes added-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.added-in {
+  animation: added-in 0.22s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-flash,
+  .added-in {
+    animation: none;
+  }
+}
+
+/* Landing page: a to-do being ticked off pops out of its row so the eye catches it. */
+@keyframes done-pop {
+  0% { scale: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--ring) 70%, transparent); }
+  30% { scale: 1.16; box-shadow: 0 0 0 7px color-mix(in srgb, var(--ring) 38%, transparent), 0 10px 24px rgba(0, 0, 0, 0.45); }
+  100% { scale: 1.04; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 30%, transparent), 0 6px 16px rgba(0, 0, 0, 0.35); }
+}
+.done-pop {
+  animation: done-pop 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.2) forwards;
+}
+@keyframes done-badge {
+  from { opacity: 0; transform: translateY(6px) scale(0.8); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.done-badge {
+  animation: done-badge 0.4s ease-out 0.15s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .done-pop,
+  .done-badge {
+    animation: none;
+  }
+}

@@ -4,6 +4,7 @@ import { Lock } from 'lucide-react'
 import { INVITE_ONLY_EVENT } from '../api/client'
 import Button from '../components/Button'
 import LoadingScreen from '../components/LoadingScreen'
+import LandingPage from '../pages/LandingPage'
 import { useAuth } from './AuthContext'
 
 // Shown when the signed-in account isn't on the invite list (the backend
@@ -26,6 +27,14 @@ function NotInvited({ email, onSignOut }: { email?: string; onSignOut: () => voi
   )
 }
 
+function isInstalledApp(): boolean {
+  try {
+    return window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
+  } catch {
+    return false
+  }
+}
+
 export default function RequireAuth() {
   const location = useLocation()
   const { session, user, loading, signOut } = useAuth()
@@ -41,6 +50,8 @@ export default function RequireAuth() {
     return <LoadingScreen />
   }
   if (!session) {
+    // A first-time visitor to the home address sees what MyConfía is; the installed app goes straight to sign-in.
+    if (location.pathname === '/' && !isInstalledApp()) return <LandingPage />
     // Coming back from signing in: "Connect to Claude" needs the person to land on the approval page again.
     if (location.pathname === '/connect-claude') {
       try {

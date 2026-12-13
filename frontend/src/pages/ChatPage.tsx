@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CalendarDays, Eraser, ListTodo, MapPin, MessageCircleQuestion, Mic, X } from 'lucide-react'
+import { ArrowDown, CalendarDays, Eraser, ListTodo, MapPin, MessageCircleQuestion, Mic, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useChat } from '../api/chat'
 import { useRatingPrompt } from '../api/feedback'
@@ -128,6 +128,25 @@ export default function ChatPage() {
     const scroller = scrollAnchorRef.current?.closest('#app-scroll')
     scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
   }, [messages, isBusy])
+
+  // A long conversation: once you have scrolled well away from the bottom, a round arrow jumps back to the box.
+  const [awayFromBottom, setAwayFromBottom] = useState(false)
+  useEffect(() => {
+    const scroller = scrollAnchorRef.current?.closest('#app-scroll') as HTMLElement | null
+    if (!scroller) return
+    const check = () => setAwayFromBottom(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 240)
+    check()
+    scroller.addEventListener('scroll', check, { passive: true })
+    window.addEventListener('resize', check)
+    return () => {
+      scroller.removeEventListener('scroll', check)
+      window.removeEventListener('resize', check)
+    }
+  }, [messages, isBusy])
+  function jumpToBottom() {
+    const scroller = scrollAnchorRef.current?.closest('#app-scroll')
+    scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
+  }
 
   function appendMessage(role: 'user' | 'assistant', content: string, extras: Partial<ChatMessage> = {}) {
     setMessages((prev) => [...prev, { role, content, at: new Date().toISOString(), ...extras }])
@@ -390,6 +409,17 @@ export default function ChatPage() {
           against it. */}
       {!hasPending && (
         <div className="sticky bottom-0 -mx-4 bg-gradient-to-t from-bg from-70% to-transparent px-4 pt-4 pb-1">
+          {awayFromBottom && (
+            <button
+              type="button"
+              onClick={jumpToBottom}
+              aria-label="Go to the bottom"
+              title="Go to the bottom"
+              className="pressable added-in absolute -top-9 left-1/2 flex h-10 w-10 -translate-x-1/2 items-center justify-center rounded-full border border-border-strong bg-bg-card text-text shadow-card"
+            >
+              <ArrowDown size={20} strokeWidth={2.2} />
+            </button>
+          )}
           {selectedInitiative && (
             <div className="mb-2 flex">
               <span className="flex items-center gap-1.5 rounded-full border border-accent/30 py-1 pr-1 pl-2.5 text-xs font-medium text-accent" style={SOLID_CHIP}>
@@ -443,12 +473,12 @@ export default function ChatPage() {
             }}
             placeholder={
               messages.length
-                ? 'Reply, log or ask… (@ for a space)'
+                ? 'Reply, log or ask'
                 : usage.mode === 'work'
-                  ? 'Log a meeting, add a task or ask…'
+                  ? 'Log a meeting or ask'
                   : usage.mode === 'personal'
-                    ? 'Jot something down…'
-                    : 'Log a note or ask anything…'
+                    ? 'Jot something down'
+                    : 'Log a note or ask'
             }
             disabled={isBusy && !isRecording}
             isBusy={isBusy}

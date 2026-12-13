@@ -12,6 +12,7 @@ import HelpPage from './pages/HelpPage'
 import AdminPage from './pages/AdminPage'
 import AccountDeletionInfoPage from './pages/AccountDeletionInfoPage'
 import PublicPrivacyPage from './pages/PublicPrivacyPage'
+import LandingPage from './pages/LandingPage'
 import { ChatSessionProvider } from './chat/ChatSessionContext'
 import SettingsProvider from './settings/SettingsProvider'
 import TermsGate from './legal/TermsGate'
@@ -26,6 +27,8 @@ function RedirectToToday() {
 export default function App() {
   return (
     <Routes>
+      {/* The landing page is also what a logged-out visitor sees at "/"; /welcome is the same page, always. */}
+      <Route path="/welcome" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       {/* Public, no-auth routes required for Play Store submission: a
