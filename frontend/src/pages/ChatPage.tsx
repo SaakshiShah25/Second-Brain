@@ -473,12 +473,12 @@ export default function ChatPage() {
             }}
             placeholder={
               messages.length
-                ? 'Reply, log or ask'
+                ? 'Reply, log a note or ask anything'
                 : usage.mode === 'work'
-                  ? 'Log a meeting or ask'
+                  ? 'Log a meeting or ask anything'
                   : usage.mode === 'personal'
-                    ? 'Jot something down'
-                    : 'Log a note or ask'
+                    ? 'Jot it down or ask anything'
+                    : 'Log a note or ask anything'
             }
             disabled={isBusy && !isRecording}
             isBusy={isBusy}

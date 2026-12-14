@@ -46,7 +46,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'Why is a to-do on the Today tab?',
-        a: 'Today lists what needs you, overdue first. In the lists, when each to-do is due is in a column on the right, earliest first (change the order with Sort). A date on a to-do is always its due date; the bell is its reminder - orange when one is coming, and you can point at it or tap it to see when. Today shows only three kinds: overdue, due today (or reminded today), and high priority. Anything dated tomorrow or later is under Upcoming; undated ones are under Anytime.',
+        a: 'Today lists what needs you, overdue first. In the lists, when each to-do is due is in a column on the right, earliest first (change the order with Sort). A date on a to-do is always its due date; the bell is its reminder - orange when one is coming, and you can point at it or tap it to see when. Today shows only three kinds: overdue, due today (or reminded today), and high priority. Anything dated tomorrow or later is under Upcoming; undated ones are under Anytime. Each to-do is counted on one tab only (a high-priority one sits under Today, not again under Anytime), so Today + Upcoming + Anytime adds up to All.',
       },
       {
         q: 'What is the box at the bottom of Today?',

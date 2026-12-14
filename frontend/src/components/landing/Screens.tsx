@@ -55,7 +55,7 @@ function Composer({ text, sending }: { text?: string; sending?: boolean }) {
             <i className="ml-px inline-block h-3 w-px translate-y-0.5 animate-pulse bg-text" />
           </span>
         ) : (
-          <span className="leading-none text-text-faint">Reply, log or ask</span>
+          <span className="leading-none text-text-faint">Log a note or ask anything</span>
         )}
         <span className="ml-auto flex-shrink-0 pl-2 leading-none text-text-faint">@</span>
       </span>

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { ArrowUpDown, Check, CheckCircle2, ChevronDown, Search, X } from 'lucide-react'
 import { useInitiatives } from '../api/initiatives'
 import { useDeleteItem, useTasks, useUpdateTaskStatus } from '../api/tasks'
@@ -174,6 +174,13 @@ export default function TodayPage() {
     : []
   const searching = searchOpen && words.length > 0
   const [initiativeFilter] = useInitiativeFilter('today')
+  // Picking a space shows everything pending in it (the All tab). Left on Today it could look as if the space has nothing
+  // to do, when it only has nothing due today.
+  const lastFilter = useRef(initiativeFilter)
+  useEffect(() => {
+    if (initiativeFilter !== lastFilter.current && initiativeFilter !== null) setView('all')
+    lastFilter.current = initiativeFilter
+  }, [initiativeFilter])
   const all = everything.filter((t) => matchesInitiative(initiativeFilter, taskInitiativeId(t)))
   // An item opened from a link (a chat reply, an answer's source) opens whatever view it is in.
   const sheet = useOpenItem(everything)
@@ -203,6 +210,12 @@ export default function TodayPage() {
   // overdue or due/reminded today are in those sections, so nothing shows twice.
   const shown = new Set([...overdue, ...todayItems].map((t) => t.id))
   const important = open.filter((t) => !t.list_id && priorityOf(t) === 'high' && !shown.has(t.id)).sort(cmp)
+  // Each to-do is counted under one tab only: whatever Today already shows (overdue, due or reminded today, high priority)
+  // is left out of Upcoming and Anytime, so Today + Upcoming + Anytime adds up to All.
+  const onToday = new Set([...overdue, ...todayItems, ...important].map((t) => t.id))
+  const upcomingSoon = soon.filter((t) => !onToday.has(t.id))
+  const upcomingLater = later.filter((t) => !onToday.has(t.id))
+  const looseTodos = anytime.filter((t) => !onToday.has(t.id))
   const done = all.filter((t) => t.status === 'done' && !t.list_id && !justDone.has(t.id)).sort((a, b) => b.id - a.id).slice(0, 30)
   // Every open to-do (not a movie or book on a list), a block per space - the whole picture, or one space's when the
   // chips pick one. Spaces in your own order, Others last.
@@ -255,7 +268,7 @@ export default function TodayPage() {
     </section>
   )
   const subtitle = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
-  const counts: Record<View, number> = { today: overdue.length + todayItems.length + important.length, upcoming: soon.length + later.length, anytime: anytime.length, all: everyOpen.length }
+  const counts: Record<View, number> = { today: overdue.length + todayItems.length + important.length, upcoming: upcomingSoon.length + upcomingLater.length, anytime: looseTodos.length, all: everyOpen.length }
   const VIEWS: { id: View; label: string }[] = [
     { id: 'today', label: 'Today' },
     { id: 'upcoming', label: 'Upcoming' },
@@ -433,16 +446,16 @@ export default function TodayPage() {
 
       {data && !searching && !only && view === 'upcoming' && (
         <div>
-          {soon.length + later.length === 0 && <Empty title="Nothing coming up." hint="Things with a date, a birthday or a routine show up here before their day." />}
-          <Section title="Next 7 days" tasks={soon} {...rowProps} />
-          <Section title="Later" tasks={later} {...rowProps} />
+          {upcomingSoon.length + upcomingLater.length === 0 && <Empty title="Nothing coming up." hint="Things with a date, a birthday or a routine show up here before their day." />}
+          <Section title="Next 7 days" tasks={upcomingSoon} {...rowProps} />
+          <Section title="Later" tasks={upcomingLater} {...rowProps} />
         </div>
       )}
 
       {data && !searching && !only && view === 'anytime' && (
         <div>
-          {anytime.length === 0 && <Empty title="No loose to-dos." hint="Anything you need to do with no date lands here." />}
-          <Section title="To-dos" tasks={anytime} {...rowProps} />
+          {looseTodos.length === 0 && <Empty title="No loose to-dos." hint="Anything you need to do with no date lands here." />}
+          <Section title="To-dos" tasks={looseTodos} {...rowProps} />
           {completedBlock}
         </div>
       )}

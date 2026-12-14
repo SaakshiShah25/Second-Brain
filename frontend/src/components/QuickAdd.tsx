@@ -10,6 +10,7 @@ export default function QuickAdd({
   initiativeId,
   autoFocus = false,
   filterScope = 'spaces',
+  onAdded,
 }: {
   listId: number | null
   placeholder: string
@@ -18,6 +19,8 @@ export default function QuickAdd({
   autoFocus?: boolean
   // Which focus applies: the Today screen has its own (lib/initiativeFilter).
   filterScope?: FilterScope
+  // Told the new item's id once it is saved - so the page can show where it landed.
+  onAdded?: (id: number) => void
 }) {
   const [text, setText] = useState('')
   const createItem = useCreateItem()
@@ -34,7 +37,12 @@ export default function QuickAdd({
         list_id: listId,
         ...(initiativeId ? { initiative_id: initiativeId } : typeof focus === 'number' && focus > 0 ? { initiative_id: focus } : {}),
       },
-      { onSuccess: () => setText('') },
+      {
+        onSuccess: (res) => {
+          setText('')
+          if (res?.id) onAdded?.(res.id)
+        },
+      },
     )
   }
 

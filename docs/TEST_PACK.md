@@ -73,10 +73,11 @@ On the Tasks tab each open task has a **flag** and a **bell**:
 
 ### The Today page
 
-- **Today** shows only: **Overdue**, **Today** (due today, or you set a reminder for today) and **High priority** (anything marked high, whatever its date). Undated to-dos are under **Anytime**; things dated tomorrow or later are under **Upcoming**. The number on each tab matches what is inside it.
+- **Today** shows only: **Overdue**, **Today** (due today, or you set a reminder for today) and **High priority** (anything marked high, whatever its date). Undated to-dos are under **Anytime**; things dated tomorrow or later are under **Upcoming**. The number on each tab matches what is inside it, and a to-do is on one tab only (a high-priority or reminded-today one is under Today and not repeated under Upcoming or Anytime), so Today + Upcoming + Anytime = All.
 - A task dated within the next week shows its exact day next to the word: **"Today, 12 Nov"**, **"Tomorrow, 13 Nov"**, **"Thu, 12 Nov"**, **"Yesterday, 11 Nov"**; a week or more away it is just the date. In the chat receipt a to-do is marked with the same round ring as on the Today page.
 - The space chips at the foot of Today are **Today's own** - opening a space on the Notes / Spaces tab no longer narrows Today.
 - Leave Today and come back: it stays on the tab you were on (Upcoming / Anytime).
+- Pick a space chip at the foot: the page switches to the **All** tab, showing that space's pending to-dos (not Today). Tap **Today** to see only that space's day; tap the **All** chip to go back to every space.
 - Log a note, then open Today: the new tasks are there straight away (they are refetched in the background when the note is saved).
 
 **The box at the foot of Today** (same input as Home, but it only saves):
