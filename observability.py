@@ -46,6 +46,9 @@ _pending: list = []
 _recent: deque = deque(maxlen=MEMORY_EVENTS)
 _table_ok = True
 _table_retry_at = 0.0
+_last_error = None       # why the last attempt to save events failed
+_last_ok_at = None       # when events were last saved
+_started_at = datetime.now(timezone.utc).isoformat()
 _worker_started = False
 
 _alert_lock = threading.Lock()
@@ -120,6 +123,13 @@ def persisted() -> bool:
     return _table_ok
 
 
+def health() -> dict:
+    """Is this server saving its events? The admin page shows it, so a page of zeros can be told from a quiet day."""
+    with _lock:
+        waiting = len(_pending)
+    return {"saving": _table_ok, "last_error": _last_error, "last_saved_at": _last_ok_at, "waiting": waiting, "server_started_at": _started_at}
+
+
 def _ensure_worker() -> None:
     global _worker_started
     if _worker_started:
@@ -160,7 +170,7 @@ def _save_active_days(batch: list) -> None:
 
 
 def flush() -> None:
-    global _table_ok, _table_retry_at
+    global _table_ok, _table_retry_at, _last_error, _last_ok_at
     with _lock:
         batch, _pending[:] = list(_pending), []
     if not batch:
@@ -172,8 +182,11 @@ def flush() -> None:
 
         db.insert_app_events(batch)
         _table_ok = True
+        _last_error = None
+        _last_ok_at = datetime.now(timezone.utc).isoformat()
         _save_active_days(batch)
     except Exception as e:
+        _last_error = _clip(e, 200)
         if _table_ok:
             print(f"[warn] app_event not writable (run schema.sql section 35?): {_clip(e, 160)}")
         _table_ok = False

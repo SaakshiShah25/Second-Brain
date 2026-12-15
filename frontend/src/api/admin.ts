@@ -11,6 +11,8 @@ export interface AdminOverview {
   days: number
   generated_at: string
   persisted: boolean
+  // Is the server saving what it sees? Tells a page of zeros from a quiet day.
+  data_health: { saving: boolean; last_error: string | null; last_saved_at: string | null; waiting: number; server_started_at: string; events_counted: number; latest_event_at: string | null }
   budget: { model: string; used: number; limit: number; left: number; blocked: boolean; minute_left: number | null }[]
   // Notes sent vs. notes that went through (and why the others did not).
   notes_outcome: { sent: number; saved: number; failed: number; unknown: number; reasons: { reason: string; count: number }[] }

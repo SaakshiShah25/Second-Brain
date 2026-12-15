@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Bell, Briefcase, CircleHelp, Home, Lock, NotebookText, Plane, Smile, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { Bell, Briefcase, CircleHelp, Dumbbell, Home, Lock, NotebookText, Smile, TriangleAlert, type LucideIcon } from 'lucide-react'
 
 // The animated examples in the tour: a sample note being typed and what the app makes of it, a sample question and its
 // answer, and a picture of what each of the other tabs looks like. Pure illustration - scripted, no API calls, nothing
@@ -7,15 +7,15 @@ import { Bell, Briefcase, CircleHelp, Home, Lock, NotebookText, Plane, Smile, Tr
 
 export type DemoKind = 'log' | 'ask' | 'today' | 'spaces' | 'settings'
 
-// One story runs through every step: a note about Priya and a trip, then the question, the to-dos it made, the spaces.
-const NOTE = 'Met Priya from Acme. She wants the revised proposal by Friday and her budget is capped at ₹5 lakh. Also book flights for the Mumbai trip tomorrow morning.'
-const QUESTION = 'What is Priya’s budget?'
-const ANSWER = 'Priya’s budget is capped at ₹5 lakh, and she wants the revised proposal by Friday.'
-const SOURCE = 'Met Priya from Acme'
+// One story runs through every step (the same one as the welcome page): a Monday team-sync note, then the question, the to-dos it made, the spaces.
+const NOTE = 'Team sync with Priya and Nina. Launch meeting moved to Friday at 3. Nina is worried the budget will not stretch. I need to send Priya the report before then. Also call the plumber about the tap tomorrow morning.'
+const QUESTION = 'What is happening with the launch?'
+const ANSWER = 'The launch meeting moved to Friday at 3 pm. Nina is worried the budget will not stretch, and you still need to send Priya the report.'
+const SOURCE = 'Team sync, launch meeting'
 
 const WORK = '#3477c9'
-const TRAVEL = '#1f9bb0'
-const FAMILY = '#c93b8f'
+const HOME = '#1f9bb0'
+const FITNESS = '#c93b8f'
 
 const TYPE_MS = 18 // per character
 const THINK_MS = 900
@@ -96,12 +96,12 @@ function TodayMock() {
       </div>
       <Heading>Today · 2</Heading>
       <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-bg-card">
-        <Row sub="Today, 9:00 AM" bell>Book flights for the Mumbai trip</Row>
-        <Row sub="Today, 5:00 PM">Call the plumber about the tap</Row>
+        <Row sub="Today, 9:00 AM" bell>Call the plumber about the tap</Row>
+        <Row sub="Today, 5:00 PM">Pick up the dry cleaning</Row>
       </div>
       <Heading>High priority · 1</Heading>
       <div className="overflow-hidden rounded-xl border border-border bg-bg-card">
-        <Row ring="#d6336c" sub="Friday">Send Priya the revised proposal</Row>
+        <Row ring="#d6336c" sub="Friday">Send Priya the report</Row>
       </div>
     </div>
   )
@@ -109,9 +109,9 @@ function TodayMock() {
 
 function SpacesMock() {
   const spaces: { name: string; Icon: LucideIcon; color: string; line: string; point?: string }[] = [
-    { name: 'Work', Icon: Briefcase, color: WORK, line: '3 notes · 5 to-dos', point: 'Priya’s budget is capped at ₹5 lakh' },
-    { name: 'Travel', Icon: Plane, color: TRAVEL, line: '1 note · 2 to-dos' },
-    { name: 'Family', Icon: Home, color: FAMILY, line: '2 notes · 1 to-do' },
+    { name: 'Work', Icon: Briefcase, color: WORK, line: '3 notes · 5 to-dos', point: 'Launch meeting moved to Friday at 3 pm' },
+    { name: 'Home', Icon: Home, color: HOME, line: '1 note · 2 to-dos' },
+    { name: 'Fitness', Icon: Dumbbell, color: FITNESS, line: '2 notes · 1 to-do' },
   ]
   return (
     <div className="flex flex-col gap-2">
@@ -204,8 +204,8 @@ function ChatDemo({ kind }: { kind: 'log' | 'ask' }) {
 
       {phase === 'done' && kind === 'log' && (
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-bg-card px-3 py-3" style={{ animation: 'fade-in 0.3s ease-out' }}>
-          <Section color={WORK} Icon={Briefcase} name="Work" points={['Priya (Acme) wants the revised proposal', 'Her budget is capped at ₹5 lakh']} tasks={[{ text: 'Send Priya the revised proposal', when: 'Friday' }]} />
-          <Section color={TRAVEL} Icon={Plane} name="Travel" tasks={[{ text: 'Book flights for the Mumbai trip', when: 'Tomorrow, 9:00 AM' }]} />
+          <Section color={WORK} Icon={Briefcase} name="Work" points={['Launch meeting moved to Friday at 3 pm', 'Nina is worried the budget will not stretch']} tasks={[{ text: 'Send Priya the report', when: 'Friday' }]} />
+          <Section color={HOME} Icon={Home} name="Home" tasks={[{ text: 'Call the plumber about the tap', when: 'Tomorrow, 9:00 AM' }]} />
         </div>
       )}
 

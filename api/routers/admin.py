@@ -112,14 +112,18 @@ _FAKE_MODELS = {"m1", "m2", "m3"}
 
 
 def _events(since: datetime):
-    """(events, persisted): stored events, or - until app_event exists -
-    the ones this server process has seen since it started."""
+    """(events, persisted): the stored events plus whatever this server has seen but not saved yet (or could not save), so
+    a failing write can never show up as a page of zeros. `persisted` is False when the table can't be read or written."""
     iso = since.isoformat()
+    memory = [e for e in observability.recent_events() if e["created_at"] >= iso]
     try:
-        events, persisted = db.get_app_events(iso), True
+        stored, read_ok = db.get_app_events(iso), True
     except Exception:
-        events, persisted = [e for e in observability.recent_events() if e["created_at"] >= iso], False
-    return [e for e in events if e.get("model") not in _FAKE_MODELS], persisted
+        stored, read_ok = [], False
+    seen = {(e["created_at"][:19], e.get("user_id"), e["kind"], e["name"], e.get("model"), e.get("tokens")) for e in stored}
+    extra = [e for e in memory if (e["created_at"][:19], e.get("user_id"), e["kind"], e["name"], e.get("model"), e.get("tokens")) not in seen]
+    events = sorted(stored + extra, key=lambda e: e["created_at"])
+    return [e for e in events if e.get("model") not in _FAKE_MODELS], read_ok and observability.persisted()
 
 
 def _day(ts: str) -> str:
@@ -388,6 +392,8 @@ def _overview(days: int) -> dict:
         "days": days,
         "generated_at": now.isoformat(),
         "persisted": persisted,
+        "data_health": {**observability.health(), "events_counted": len(events),
+                        "latest_event_at": events[-1]["created_at"] if events else None},
         "budget": budget,
         "capacity": capacity,
         "fallback": fallback,

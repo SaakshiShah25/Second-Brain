@@ -237,3 +237,20 @@ def test_timestamps_with_odd_fraction_digits_still_give_days_since(monkeypatch):
     for ts in ("2026-11-16T04:50:12.12345+00:00", "2026-11-15T04:50:12.1+00:00", "2026-11-15T04:50:12.123456Z", "2026-11-15"):
         assert admin._days_ago(ts, now) in (0, 1), ts
     assert admin._days_ago("2026-11-16T04:50:12.12345+00:00", now) == 0
+
+
+def test_events_this_server_could_not_save_still_show_instead_of_a_page_of_zeros(monkeypatch):
+    import observability
+
+    monkeypatch.setattr(db, "get_all_users", lambda: {})
+    monkeypatch.setattr(db, "get_storage_by_user", lambda: [])
+    monkeypatch.setattr(db, "get_app_events", lambda since: [])          # the table reads fine but is empty: writes are failing
+    monkeypatch.setattr(observability, "_table_ok", False)
+    monkeypatch.setattr(observability, "_last_error", "permission denied for table app_event")
+    monkeypatch.setattr(observability, "_recent", __import__("collections").deque(
+        [{"created_at": NOW.isoformat(), "user_id": "a", "kind": "llm", "name": "extraction", "model": "openai/gpt-oss-120b",
+          "tokens": 4200, "status": None, "duration_ms": 10, "error_id": None, "detail": {}}], maxlen=10))
+    o = admin._overview(1)
+    assert o["persisted"] is False
+    assert o["data_health"]["saving"] is False and "permission denied" in o["data_health"]["last_error"]
+    assert next(b["used"] for b in o["budget"] if b["model"] == "openai/gpt-oss-120b") == 4200

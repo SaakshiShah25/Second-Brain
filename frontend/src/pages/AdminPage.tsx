@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { AlertTriangle, Bug, Database, Download, FileCheck2, Gauge, LifeBuoy, MessageSquareHeart, RefreshCw, TrendingUp, Users } from 'lucide-react'
+import { AlertTriangle, Bug, ChevronDown, Database, Download, FileCheck2, Gauge, LifeBuoy, MessageSquareHeart, RefreshCw, TrendingUp, Users } from 'lucide-react'
 import { fetchBlob } from '../api/client'
 import { showError } from '../lib/errorDialog'
 import { useAdminFeedback, useAdminOverview, useSetFeedbackStatus, type AdminOverview, type UserStorage } from '../api/admin'
@@ -618,6 +618,69 @@ function Feedback() {
   )
 }
 
+// Is the data real? Said first, so a page of zeros can be told from a quiet day: either the server is saving what it sees
+// (and when it last saw something), or it says why it is not.
+function DataHealth({ o }: { o: AdminOverview }) {
+  const h = o.data_health
+  const ok = o.persisted
+  return (
+    <p
+      role="status"
+      className={`mb-4 rounded-xl px-3.5 py-2.5 text-[0.8125rem] leading-snug ${ok ? 'bg-success/10 text-success' : 'bg-danger/10 text-danger'}`}
+    >
+      {ok ? (
+        <>
+          Live data · {num(h.events_counted)} events counted · last activity {when(h.latest_event_at)}
+        </>
+      ) : (
+        <>
+          Not saving history: numbers below are only what this server has seen since it started ({when(h.server_started_at)}).
+          {h.last_error ? ` Reason: ${h.last_error}` : ' The events table could not be read.'}
+        </>
+      )}
+    </p>
+  )
+}
+
+// The few numbers an owner looks at first.
+function Headline({ o }: { o: AdminOverview }) {
+  const items = [
+    { label: 'accounts', value: num(o.accounts) },
+    { label: 'active', value: num(o.totals.active_users) },
+    { label: 'notes saved', value: num(o.notes_outcome.saved) },
+    { label: "notes that failed", value: num(o.notes_outcome.failed), bad: o.notes_outcome.failed > 0 },
+  ]
+  return (
+    <div className="mb-4 grid grid-cols-4 gap-2">
+      {items.map((i) => (
+        <div key={i.label} className="rounded-xl border border-border bg-bg-card px-2 py-2.5 text-center">
+          <p className={`text-[1.125rem] font-semibold tabular-nums ${i.bad ? 'text-danger' : ''}`}>{i.value}</p>
+          <p className="text-[0.6875rem] leading-tight text-text-muted">{i.label}</p>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// Everything that is useful now and then but not every visit stays folded away.
+function More({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mb-4">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="pressable flex h-11 w-full items-center justify-between rounded-2xl border border-border bg-bg-card px-4 text-[0.9375rem] font-semibold"
+      >
+        More details
+        <ChevronDown size={18} strokeWidth={2} className={`text-text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && <div className="mt-4">{children}</div>}
+    </div>
+  )
+}
+
 export default function AdminPage() {
   const [days, setDays] = useState<'1' | '7' | '30'>('1')
   const { data, isLoading, error, refetch, isFetching } = useAdminOverview(Number(days))
@@ -650,26 +713,24 @@ export default function AdminPage() {
       {isLoading && <p className="text-sm text-text-muted">Loading…</p>}
       {data && (
         <>
-          {!data.persisted && (
-            <p className="mb-4 rounded-xl bg-[#d9731f]/10 px-3.5 py-2.5 text-[0.8125rem] leading-snug text-[#b45309]">
-              Showing only what this server has seen since it last restarted - run the database migration (section 35)
-              to keep history.
-            </p>
-          )}
+          <DataHealth o={data} />
+          <Headline o={data} />
           <Budget o={data} />
           <NotesOutcome o={data} />
-          <Backup o={data} />
-          <Feedback />
-          <Totals o={data} />
-          <Problems o={data} />
-          <Limits o={data} />
-          <UsersCard o={data} />
-          <AllUsers o={data} />
-          <Scale o={data} />
-          <Storage o={data} />
           <Errors o={data} />
-          <Features o={data} />
-          <Daily o={data} />
+          <Problems o={data} />
+          <Feedback />
+          <AllUsers o={data} />
+          <More>
+            <Totals o={data} />
+            <UsersCard o={data} />
+            <Limits o={data} />
+            <Backup o={data} />
+            <Features o={data} />
+            <Scale o={data} />
+            <Storage o={data} />
+            <Daily o={data} />
+          </More>
         </>
       )}
     </div>
