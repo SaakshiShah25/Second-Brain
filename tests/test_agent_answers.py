@@ -43,8 +43,8 @@ def _ask(monkeypatch, written: dict, question="Who is the Prime Minister of Indi
     def tasks(self, **_k):
         return {"tasks": [], "count": 0}
     monkeypatch.setattr(agent._Run, "list_tasks", tasks)
-    monkeypatch.setattr(agent.llm_budget, "can_spend", lambda model, _t: model != agent.FAST_MODEL_NAME)  # no planning round
-    monkeypatch.setattr(agent.llm_budget, "chat", lambda *_a, **_k: _Reply(json.dumps(written)))
+    monkeypatch.setattr(agent.llm_chain, "available", lambda rung: rung not in agent.llm_chain.PLANNER)  # no planning round
+    monkeypatch.setattr(agent.llm_chain, "complete", lambda *_a, **_k: _Reply(json.dumps(written)))
     return agent.run("user-1", question, [])
 
 

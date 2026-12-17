@@ -200,6 +200,9 @@ function Pages({ order, counts, panes }: { order: SpaceSection[]; counts: Record
 
   const onScroll = useCallback(() => {
     const el = strip.current
+    // The strip only ever moves sideways. Something inside it asking to be scrolled into view (a box that just opened) can
+    // push it up even though it is overflow-hidden - which hides the top of the page - so it is put straight back.
+    if (el && el.scrollTop !== 0) el.scrollTop = 0
     if (el && el.clientWidth > 0) setActive(Math.max(0, Math.min(order.length - 1, Math.round(el.scrollLeft / el.clientWidth))))
   }, [order.length])
 
@@ -348,7 +351,7 @@ export default function InitiativeThings({
   }, [flashId])
   useEffect(() => {
     if (flashId === null) return
-    document.querySelector(`[data-task-id="${flashId}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    document.querySelector(`[data-task-id="${flashId}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
   }, [flashId, items])
   const [editTodos, setEditTodos] = useState(false)
   const [editLists, setEditLists] = useState(false)

@@ -87,6 +87,10 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'The app runs on shared free AI allowances, and sometimes they run out for a while. Nothing was saved or answered, and your text is back in the box - send it again in a little while.',
       },
       {
+        q: 'It says I’ve used today’s free allowance.',
+        a: 'While MyConfía is in early access, each person gets a daily allowance for the things that use AI: 10 notes, 3 questions and 12 voice recordings a day. It starts over tomorrow morning. To-dos and list items you add by hand never count, so you can always keep adding those.',
+      },
+      {
         q: 'Are the answers always right?',
         a: 'No. They’re written by an AI from your notes and can be incomplete or wrong. Check the source chip under an answer, and double-check anything important against the original note.',
       },
@@ -109,7 +113,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'Who can read my notes?',
-        a: 'Only you. Notes are encrypted before they are stored. To work out what a note means and to answer questions, the text is sent to AI providers - Groq and Cohere, and NVIDIA when Groq is busy - for that processing only. It is never used to train AI models, sold, or used for advertising.',
+        a: 'Only you. Notes are encrypted before they are stored. To work out what a note means and to answer questions, the text is sent to AI providers - Groq and Cohere, and NVIDIA when Groq is busy - for that processing only. MyConfía never uses your notes to train AI models, never sells them and never uses them for advertising. Each provider handles the text under its own privacy terms (Groq, for one, states that it does not train on customer data), so check theirs if you want the detail.',
       },
       {
         q: 'What does app lock do?',

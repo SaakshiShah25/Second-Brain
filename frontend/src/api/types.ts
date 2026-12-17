@@ -126,6 +126,8 @@ export interface CapturePart {
   // about, for the frontend to offer as "add this as a new initiative?" (see ChatPage.tsx).
   // Set on this device after the user changes where the part went ("Filed under Health - its 2 tasks moved too").
   change_note?: string
+  // True when this was the person's first note and the space it went to was made for them (api/routers/capture.py).
+  space_created?: boolean
   suggested_initiative: string | null
   // The existing initiative this part WAS filed under, by name - null means Others.
   initiative_name: string | null

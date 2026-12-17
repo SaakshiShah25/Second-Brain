@@ -66,6 +66,12 @@ def _enforce(user_id: str, resource: str):
     try:
         entitlements.check_and_increment(user_id, resource)
     except entitlements.LimitExceeded as e:
+        if e.window == "day":
+            raise HTTPException(
+                402,
+                f"You've used today's free allowance ({e.limit} a day for this). It starts over tomorrow morning - to-dos and "
+                "list items you add by hand are always unlimited.",
+            )
         raise HTTPException(
             402,
             f"You've reached this month's free plan limit ({e.limit}/month) for this - it resets next month, "
@@ -110,6 +116,31 @@ def _existing_initiative_for_suggestion(user_id: str, group: dict) -> Optional[i
         return None
     existing = db.get_initiative_by_name(user_id, name)
     return existing["id"] if existing else None
+
+
+# Names that say nothing about a life area, so they are never made into a space on the person's behalf.
+_NOT_A_SPACE = {"other", "others", "general", "misc", "miscellaneous", "inbox", "tasks", "task", "to-do", "todo", "to-dos", "todos",
+                "uncategorized", "uncategorised", "none", "notes", "note", "reminders", "reminder", "stuff", "things"}
+FIRST_NOTE_SPACES = 2   # most spaces made for a person who has none yet, from their first message
+
+
+def _first_note_space(user_id: str, group: dict) -> Optional[dict]:
+    """A person with no spaces at all sends their first note ("remind me to call mom tonight at 8"). Asking them to approve a space
+    for it, or leaving it in "Others" (a message of only to-dos is not even offered one), is a poor first minute - the whole idea is that
+    it files itself. So for that first message the space the model proposes is simply made, and the reply says so; renaming or moving
+    it is one tap. Never invented from nothing: only a proposed name that is a real area word, 2-40 characters."""
+    name = " ".join(str(group.get("suggested_initiative") or "").split()).strip(" .\"'")[:40].strip()
+    if len(name) < 2 or name.lower() in _NOT_A_SPACE:
+        return None
+    existing = db.get_initiative_by_name(user_id, name)
+    if existing:
+        return {"id": existing["id"], "name": name, "created": False}
+    try:
+        made = db.create_initiative(user_id, name)
+    except Exception as e:  # noqa: BLE001 - not fatal: the note is still saved, and the usual "create this space?" offer applies
+        print(f"[warn] first-note space not created: {e}")
+        return None
+    return {"id": made["id"], "name": made.get("name") or name, "created": True}
 
 
 class _ListResolver:
@@ -365,6 +396,13 @@ def _process_extracted(user_id: str, raw_text: str, extracted: dict,
 
     lists = _ListResolver(user_id)
     saved = []
+    first_run_cache = []
+    made_spaces = 0
+
+    def is_first_run() -> bool:   # asked only when a space is being proposed, and once per message
+        if not first_run_cache:
+            first_run_cache.append(not forced and not db.get_initiatives(user_id))
+        return first_run_cache[0]
     for group in groups:
         # the date and the place the message mentions apply to every note made from it
         group = {**group, "location": extracted.get("location")}
@@ -377,6 +415,13 @@ def _process_extracted(user_id: str, raw_text: str, extracted: dict,
                 initiative_id = _existing_initiative_for_suggestion(user_id, group)
             if initiative_id is not None:
                 group["suggested_initiative"] = None
+        space_created = False
+        if initiative_id is None and group.get("suggested_initiative") and made_spaces < FIRST_NOTE_SPACES and is_first_run():
+            made = _first_note_space(user_id, group)
+            if made:
+                initiative_id, group["suggested_initiative"] = made["id"], None
+                space_created = made["created"]
+                made_spaces += 1 if made["created"] else 0
         follower = link and bool(saved)
         saved.append(_finish_capture_storage(
             user_id, "" if follower else group["raw_text"], group, interaction_date, initiative_id=initiative_id,
@@ -385,6 +430,8 @@ def _process_extracted(user_id: str, raw_text: str, extracted: dict,
             source_id=saved[0]["interaction_id"] if follower else None,
             save_note=keep_note, lists=lists,
         ))
+        if space_created:
+            saved[-1]["space_created"] = True
     if not keep_note:
         saved = [p for p in saved if p["tasks_created"]]  # a group with no items has nothing to show
 

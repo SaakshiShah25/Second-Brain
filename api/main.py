@@ -37,7 +37,7 @@ import voice
 from llm_client import get_client as get_llm_client
 from api.auth import get_current_user_id
 from api.rate_limit import limiter, token_subject
-from api.routers import admin, ask, capture, chat, feedback, initiatives, lists, mcp, mcp_oauth, notes, push, settings, tasks, whatsapp
+from api.routers import admin, ask, capture, chat, feedback, initiatives, launch, lists, mcp, mcp_oauth, notes, push, settings, tasks, whatsapp
 
 # Error tracking (Sentry, free Developer plan) - only when SENTRY_DSN is
 # set. Notes are private, so nothing personal is sent: no request bodies,
@@ -154,7 +154,7 @@ async def _http_error(request, exc: StarletteHTTPException):
                                f"We've been alerted (reference {error_id}).", "error_id": error_id},
             headers=getattr(exc, "headers", None),
         )
-    elif 400 <= exc.status_code < 500 and exc.status_code != 401 and exc.detail != "invite_only":
+    elif 400 <= exc.status_code < 500 and exc.status_code != 401 and exc.detail not in ("invite_only", "waitlist"):
         # Something the person was told no to (a bad value, a missing item, not allowed): not our fault, but the
         # ones that happen most are exactly what to fix in the app, so they are counted for the admin page.
         observability.record("refused", _route_name(request), status=exc.status_code,
@@ -233,6 +233,7 @@ app.include_router(initiatives.router, prefix="/api/initiatives", tags=["initiat
 app.include_router(notes.router, prefix="/api/notes", tags=["notes"])
 app.include_router(push.router, prefix="/api/push", tags=["push"])
 app.include_router(feedback.router, prefix="/api/feedback", tags=["feedback"])
+app.include_router(launch.router, prefix="/api/launch", tags=["launch"])
 app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
 app.include_router(whatsapp.router, prefix="/api/whatsapp", tags=["whatsapp"])
 # "Connect MyConfía to Claude": the MCP server at /mcp, its sign-in under /mcp/oauth, and the discovery documents Claude

@@ -1,4 +1,4 @@
-"""extract_info's provider chain: Groq first, then NVIDIA, then Gemini (when enabled).
+"""extract_info and the model chain (llm_chain.py): Groq first, then NVIDIA, a second Groq budget, ...
 
 The real Groq/NVIDIA calls are replaced; what is checked is WHEN each one is used.
 """
@@ -9,6 +9,7 @@ import pytest
 from groq import APIConnectionError, RateLimitError
 
 import extraction
+import llm_chain
 
 GOOD = json.dumps({"keep_note": True, "groups": []})
 
@@ -17,91 +18,76 @@ def _rate_limit():
     return RateLimitError("rate limited", response=SimpleNamespace(status_code=429, headers={}, request=None), body=None)
 
 
-class FakeProvider:
-    def __init__(self, name, up=True, result=GOOD, fails=False):
-        self.__name__, self.up, self.result, self.fails, self.calls = name, up, result, fails, 0
-
-    def available(self):
-        return self.up
-
-    def generate_json(self, system_prompt, user_content, temperature=0.2):
-        self.calls += 1
-        if self.fails:
-            raise RuntimeError("down")
-        return self.result
+def _reply(content):
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=None))])
 
 
 @pytest.fixture
-def setup(monkeypatch):
-    state = SimpleNamespace(groq_calls=[], budget_ok=True, groq_raises=False)
+def chain(monkeypatch):
+    """Every rung is up; `calls` records which models were asked; `plan[model]` is what each does ('ok', 'limit', 'down', 'junk')."""
+    state = SimpleNamespace(calls=[], plan={}, up=lambda rung: True)
 
-    def fake_chat(model, retries=2, **kw):
-        state.groq_calls.append(retries)
-        if state.groq_raises:
+    def fake_call(rung, messages, **kw):
+        state.calls.append(rung.model)
+        how = state.plan.get(rung.model, "ok")
+        if how == "limit":
             raise _rate_limit()
-        msg = SimpleNamespace(content=json.dumps({"keep_note": True, "groups": [], "from": "groq"}))
-        return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+        if how == "down":
+            raise APIConnectionError(request=SimpleNamespace())
+        return _reply("not json" if how == "junk" else json.dumps({"keep_note": True, "groups": [], "from": rung.model}))
 
-    monkeypatch.setattr(extraction.llm_budget, "chat", fake_chat)
-    monkeypatch.setattr(extraction.llm_budget, "can_spend", lambda model, tokens: state.budget_ok)
-    nv, gem = FakeProvider("nvidia", up=False), FakeProvider("gemini", up=False)
-    monkeypatch.setattr(extraction, "nvidia_client", nv)
-    monkeypatch.setattr(extraction, "gemini_client", gem)
-    state.nv, state.gem = nv, gem
+    monkeypatch.setattr(llm_chain, "call", fake_call)
+    monkeypatch.setattr(llm_chain, "available", lambda rung: state.up(rung))
+    monkeypatch.setattr(extraction.gemini_client, "available", lambda: False)
     return state
 
 
-def test_groq_used_normally_and_keeps_its_backoff_when_there_is_no_fallback(setup):
+def test_the_biggest_groq_model_reads_the_note_when_it_can(chain):
     out = extraction.extract_info("a note")
-    assert out["from"] == "groq"
-    assert setup.groq_calls == [2]  # unchanged behaviour without a fallback
+    assert out["from"] == llm_chain.MODEL_NAME and chain.calls == [llm_chain.MODEL_NAME]
 
 
-def test_with_a_fallback_groq_is_tried_once_without_waiting(setup):
-    setup.nv.up = True
-    assert extraction.extract_info("a note")["from"] == "groq"
-    assert setup.groq_calls == [0] and setup.nv.calls == 0
-
-
-def test_second_person_in_the_same_minute_goes_to_nvidia(setup):
-    # Groq refuses (tokens per minute) -> NVIDIA answers, the user never sees an error
-    setup.nv.up, setup.groq_raises = True, True
+def test_second_person_in_the_same_minute_goes_to_the_next_model_not_to_an_error(chain):
+    chain.plan[llm_chain.MODEL_NAME] = "limit"      # Groq refuses (tokens a minute)
     out = extraction.extract_info("a note")
-    assert out == json.loads(GOOD)
-    assert setup.groq_calls == [0] and setup.nv.calls == 1
+    assert out["from"] == llm_chain.QWEN_NVIDIA and chain.calls == [llm_chain.MODEL_NAME, llm_chain.QWEN_NVIDIA]
 
 
-def test_groq_being_down_also_goes_to_nvidia_but_without_one_it_still_errors(setup, monkeypatch):
-    def down(model, retries=2, **kw):
-        raise APIConnectionError(request=SimpleNamespace())
+def test_a_model_known_to_be_out_of_budget_is_not_even_asked(chain):
+    chain.up = lambda rung: rung.model != llm_chain.MODEL_NAME
+    assert extraction.extract_info("a note")["from"] == llm_chain.QWEN_NVIDIA
+    assert llm_chain.MODEL_NAME not in chain.calls
 
-    monkeypatch.setattr(extraction.llm_budget, "chat", down)
-    with pytest.raises(APIConnectionError):  # no fallback configured: unchanged behaviour
+
+def test_groq_being_down_hands_over_too(chain):
+    chain.plan[llm_chain.MODEL_NAME] = "down"
+    assert extraction.extract_info("a note")["from"] == llm_chain.QWEN_NVIDIA
+
+
+def test_output_that_is_not_json_moves_on_to_the_next_model(chain):
+    chain.plan[llm_chain.MODEL_NAME] = chain.plan[llm_chain.QWEN_NVIDIA] = "junk"
+    assert extraction.extract_info("a note")["from"] == llm_chain.QWEN_GROQ
+
+
+def test_every_model_failing_ends_in_the_usual_usage_limit_error(chain):
+    chain.up = lambda rung: False
+    with pytest.raises(RateLimitError):     # callers turn this into the "usage limit" message
         extraction.extract_info("a note")
-    setup.nv.up = True
+    assert chain.calls == []
+
+
+def test_kimi_is_the_last_resort_for_notes_only(chain):
+    for rung in llm_chain.EXTRACTION[:-1]:
+        chain.plan[rung.model] = "limit"
+    assert extraction.extract_info("a note")["from"] == llm_chain.KIMI_NVIDIA
+    assert llm_chain.KIMI_NVIDIA not in [r.model for r in llm_chain.ANSWER + llm_chain.CHECK + llm_chain.INTENT]
+
+
+def test_gemini_still_catches_a_note_when_everything_else_fails_but_only_if_enabled(chain, monkeypatch):
+    chain.up = lambda rung: False
+    monkeypatch.setattr(extraction.gemini_client, "available", lambda: True)
+    monkeypatch.setattr(extraction.gemini_client, "generate_json", lambda *_a, **_k: GOOD)
     assert extraction.extract_info("a note") == json.loads(GOOD)
-
-
-def test_known_exhausted_budget_skips_groq_entirely(setup):
-    setup.nv.up, setup.budget_ok = True, False
-    assert extraction.extract_info("a note") == json.loads(GOOD)
-    assert setup.groq_calls == [] and setup.nv.calls == 1
-
-
-def test_nvidia_down_falls_to_gemini_then_back_to_the_usual_error(setup):
-    setup.nv.up, setup.nv.fails, setup.gem.up, setup.groq_raises = True, True, True, True
-    assert extraction.extract_info("a note") == json.loads(GOOD)
-    assert setup.nv.calls == 1 and setup.gem.calls == 1
-    setup.gem.fails = True
-    with pytest.raises(RateLimitError):  # callers turn this into the "usage limit" message
-        extraction.extract_info("a note")
-
-
-def test_exhausted_budget_and_every_fallback_failing_still_ends_in_the_usual_error(setup):
-    setup.nv.up, setup.nv.fails, setup.budget_ok, setup.groq_raises = True, True, False, True
-    with pytest.raises(RateLimitError):
-        extraction.extract_info("a note")
-    assert setup.groq_calls == [0]  # tried Groq last, once, so the normal error surfaces
 
 
 def test_nvidia_client_is_on_with_a_key_and_can_be_switched_off(monkeypatch):

@@ -62,9 +62,9 @@ def test_the_most_common_problems_are_ranked(monkeypatch):
     monkeypatch.setattr(db, "get_all_users", lambda: {})
     monkeypatch.setattr(db, "get_storage_by_user", lambda: [])
     out = admin._overview(7)
-    assert [(p["kind"], p["what"], p["count"]) for p in out["problems"]] == [
-        ("refused", "POST /api/tasks", 3), ("limit", "api_rate_limit", 1)]
-    assert out["problems"][0]["example"] == "An item needs some wording."
+    assert [(p["title"], p["count"]) for p in out["issues"]] == [
+        ("Sent requests too fast", 1), ("The app said no while working with to-dos", 3)]    # people stopped by a limit first
+    assert out["issues"][1]["cause"] == "400: An item needs some wording." and "status 400" in out["issues"][1]["impact"]
 
 
 def test_the_email_verified_for_the_token_decides_without_the_auth_admin_lookup(monkeypatch):

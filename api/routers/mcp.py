@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse, Response
 import db
 import mcp_server
 import mcp_tokens as tokens
-from api.auth import get_current_user_id, is_invited
+from api.auth import allowed_now, get_current_user_id
 from api.routers.mcp_oauth import base_url
 
 router = APIRouter()
@@ -43,7 +43,7 @@ def _still_invited(user_id: str) -> bool:
     if hit and time.time() - hit[1] < INVITE_CACHE_SECONDS:
         return hit[0]
     try:
-        ok = is_invited(db.get_user_email(user_id))
+        ok = allowed_now(user_id, db.get_user_email(user_id))
     except Exception:  # noqa: BLE001 - can't check right now: don't lock a signed-in person out for it
         return True
     _invited[user_id] = (ok, time.time())

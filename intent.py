@@ -18,8 +18,7 @@ import json
 import re
 
 import extraction
-import llm_budget
-from llm_client import FAST_MODEL_NAME
+import llm_chain
 
 _SYSTEM_PROMPT = """You classify a message sent to a personal notes-and-tasks chat app as one of:
 
@@ -170,13 +169,13 @@ def classify(text: str) -> str:
     if fast:
         return fast
     try:
-        response = llm_budget.chat(FAST_MODEL_NAME, reasoning_effort="low",
-            messages=[
+        response = llm_chain.complete(
+            "intent", llm_chain.INTENT,
+            [
                 {"role": "system", "content": _SYSTEM_PROMPT},
                 {"role": "user", "content": text},
             ],
-            temperature=0,
-            response_format={"type": "json_object"},
+            temperature=0, json_mode=True, timeout=12,
         )
         result = json.loads(response.choices[0].message.content)
         detected = result.get("intent")

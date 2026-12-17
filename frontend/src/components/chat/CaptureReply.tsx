@@ -155,10 +155,10 @@ function Section({
           <Pencil size={13} strokeWidth={2.2} />
         </button>
       </p>
-      {part.change_note && (
+      {(part.change_note || part.space_created) && (
         <p className="mt-1.5 flex items-center gap-1.5 text-[0.8125rem] font-medium" style={{ color }}>
           <Check size={14} strokeWidth={2.6} className="flex-shrink-0" />
-          {part.change_note}
+          {part.change_note ?? `Made the space ${part.initiative_name} for this. Tap the pencil to rename or move it.`}
         </p>
       )}
       {part.suggested_initiative && part.initiative_id === null && <Suggestion part={part} color={color} onResolved={onChange} />}
@@ -243,10 +243,10 @@ function ItemsSection({
           <Pencil size={13} strokeWidth={2.2} />
         </button>
       </p>
-      {part.change_note && (
+      {(part.change_note || part.space_created) && (
         <p className="mb-2 flex items-center gap-1.5 text-[0.8125rem] font-medium" style={{ color }}>
           <Check size={14} strokeWidth={2.6} className="flex-shrink-0" />
-          {part.change_note}
+          {part.change_note ?? `Made the space ${part.initiative_name} for this. Tap the pencil to change it.`}
         </p>
       )}
       <Receipt items={part.tasks_created} spaceId={part.initiative_id} />

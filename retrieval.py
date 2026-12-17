@@ -12,8 +12,7 @@ and searched, which keeps the fallback cheap on the shared Groq budget.
 
 import db
 import text_utils
-import llm_budget
-from llm_client import MODEL_NAME
+import llm_chain
 
 
 def attach_tasks(user_id: str, interactions: list) -> list:
@@ -90,11 +89,12 @@ the person you're actually talking to right now."""
 
     user_content = f"<records>\n{blocks}\n</records>\n\nUser's question: {user_query}"
 
-    response = llm_budget.chat(MODEL_NAME,
-        messages=[
+    response = llm_chain.complete(
+        "answer", llm_chain.ANSWER,
+        [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ],
-        temperature=0.4,
+        temperature=0.4, timeout=40, max_wait=6,
     )
     return text_utils.normalize_text(response.choices[0].message.content)

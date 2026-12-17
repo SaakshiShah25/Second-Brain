@@ -33,6 +33,8 @@ FAST_MODEL_NAME = "openai/gpt-oss-20b"
 # Groq-hosted Whisper model used for voice-note transcription (voice.py).
 # Check console.groq.com/docs/speech-to-text for the current list if deprecated.
 WHISPER_MODEL_NAME = "whisper-large-v3-turbo"
+# Same speech-to-text family, its own Groq budget: used when the turbo model is refused or down (voice.py).
+WHISPER_BACKUP_MODEL_NAME = "whisper-large-v3"
 
 _client = None
 

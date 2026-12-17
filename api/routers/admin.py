@@ -6,11 +6,10 @@ and the daily report email. Everything is computed from app_event rows
 Who is an admin: the ADMIN_EMAILS list below (hardcoded, not an env var).
 
   GET  /api/admin/me            {"admin": bool} - shows/hides the Settings link
-  GET  /api/admin/overview      AI budget left today and how many more
-                                captures/questions that buys, per-user usage
-                                (tokens by feature, storage), accounts that
-                                aren't using the app, a scaling estimate,
-                                where limits are being hit, recent errors
+  GET  /api/admin/overview      ?days=1|7|30&tz=<minutes east of UTC>. The period is whole calendar days in the
+                                admin's timezone ("Today" = since midnight). Returns the summary tiles (active
+                                people, notes saved, questions, sign-ups), what stopped people (plain words),
+                                the people list (active / not active), day by day, AI budget, backups, storage
   GET  /api/admin/users.xlsx    every real account in an Excel file: when they joined and last signed in, when they
                                 last used the app, how many days they used it, and how long they have been away
   GET  /api/admin/feedback      ratings (average, how many of each, week by week, common reasons) and
@@ -31,6 +30,7 @@ from statistics import median
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel
 
 import db
 import email_client
@@ -38,6 +38,10 @@ import entitlements
 import llm_budget
 import nvidia_client
 import observability
+import push_notify
+from api.routers.feedback import MIN_NOTES_BEFORE_ASKING
+import seats
+import test_accounts
 from api.auth import get_current_user_id, verified_email
 from llm_client import FAST_MODEL_NAME, MODEL_NAME
 
@@ -56,6 +60,7 @@ LIMIT_INFO = {
     "cohere_rerank_daily_cap": "Our own daily rerank cap (COHERE_RERANK_DAILY_CAP) - search used hybrid order.",
     "nvidia_fallback_failed": "Groq was out of budget and the NVIDIA backup could not take the note either (timeout, 401 = key wrong, 404 = model not available to the key, 429, or not valid JSON). The next model, then Gemini, was tried; the example shows what happened.",
     "not_invited": "Someone signed in who isn't in ALLOWED_EMAILS.",
+    "waitlist_blocked": "All the free seats were taken, so this person was sent to the waitlist (their email is saved on it).",
 }
 
 # usage-event resource -> the action shown on the page
@@ -126,26 +131,21 @@ def _events(since: datetime):
     return [e for e in events if e.get("model") not in _FAKE_MODELS], read_ok and observability.persisted()
 
 
+# AI calls with nobody attached, named like the speed tests that were run by hand ("chat", "llm_chain"): no feature uses these names.
+_STRAY_STEPS = ("chat", "llm_chain")
+
+
+def _is_stray(e) -> bool:
+    return e.get("kind") == "llm" and not e.get("user_id") and e.get("name") in _STRAY_STEPS
+
+
 def _day(ts: str) -> str:
     return ts[:10]
 
 
-# Accounts made for testing (load tests, the "both@myconfia.local" logins...) say nothing about real people, so they
-# are left out of every list here. ".local" / ".test" / ".invalid" / example.com can never be a real inbox; ADMIN_HIDE_EMAILS
-# (comma-separated) hides any others by hand.
-_TEST_SUFFIXES = (".local", ".test", ".invalid", "@example.com", "@example.org")
-
-
-# Accounts that are not real people and are not worth hiding by a rule: an address that can never receive mail.
-_NOT_REAL = {"sanketshah3@gmail.com"}
-
-
-def is_test_account(email: str) -> bool:
-    e = (email or "").strip().lower()
-    if e in _NOT_REAL:
-        return True
-    hidden = {x.strip().lower() for x in os.environ.get("ADMIN_HIDE_EMAILS", "").split(",") if x.strip()}
-    return e.endswith(_TEST_SUFFIXES) or e in hidden
+# Accounts made for testing (load tests, the "both@myconfia.local" logins...) say nothing about real people, so they are left
+# out of every number and list here. One definition, shared with the free-seat count (test_accounts.py).
+is_test_account = test_accounts.is_test_account
 
 
 def parse_ts(ts) -> datetime:
@@ -167,25 +167,195 @@ def _days_ago(ts, now) -> Optional[int]:
         return None
 
 
-def _overview(days: int) -> dict:
+# Words for "where" something went wrong, from a route or area name (error names look like "POST /api/capture (saving a note)").
+_AREA_WORDS = [
+    ("/api/chat", "processing a message"), ("/api/capture", "saving a note"), ("/api/ask", "answering a question"),
+    ("/api/transcribe", "transcribing a voice note"), ("/api/notes", "opening or editing notes"),
+    ("/api/tasks", "working with to-dos"), ("/api/lists", "working with lists"), ("/api/initiatives", "working with spaces"),
+    ("/api/settings", "changing settings"), ("/api/push", "setting up notifications"), ("/api/feedback", "sending feedback"),
+    ("/api/admin", "using the admin page"),
+]
+# What counts as "using the app": a request, a note/question, or an AI call made for them. Errors, limits and refusals are
+# things that happened TO a person, and the admin looking at this page is not a user.
+_ACTIVITY_KINDS = ("request", "usage", "llm")
+
+
+def _area_of(text) -> str:
+    text = str(text or "")
+    return next((words for prefix, words in _AREA_WORDS if prefix in text), "using the app")
+
+
+def _is_activity(e) -> bool:
+    return e["kind"] in _ACTIVITY_KINDS and "/api/admin" not in e["name"] and not e["name"].startswith("capture_failed")
+
+
+# Things that STOPPED a person from doing something, in the words the admin should read (kind/name -> title, what they saw).
+_STOPPED = {
+    "ai_unavailable": ("The AI was too busy", "Nothing was saved or answered; their text was put back so they could try again."),
+    "user_daily_cap": ("Reached the daily allowance", "Told to come back tomorrow. To-dos added by hand still work."),
+    "user_monthly_cap": ("Reached the monthly allowance", "Told they had used this month's free allowance."),
+    "api_rate_limit": ("Sent requests too fast", "Asked to wait a minute, then try again."),
+    "not_invited": ("Signed in but not on the invite list", "Saw the 'not on the list yet' screen and could not use the app."),
+}
+# Limits the app deals with by itself (a backup model takes over, search gets simpler): nobody is stopped, so they are
+# not "problems" - they are listed once, under System.
+_HANDLED = {
+    "groq_tokens_per_minute": "Groq's per-minute limit was reached",
+    "groq_tokens_per_day": "A Groq model used up its day",
+    "nvidia_fallback_failed": "A backup model failed (another one was tried)",
+    "cohere_rate_limit": "Cohere's rate limit was reached (search used keywords)",
+    "cohere_rerank_daily_cap": "The daily limit on result re-ranking was reached",
+}
+
+
+# A 404 here is the app asking "is this set up?" and being told no: normal, not a problem.
+_EXPECTED_REFUSALS = {("GET /api/push/key", 404), ("GET /api/push/prefs", 404)}
+
+
+def _is_problem(e) -> bool:
+    """What the admin page calls a problem: a crash, a limit that stopped someone, or a request the app turned down. Not a
+    problem: things the app dealt with itself (_HANDLED), answers of "no" it is meant to give (_EXPECTED_REFUSALS), and
+    visitors that are not signed-in people (a health check, a search-engine bot) asking for a page that does not exist."""
+    kind, name = e["kind"], e["name"]
+    if kind == "error":
+        return True
+    if kind == "limit":
+        return name in _STOPPED
+    if kind == "refused":
+        if (name, e.get("status")) in _EXPECTED_REFUSALS:
+            return False
+        return bool(e.get("user_id")) or " /api/" in name      # a call to a missing API address is worth knowing about
+    return False
+
+
+_SEVERITY = {"broke": 0, "stopped": 1, "refused": 2, "setup": 3}
+
+
+def _hint(severity, name, status, text, kind_name) -> str:
+    """A plain next step for the admin: what probably happened and where to look. "Probably": these are rules of thumb."""
+    low = (text or "").lower()
+    if kind_name == "ai_unavailable":
+        return "Every AI model was busy at once. See System > AI budget and Backup AI; a paid Groq plan removes this."
+    if kind_name in ("user_daily_cap", "user_monthly_cap"):
+        return "Working as designed. If many people hit it, raise DAILY_CAP_NOTES / DAILY_CAP_QUESTIONS (or the plan limits)."
+    if kind_name == "api_rate_limit":
+        return "One person sent a lot of requests in a minute. A stuck retry loop in the app can cause this."
+    if kind_name == "not_invited":
+        return "Add the email to ALLOWED_EMAILS if you want this person in."
+    if severity == "setup":
+        return ("Not a person: a scheduled job or another website calls an address this version no longer has. Find what calls it "
+                "(a GitHub workflow on the default branch, a cron service) and remove or fix it.")
+    if severity == "refused":
+        return "The app rejected something the person sent (for example an empty note). Only worth fixing if it happens a lot."
+    if "timed out" in low or "timeout" in low:
+        return "A service answered too slowly (the database or an AI provider). Usually a one-off; if it repeats, check Supabase / Render status."
+    if "connection" in low or "errno" in low:
+        return "The connection dropped between the app and the server, often the person's network. A one-off unless it repeats."
+    return "Search the reference code in the Render logs (Dashboard > Logs) to see the full error and where it happened."
+
+
+def _issues(in_range, hidden, label) -> list:
+    """What went wrong, grouped by cause: what happened, where, how often, to whom (and which time), what they saw, and a
+    next step. Each group keeps its most recent occurrences so the admin can open one up."""
+    groups = {}
+    for e in in_range:
+        if not _is_problem(e):
+            continue
+        kind, name, d, status = e["kind"], e["name"], e.get("detail") or {}, e.get("status")
+        cause = at = None
+        if kind == "error":
+            severity = "broke"
+            if d.get("source") == "frontend":
+                where = name.replace("app screen ", "screen ", 1)
+                title, impact = "A screen in the app crashed", "The screen stopped working for them."
+            else:
+                where = re.sub(r"\s*\(.*\)\s*$", "", name)
+                area = _area_of(name)
+                title, impact = f"Something broke while {area}", "They saw an error message with a reference code."
+            cause = f"{d.get('type') or 'Error'}: {d.get('message') or ''}".strip(": ")
+            at = d.get("at")
+            key = ("error", where, d.get("type"), (d.get("message") or "")[:60])
+        elif kind == "limit":
+            severity = "stopped"
+            title, impact = _STOPPED[name]
+            where = d.get("route")
+            if name == "ai_unavailable":
+                title = f"The AI was too busy while {_area_of(where) if where else 'processing a message'}"
+            key = ("limit", name, where)
+        else:
+            area = _area_of(name)
+            where, cause = name, f"{status}: {d.get('message') or ''}".strip(": ")
+            if e.get("user_id"):
+                severity = "refused"
+                title, impact = f"The app said no while {area}", f"The app said no (status {status}), so the action did not happen."
+            else:
+                severity = "setup"
+                title, impact = "Something outside the app called an address that does not exist", "Not a person: a scheduled job or another website. Nobody saw anything."
+            key = ("refused", name, status, d.get("message"))
+        g = groups.setdefault(key, {"count": 0, "people": Counter(), "first": e["created_at"], "last": None, "refs": [], "occ": [],
+                                    "severity": severity, "title": title, "impact": impact, "where": where, "cause": cause, "at": at,
+                                    "name": name if kind == "limit" else None, "status": status})
+        g["count"] += 1
+        g["last"] = e["created_at"]
+        who = d.get("email") or (label(e["user_id"]) if e.get("user_id") and e["user_id"] not in hidden else None)
+        if who:
+            g["people"][who] += 1
+        if e.get("error_id") and len(g["refs"]) < 3 and e["error_id"] not in g["refs"]:
+            g["refs"].append(e["error_id"])
+        g["occ"].append({"at": e["created_at"], "who": who, "ref": e.get("error_id"), "status": status})
+    rows = []
+    for g in groups.values():
+        rows.append({
+            "severity": g["severity"], "title": g["title"], "impact": g["impact"], "where": g["where"], "cause": g["cause"], "at": g["at"],
+            "hint": _hint(g["severity"], g["name"] or "", g["status"], g["cause"], g["name"]),
+            "count": g["count"], "people": len(g["people"]),
+            "who": [{"who": w, "count": c} for w, c in g["people"].most_common(5)],
+            "first": g["first"], "last": g["last"], "refs": g["refs"], "occurrences": list(reversed(g["occ"]))[:8],
+        })
+    return sorted(rows, key=lambda r: (_SEVERITY[r["severity"]], -r["people"], -r["count"]))[:15]
+
+
+def _overview(days: int, tz: int = 0, rolling: bool = False) -> dict:
+    """`tz`: minutes east of UTC (India = 330). The period is whole calendar days in that timezone, so "Today" is today
+    since midnight - not "the last 24 hours" - and "7 days" is today plus the six days before it. `rolling` (the nightly
+    email, which runs at any hour) uses the last `days` x 24 hours instead."""
     now = datetime.now(timezone.utc)
-    since = now - timedelta(days=days)
+    tz = max(-840, min(840, int(tz or 0)))
+    offset = timedelta(minutes=tz)
+    local_now = now + offset
+    if rolling:
+        since = now - timedelta(days=days)
+        local_start = (since + offset).replace(hour=0, minute=0, second=0, microsecond=0)
+    else:
+        local_start = (local_now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        since = local_start - offset
     events, persisted = _events(min(since, now.replace(hour=0, minute=0, second=0, microsecond=0)))
-    in_range = [e for e in events if e["created_at"] >= since.isoformat()]
     today = now.date().isoformat()
+    local_day = lambda ts: (parse_ts(ts) + offset).date().isoformat()
     try:
         accounts = db.get_all_users()
     except Exception:
         accounts = {}
     hidden = {uid for uid, a in accounts.items() if is_test_account(a["email"])}
     accounts = {uid: a for uid, a in accounts.items() if uid not in hidden}
+    # Everything below counts real people only: what a test account did (and the stray speed-test AI calls with nobody
+    # attached) is left out. The AI budget further down still uses ALL calls - those really do use up the day's allowance.
+    in_range = [e for e in events if e["created_at"] >= since.isoformat() and e.get("user_id") not in hidden and not _is_stray(e)]
     emails = {uid: a["email"] for uid, a in accounts.items()}
     label = lambda uid: emails.get(uid, uid or "(system)")
     try:
-        storage = {r["user_id"]: {k: v for k, v in r.items() if k != "user_id"} for r in db.get_storage_by_user()}
+        storage = {r["user_id"]: {k: v for k, v in r.items() if k != "user_id"} for r in db.get_storage_by_user() if r["user_id"] not in hidden}
         storage_ok = True
     except Exception:   # migration 43 not applied yet
         storage, storage_ok = {}, False
+
+    # ---- what people saved, counted from the data itself (so notes added any way - typed, voice, Claude - are all counted) ----
+    def saved_rows(fn):
+        try:
+            return [r for r in fn(since.isoformat()) if r.get("user_id") not in hidden and r["created_at"] >= since.isoformat()]
+        except Exception:
+            return None   # the table could not be read: fall back to what the events say, or show a dash
+    note_rows, task_rows = saved_rows(db.get_notes_since), saved_rows(db.get_tasks_since)
 
     # ---- AI budget today ----
     snap = llm_budget.snapshot()
@@ -242,11 +412,13 @@ def _overview(days: int) -> dict:
     failed = [e for e in in_range if e["kind"] == "limit" and e["name"] == "nvidia_fallback_failed"]
     fallback = {
         "enabled": nvidia_client.available(),
-        "notes": len(used),
+        "notes": sum(1 for e in used if e["name"] == "extraction"),
+        # every step the backups took over (note reading, answers, the safety check, ...), by name
+        "steps": [{"step": n, "count": c} for n, c in Counter(e["name"] for e in used).most_common()],
+        "calls": len(used),
         "failed": len(failed),
         "logged": sum(1 for e in in_range if e["kind"] == "usage" and e["name"] == "interactions_logged"),
-        "groq_refused": sum(1 for e in in_range if e["kind"] == "limit" and e["name"] in ("groq_tokens_per_minute", "groq_tokens_per_day")
-                            and (e.get("detail") or {}).get("feature") == "extraction"),
+        "groq_refused": sum(1 for e in in_range if e["kind"] == "limit" and e["name"] in ("groq_tokens_per_minute", "groq_tokens_per_day")),
         "tokens": sum(e["tokens"] or 0 for e in used),
         "last_used": max((e["created_at"] for e in used), default=None),
         "last_failed": max((e["created_at"] for e in failed), default=None),
@@ -274,14 +446,15 @@ def _overview(days: int) -> dict:
     # ---- per user ----
     users = defaultdict(lambda: {"captures": 0, "captures_saved": 0, "captures_failed": 0, "questions": 0, "tokens": 0, "requests": 0, "errors": 0,
                                  "limits": 0, "last_seen": None, "by_feature": Counter()})
-    user_days = set()   # (user, day) pairs with AI use - for the scaling estimate
-    model_user_day = defaultdict(int)
+    active_ids = set()   # people who actually used the app in this period (see _is_activity)
     for e in in_range:
         uid = e.get("user_id")
         if not uid or uid in hidden:
             continue
         u = users[uid]
-        u["last_seen"] = max(u["last_seen"] or "", e["created_at"])
+        if _is_activity(e):
+            active_ids.add(uid)
+            u["last_seen"] = max(u["last_seen"] or "", e["created_at"])
         if e["kind"] == "usage":
             key = {"interactions_logged": "captures", "capture_saved": "captures_saved", "capture_failed": "captures_failed",
                    "ai_questions_asked": "questions"}.get(e["name"])
@@ -290,8 +463,6 @@ def _overview(days: int) -> dict:
         elif e["kind"] == "llm":
             u["tokens"] += e["tokens"] or 0
             u["by_feature"][e["name"]] += e["tokens"] or 0
-            user_days.add((uid, _day(e["created_at"])))
-            model_user_day[e["model"]] += e["tokens"] or 0
         elif e["kind"] == "request":
             u["requests"] += 1
         elif e["kind"] == "error":
@@ -321,13 +492,6 @@ def _overview(days: int) -> dict:
         key=lambda r: r["last_sign_in"] or "",
     )
 
-    # ---- how far the free tier stretches: a model's daily budget / what one active user-day costs ----
-    scale = []
-    for model, tokens in sorted(model_user_day.items(), key=lambda kv: -kv[1]):
-        per_user_day = tokens / max(1, len(user_days))
-        scale.append({"model": model, "tokens_per_user_day": round(per_user_day),
-                      "users_supported": int(llm_budget.DAILY_TOKEN_LIMIT // per_user_day) if per_user_day else None})
-
     # ---- limits ----
     lim = defaultdict(lambda: {"count": 0, "last": None, "users": Counter()})
     for e in in_range:
@@ -351,45 +515,82 @@ def _overview(days: int) -> dict:
         for e in reversed(in_range) if e["kind"] == "error"
     ][:50]
 
-    # ---- the problems people run into most: failures, limits and refusals, counted by what and where ----
-    seen = defaultdict(lambda: {"count": 0, "users": set(), "last": None, "example": None})
-    for e in in_range:
-        if e["kind"] not in ("error", "limit", "refused"):
-            continue
-        d = e.get("detail") or {}
-        what = e["name"] if e["kind"] != "error" else f"{e['name']} ({d.get('type') or 'error'})"
-        p = seen[(e["kind"], what, e["status"])]
-        p["count"] += 1
-        p["last"] = e["created_at"]
-        p["example"] = d.get("message") or d.get("limit") or p["example"]
-        if e.get("user_id"):
-            p["users"].add(e["user_id"])
-    problems = sorted(
-        ({"kind": k, "what": w, "status": st, "count": v["count"], "users": len(v["users"]), "last": v["last"],
-          "example": v["example"], "info": LIMIT_INFO.get(w, "") if k == "limit" else ""}
-         for (k, w, st), v in seen.items()),
-        key=lambda p: -p["count"],
-    )[:15]
+    # ---- what stopped people, in plain words; and what the app handled by itself ----
+    issues = _issues(in_range, hidden, label)
+    handled_counts = Counter(e["name"] for e in in_range if e["kind"] == "limit" and e["name"] in _HANDLED)
+    handled = [{"title": _HANDLED[n], "count": c} for n, c in handled_counts.most_common()]
 
-    # ---- per day ----
-    daily = defaultdict(lambda: {"requests": 0, "captures": 0, "questions": 0, "tokens": 0, "errors": 0, "limits": 0})
+    # ---- per day (calendar days in the admin's timezone, quiet days included) ----
+    daily = {(local_start + timedelta(days=i)).date().isoformat(): {"active": set(), "notes": 0, "todos": 0, "items": 0, "questions": 0, "problems": 0}
+             for i in range((local_now.date() - local_start.date()).days + 1)}
     for e in in_range:
-        d = daily[_day(e["created_at"])]
-        if e["kind"] == "request":
-            d["requests"] += 1
-        elif e["kind"] == "usage" and e["name"] in ACTIONS:
-            d["captures" if ACTIONS[e["name"]] == "capture" else "questions"] += 1
-        elif e["kind"] == "llm":
-            d["tokens"] += e["tokens"] or 0
-        elif e["kind"] == "error":
-            d["errors"] += 1
-        elif e["kind"] == "limit":
-            d["limits"] += 1
+        d = daily.get(local_day(e["created_at"]))
+        if d is None:
+            continue
+        uid = e.get("user_id")
+        if _is_activity(e) and uid and uid not in hidden:
+            d["active"].add(uid)
+        if e["kind"] == "usage" and e["name"] == "ai_questions_asked":
+            d["questions"] += 1
+        elif note_rows is None and e["kind"] == "usage" and e["name"] == "capture_saved":
+            d["notes"] += 1
+        elif _is_problem(e):
+            d["problems"] += 1
+    for r in note_rows or []:
+        if (d := daily.get(local_day(r["created_at"]))) is not None:
+            d["notes"] += 1
+    for r in task_rows or []:
+        if (d := daily.get(local_day(r["created_at"]))) is not None:
+            d["items" if r.get("list_id") else "todos"] += 1
 
     requests = [e for e in in_range if e["kind"] == "request"]
     slow = sorted((e["duration_ms"] or 0 for e in requests), reverse=True)
+
+    # ---- the few numbers an owner reads first ----
+    failed_notes_real = [e for e in failed_notes if (e.get("detail") or {}).get("reason") != "cancelled by the person"]
+    summary = {
+        "accounts": len(accounts),
+        "active": len(active_ids),
+        "new_signups": sum(1 for a in accounts.values() if a["created_at"] and a["created_at"] >= since.isoformat()),
+        "notes_sent": sent, "notes_saved": len(note_rows) if note_rows is not None else saved, "notes_failed": len(failed_notes_real),
+        "todos_saved": sum(1 for r in task_rows if not r.get("list_id")) if task_rows is not None else None,
+        "list_items_saved": sum(1 for r in task_rows if r.get("list_id")) if task_rows is not None else None,
+        "questions": sum(1 for e in in_range if e["kind"] == "usage" and e["name"] == "ai_questions_asked"),
+        "stopped_people": len({e["user_id"] for e in in_range if e.get("user_id") and e["user_id"] not in hidden and _is_problem(e)}),
+        "problems": sum(1 for e in in_range if _is_problem(e)),
+    }
+
+    # ---- people: who used the app in this period (and what they did), then who did not ----
+    def stored_of(uid):
+        st = storage.get(uid)
+        if not st:
+            return None
+        return {"notes": st.get("notes") or 0, "tasks": st.get("tasks") or 0,
+                "kb": round(((st.get("note_bytes") or 0) + (st.get("task_bytes") or 0) + (st.get("document_bytes") or 0) + (st.get("index_bytes") or 0)) / 1024)}
+
+    problems_by_user = Counter(e["user_id"] for e in in_range if e.get("user_id") and _is_problem(e))
+    people = []
+    for uid, a in accounts.items():
+        u = users.get(uid)
+        is_active = uid in active_ids
+        people.append({
+            "email": a["email"], "active": is_active,
+            "joined": a["created_at"][:10] or None,
+            "last_seen": u["last_seen"] if is_active else None,
+            "last_sign_in": a["last_sign_in_at"],
+            "notes": u["captures"] if u else 0, "questions": u["questions"] if u else 0,
+            "problems": problems_by_user.get(uid, 0),
+            "stored": stored_of(uid),
+        })
+    people.sort(key=lambda r: (not r["active"], -(parse_ts(r["last_seen"]).timestamp() if r["last_seen"] else 0),
+                               -(parse_ts(r["last_sign_in"]).timestamp() if r["last_sign_in"] else 0)))
     return {
         "days": days,
+        "since": since.isoformat(),
+        "summary": summary,
+        "people": people[:300],
+        "issues": issues,
+        "handled": handled,
         "generated_at": now.isoformat(),
         "persisted": persisted,
         "data_health": {**observability.health(), "events_counted": len(events),
@@ -401,27 +602,27 @@ def _overview(days: int) -> dict:
         "features": features,
         "users": user_rows,
         "inactive": inactive,
-        "scale": scale,
         "storage": {"available": storage_ok, **{k: sum(r.get(k) or 0 for r in storage.values()) for k in (
             "notes", "note_bytes", "tasks", "task_bytes", "documents", "document_bytes", "index_chunks", "index_bytes")}},
         "accounts": len(accounts),
         "hidden_accounts": len(hidden),
         "limits": limits,
         "errors": errors,
-        "problems": problems,
-        "daily": [{"day": k, **v} for k, v in sorted(daily.items())],
+        "daily": [{"day": k, "active": len(v["active"]), "notes": v["notes"], "todos": v["todos"], "items": v["items"],
+                   "questions": v["questions"], "problems": v["problems"]} for k, v in sorted(daily.items())],
+        "setup": {"push": push_notify.configured()},
         "totals": {
             "requests": len(requests),
             "failed_requests": sum(1 for e in requests if (e["status"] or 0) >= 500),
             "p95_ms": slow[len(slow) // 20] if slow else None,
-            "active_users": len(users),
+            "active_users": len(active_ids),
         },
     }
 
 
 @router.get("/overview")
-def overview(days: int = 7, _: str = Depends(require_admin)):
-    return _overview(max(1, min(days, RETENTION_DAYS)))
+def overview(days: int = 7, tz: int = 0, _: str = Depends(require_admin)):
+    return _overview(max(1, min(days, RETENTION_DAYS)), tz)
 
 
 def _users_table(include_test: bool = False) -> list:
@@ -586,16 +787,102 @@ def users_xlsx(include_test: bool = False, _: str = Depends(require_admin)):
     )
 
 
+MONTHS_SHOWN = 24
+
+
+def _monthly(tz: int = 0) -> dict:
+    """Month by month, for good: built from the data itself (accounts, notes, to-dos, the per-day "used the app" record and
+    the monthly question counters), none of which is deleted after 30 days like the detailed events are. `tz` as in _overview.
+    Problems are not here: those details are only kept for 30 days (see Overview)."""
+    now = datetime.now(timezone.utc)
+    offset = timedelta(minutes=max(-840, min(840, int(tz or 0))))
+    this_month = (now + offset).strftime("%Y-%m")
+    try:
+        accounts = db.get_all_users()
+    except Exception:
+        accounts = {}
+    real = {uid: a for uid, a in accounts.items() if not is_test_account(a["email"])}
+    month_of = lambda ts: (parse_ts(ts) + offset).strftime("%Y-%m")
+
+    def read(fn, *args):
+        try:
+            return fn(*args)
+        except Exception:
+            return None   # that table is not available (a migration has not been run): its columns show a dash
+    notes = read(db.get_note_dates)
+    tasks = read(db.get_tasks_since, "1970-01-01T00:00:00+00:00")
+    days = read(db.get_activity_days)
+    asked = read(db.get_monthly_usage, "ai_questions_asked")
+
+    joined = Counter(month_of(a["created_at"]) for a in real.values() if a["created_at"])
+    note_count = Counter(month_of(n["created_at"]) for n in notes or [] if n.get("user_id") in real and n.get("created_at"))
+    todo_count = Counter(month_of(t["created_at"]) for t in tasks or [] if t.get("user_id") in real and not t.get("list_id") and t.get("created_at"))
+    item_count = Counter(month_of(t["created_at"]) for t in tasks or [] if t.get("user_id") in real and t.get("list_id") and t.get("created_at"))
+    asked_count = Counter()
+    for r in asked or []:
+        if r.get("user_id") in real:
+            asked_count[str(r["period"])[:7]] += r.get("count") or 0
+    active = defaultdict(set)
+    for r in days or []:
+        if r.get("user_id") in real:
+            active[str(r["day"])[:7]].add(r["user_id"])
+
+    seen = set(joined) | set(note_count) | set(todo_count) | set(item_count) | set(asked_count) | set(active) | {this_month}
+    first = min(seen)
+    months, key = [], first
+    while key <= this_month:
+        months.append(key)
+        year, month = int(key[:4]), int(key[5:])
+        key = f"{year + (month == 12)}-{1 if month == 12 else month + 1:02d}"
+    rows = []
+    for i, m in enumerate(months):
+        before = active.get(months[i - 1], set()) if i else set()
+        mine = active.get(m, set())
+        rows.append({
+            "month": m, "partial": m == this_month,
+            "accounts": sum(c for k, c in joined.items() if k <= m),
+            "new_signups": joined.get(m, 0),
+            "active": len(mine) if days is not None else None,
+            "came_back": len(mine & before) if days is not None else None,
+            "was_active_before": len(before) if days is not None else None,
+            "notes": note_count.get(m, 0) if notes is not None else None,
+            "todos": todo_count.get(m, 0) if tasks is not None else None,
+            "list_items": item_count.get(m, 0) if tasks is not None else None,
+            "questions": asked_count.get(m, 0) if asked is not None else None,
+        })
+    return {"months": list(reversed(rows))[:MONTHS_SHOWN], "generated_at": now.isoformat()}
+
+
+@router.get("/monthly")
+def monthly(tz: int = 0, _: str = Depends(require_admin)):
+    return _monthly(tz)
+
+
 def _feedback(days: int) -> dict:
     since = datetime.now(timezone.utc) - timedelta(days=days)
     try:
-        rows = db.get_feedback(since.isoformat())
+        rows = db.get_feedback(since.isoformat(), include_snoozes=True)
     except Exception:   # schema.sql section 47 not applied yet
         return {"available": False, "days": days}
     try:
-        emails = {uid: a["email"] for uid, a in db.get_all_users().items()}
+        all_users = db.get_all_users()
+        emails = {uid: a["email"] for uid, a in all_users.items()}
     except Exception:
-        emails = {}
+        all_users, emails = {}, {}
+    # Why is there so little feedback? People are only asked after their 5th saved note (feedback.py), so say how many
+    # people have got that far - and how many were asked and said "Not now".
+    real = {uid for uid, a in all_users.items() if not is_test_account(a["email"])}
+    try:
+        notes_per_person = Counter(n["user_id"] for n in db.get_note_dates() if n.get("user_id") in real)
+    except Exception:
+        notes_per_person = Counter()
+    asking = {
+        "after_notes": MIN_NOTES_BEFORE_ASKING,
+        "accounts": len(real),
+        "reached": sum(1 for c in notes_per_person.values() if c >= MIN_NOTES_BEFORE_ASKING),
+        "not_now": sum(1 for r in rows if r["kind"] == "snooze"),
+    }
+    rows = [r for r in rows if r["kind"] != "snooze"]
     ratings = [r for r in rows if r["kind"] == "rating" and r.get("rating")]
     counts = Counter(r["rating"] for r in ratings)
     weeks: dict = defaultdict(list)
@@ -606,12 +893,15 @@ def _feedback(days: int) -> dict:
     return {
         "available": True,
         "days": days,
+        "asking": asking,
         "ratings": {
             "count": len(ratings),
             "average": round(sum(r["rating"] for r in ratings) / len(ratings), 2) if ratings else None,
             "counts": {str(n): counts.get(n, 0) for n in (1, 2, 3, 4)},
             "weekly": [{"week": w, "count": len(v), "average": round(sum(v) / len(v), 2)} for w, v in sorted(weeks.items())],
         },
+        "by_rating": {str(n): [{"user": emails.get(r["user_id"], r["user_id"]), "at": r["created_at"], "message": r.get("message")}
+                               for r in ratings if r["rating"] == n] for n in (4, 3, 2, 1)},
         "reasons": [{"tag": t, "count": c} for t, c in reasons.most_common()],
         "open_issues": sum(1 for r in rows if r["kind"] == "issue" and r["status"] == "new"),
         "items": [
@@ -627,7 +917,7 @@ def _feedback(days: int) -> dict:
 
 @router.get("/feedback")
 def feedback(days: int = 30, _: str = Depends(require_admin)):
-    return _feedback(max(1, min(days, 365)))
+    return _feedback(max(1, min(days, 3650)))
 
 
 @router.patch("/feedback/{feedback_id}")
@@ -639,12 +929,135 @@ def set_feedback_status(feedback_id: int, body: dict, _: str = Depends(require_a
     return {"ok": True}
 
 
+def _launch(tz: int = 0) -> dict:
+    """The launch tab: who has taken a free seat, how they are getting on, who is waiting, and anyone not accounted for. Every
+    person who signs up lands in exactly one list here, so nobody can go missing. Test accounts are left out of all of it."""
+    now = datetime.now(timezone.utc)
+    tz = max(-840, min(840, int(tz or 0)))
+    offset = timedelta(minutes=tz)
+    local_start = (now + offset).replace(hour=0, minute=0, second=0, microsecond=0)
+    today_from = (local_start - offset).isoformat()
+    try:
+        accounts = db.get_all_users()
+    except Exception:
+        accounts = {}
+    hidden = {uid for uid, a in accounts.items() if is_test_account(a["email"])}
+    real = {uid: a for uid, a in accounts.items() if uid not in hidden}
+    problem = None
+    try:
+        claims = db.get_seat_claims()
+    except Exception as e:  # noqa: BLE001
+        claims, problem = [], f"The seat table could not be read ({str(e)[:120]}). Run scripts/migration_53_seats.sql in the Supabase SQL editor."
+    try:
+        wait = db.get_waitlist()
+    except Exception as e:  # noqa: BLE001
+        wait = []
+        problem = problem or f"The waitlist table could not be read ({str(e)[:120]}). Run scripts/migration_53_seats.sql in the Supabase SQL editor."
+    claim_of = {c["user_id"]: c for c in claims}
+    cap = seats.cap()
+    used = sum(1 for c in claims if c["kind"] == "new")
+    began = max((c["claimed_at"] for c in claims if c["kind"] == "existing"), default=None)   # when the accounts that were already in were recorded
+
+    try:
+        storage = {r["user_id"]: r for r in db.get_storage_by_user()}
+    except Exception:
+        storage = {}
+    try:
+        last_day, days_used = {}, defaultdict(int)
+        for r in db.get_activity_days():
+            d = str(r["day"])[:10]
+            days_used[r["user_id"]] += 1
+            last_day[r["user_id"]] = max(last_day.get(r["user_id"], ""), d)
+    except Exception:
+        last_day, days_used = {}, defaultdict(int)
+    events, _ = _events(now - timedelta(days=RETENTION_DAYS))
+    asked, trouble = Counter(), Counter()
+    for e in events:
+        uid = e.get("user_id")
+        if not uid:
+            continue
+        if e["kind"] == "usage" and e["name"] == "ai_questions_asked":
+            asked[uid] += 1
+        if _is_problem(e):
+            trouble[uid] += 1
+
+    def person(uid, a, extra=None):
+        st = storage.get(uid) or {}
+        notes, todos = st.get("notes") or 0, st.get("tasks") or 0
+        row = {"email": a["email"], "joined": a["created_at"] or None, "last_sign_in": a["last_sign_in_at"],
+               "last_used": last_day.get(uid), "days_used": days_used.get(uid, 0), "notes": notes, "todos": todos,
+               "questions": asked.get(uid, 0), "problems": trouble.get(uid, 0), "activated": notes > 0}
+        return {**row, **(extra or {})}
+
+    holders = []
+    hidden_seats = 0
+    for c in sorted((c for c in claims if c["kind"] == "new"), key=lambda c: c["claimed_at"]):
+        a = accounts.get(c["user_id"])
+        if a is None or c["user_id"] in hidden:
+            hidden_seats += 1
+            continue
+        holders.append(person(c["user_id"], a, {"seat": len(holders) + 1 + hidden_seats, "claimed_at": c["claimed_at"]}))
+    # Accounts made since the launch began that did not take a seat: put on the waitlist, invited, or never opened the app.
+    waiting = {(w["email"] or "").lower() for w in wait}
+    others = []
+    for uid, a in real.items():
+        c = claim_of.get(uid)
+        if c and c["kind"] in ("new", "existing"):
+            continue
+        if began and (a["created_at"] or "") < began and not c:
+            continue
+        if c and c["kind"] == "invited":
+            state = "Invited (on the list)"
+        elif (a["email"] or "").lower() in waiting:
+            state = "On the waitlist"
+        else:
+            state = "Signed up, has not opened the app yet"
+        others.append(person(uid, a, {"state": state}))
+    others.sort(key=lambda r: r["joined"] or "", reverse=True)
+    emails = {(a["email"] or "").lower() for a in real.values()}
+    waitlist = [{"email": w["email"], "at": w["created_at"], "source": w["source"], "has_account": (w["email"] or "").lower() in emails,
+                 "admitted_at": w.get("admitted_at")}
+                for w in sorted(wait, key=lambda w: w["created_at"], reverse=True)]
+    return {
+        "setup": {"ready": problem is None, "problem": problem, "enforced": seats.enforced(), "alert_email": bool(observability.alert_email())},
+        "seats": {"cap": cap, "used": used, "left": max(0, cap - used), "open": used < cap},
+        "began": began,
+        "today": {"seats": sum(1 for h in holders if h["claimed_at"] >= today_from), "waitlist": sum(1 for w in wait if w["created_at"] >= today_from)},
+        "totals": {"holders": len(holders), "activated": sum(1 for h in holders if h["activated"]), "waitlist": len(wait),
+                   "existing": sum(1 for uid, c in claim_of.items() if c["kind"] == "existing" and uid not in hidden),
+                   "hidden_test_seats": hidden_seats, "hidden_accounts": len(hidden)},
+        "holders": holders,
+        "others": others,
+        "waitlist": waitlist,
+        "generated_at": now.isoformat(),
+    }
+
+
+@router.get("/launch")
+def launch(tz: int = 0, _: str = Depends(require_admin)):
+    return _launch(tz)
+
+
+class AdmitIn(BaseModel):
+    email: str
+    admitted: bool = True
+
+
+@router.post("/launch/admit")
+def launch_admit(body: AdmitIn, _: str = Depends(require_admin)):
+    """Lets one person off the waitlist in (or takes it back). They get in even though the free seats are full, the next time they
+    open the app, and it does not use up one of the counted seats."""
+    if not db.set_waitlist_admitted(body.email, body.admitted):
+        raise HTTPException(404, "That email is not on the waitlist.")
+    return {"ok": True, "admitted": body.admitted}
+
+
 @router.post("/daily-report")
 def daily_report(x_cron_secret: str = Header(None)):
     expected = os.environ.get("CRON_SECRET")
     if not expected or x_cron_secret != expected:
         raise HTTPException(401, "Invalid cron secret")
-    o = _overview(1)
+    o = _overview(1, rolling=True)
     lines = [f"MyConfía - last 24 hours ({o['generated_at'][:16]} UTC)", ""]
     t = o["totals"]
     lines.append(f"Active users: {t['active_users']} · requests: {t['requests']} · failed: {t['failed_requests']}"

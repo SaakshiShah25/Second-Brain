@@ -28,6 +28,12 @@ def _enforce(user_id: str, resource: str):
     try:
         entitlements.check_and_increment(user_id, resource)
     except entitlements.LimitExceeded as e:
+        if e.window == "day":
+            raise HTTPException(
+                402,
+                f"You've used today's free allowance ({e.limit} a day for this). It starts over tomorrow morning - to-dos and "
+                "list items you add by hand are always unlimited.",
+            )
         raise HTTPException(
             402,
             f"You've reached this month's free plan limit ({e.limit}/month) for this - it resets next month, "

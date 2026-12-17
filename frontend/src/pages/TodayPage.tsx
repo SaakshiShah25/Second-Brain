@@ -268,7 +268,15 @@ export default function TodayPage() {
     </section>
   )
   const subtitle = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
-  const counts: Record<View, number> = { today: overdue.length + todayItems.length + important.length, upcoming: upcomingSoon.length + upcomingLater.length, anytime: looseTodos.length, all: everyOpen.length }
+  // The numbers count what is still open. A to-do you have just ticked stays in its row (struck through) until you leave, but it is
+  // no longer waiting for you - so it drops out of every count here at once (the tabs and the summary cards).
+  const waiting = (list: Task[]) => list.filter((t) => t.status === 'open').length
+  const counts: Record<View, number> = {
+    today: waiting(overdue) + waiting(todayItems) + waiting(important),
+    upcoming: waiting(upcomingSoon) + waiting(upcomingLater),
+    anytime: waiting(looseTodos),
+    all: waiting(everyOpen),
+  }
   const VIEWS: { id: View; label: string }[] = [
     { id: 'today', label: 'Today' },
     { id: 'upcoming', label: 'Upcoming' },
@@ -287,9 +295,9 @@ export default function TodayPage() {
           selected={only}
           onSelect={setPicked}
           stats={[
-            { key: 'overdue', label: 'Overdue', value: overdue.length, Icon: STAT_ICONS.overdue, color: 'var(--sb-danger)' },
-            { key: 'today', label: 'Due today', value: todayItems.length, Icon: STAT_ICONS.today, color: 'var(--sb-accent)' },
-            { key: 'week', label: 'Next 7 days', value: soon.length, Icon: STAT_ICONS.week, color: 'var(--sb-link)' },
+            { key: 'overdue', label: 'Overdue', value: waiting(overdue), Icon: STAT_ICONS.overdue, color: 'var(--sb-danger)' },
+            { key: 'today', label: 'Due today', value: waiting(todayItems), Icon: STAT_ICONS.today, color: 'var(--sb-accent)' },
+            { key: 'week', label: 'Next 7 days', value: waiting(soon), Icon: STAT_ICONS.week, color: 'var(--sb-link)' },
             { key: 'done', label: 'Completed', value: completed.length, Icon: STAT_ICONS.done, color: 'var(--sb-success)' },
           ]}
         />

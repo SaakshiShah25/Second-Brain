@@ -291,17 +291,17 @@ export default function ChatPage() {
   const starters = {
     work: [
       { icon: Mic, title: 'Log a meeting', body: 'Talk through what was said and agreed', onClick: () => voice.start() },
-      { icon: ListTodo, title: 'Add a task', body: '“Send the deck by 6pm today”', onClick: () => prefill('Send ') },
+      { icon: ListTodo, title: 'Try your first reminder', body: '“Remind me to send Priya the deck by 5 today”', onClick: () => prefill('Remind me to send Priya the deck by 5 today') },
       { icon: MessageCircleQuestion, title: 'Ask your notes', body: '“What did I note about…”', onClick: () => prefill('What did I note about ') },
     ],
     personal: [
       { icon: Mic, title: 'Capture a thought', body: 'Say it out loud — I’ll sort it', onClick: () => voice.start() },
-      { icon: ListTodo, title: 'Add a reminder', body: '“Call the plumber tomorrow at 5pm”', onClick: () => prefill('Call ') },
+      { icon: ListTodo, title: 'Try your first reminder', body: '“Remind me to call mom tonight at 8”', onClick: () => prefill('Remind me to call mom tonight at 8') },
       { icon: MessageCircleQuestion, title: 'Ask your notes', body: '“What’s coming up this week?”', onClick: () => prefill('What’s coming up this week?') },
     ],
     both: [
       { icon: Mic, title: 'Talk it through', body: 'Record what happened or what’s on your mind', onClick: () => voice.start() },
-      { icon: ListTodo, title: 'Add a task', body: '“Pay the invoice by Friday”', onClick: () => prefill('Pay ') },
+      { icon: ListTodo, title: 'Try your first reminder', body: '“Remind me to call mom tonight at 8”', onClick: () => prefill('Remind me to call mom tonight at 8') },
       { icon: MessageCircleQuestion, title: 'Ask your notes', body: '“What’s overdue?”', onClick: () => prefill('What’s overdue?') },
     ],
   }[usage.mode]

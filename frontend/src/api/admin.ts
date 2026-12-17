@@ -7,48 +7,64 @@ export interface UserStorage {
   documents: number; document_bytes: number; index_chunks: number; index_bytes: number
 }
 
+export interface AdminPerson {
+  email: string
+  active: boolean            // used the app in the chosen period
+  joined: string | null
+  last_seen: string | null   // last use inside the period
+  last_sign_in: string | null
+  notes: number              // notes sent in the period
+  questions: number          // questions asked in the period
+  problems: number           // times something stopped them in the period
+  stored: { notes: number; tasks: number; kb: number } | null   // what is stored for them now, all time
+}
+
+export interface AdminIssue {
+  severity: 'broke' | 'stopped' | 'refused' | 'setup'
+  title: string
+  impact: string             // what the person saw
+  where: string | null       // the route / screen it happened on
+  cause: string | null       // the error's type and message
+  at: string | null          // where in the code it was raised (file:line in function)
+  hint: string               // a plain next step
+  count: number
+  people: number
+  who: { who: string; count: number }[]
+  first: string | null
+  last: string | null
+  refs: string[]             // error reference codes, to find the crash in the logs
+  occurrences: { at: string; who: string | null; ref: string | null; status: number | null }[]   // newest first
+}
+
 export interface AdminOverview {
   days: number
+  since: string              // start of the period (calendar days in the admin's timezone)
   generated_at: string
   persisted: boolean
   // Is the server saving what it sees? Tells a page of zeros from a quiet day.
   data_health: { saving: boolean; last_error: string | null; last_saved_at: string | null; waiting: number; server_started_at: string; events_counted: number; latest_event_at: string | null }
+  summary: {
+    accounts: number; active: number; new_signups: number
+    notes_sent: number; notes_saved: number; notes_failed: number; questions: number; stopped_people: number; problems: number
+    todos_saved: number | null; list_items_saved: number | null
+  }
+  people: AdminPerson[]
+  issues: AdminIssue[]       // what stopped someone from doing something
+  handled: { title: string; count: number }[]   // limits the app dealt with itself (nobody was stopped)
   budget: { model: string; used: number; limit: number; left: number; blocked: boolean; minute_left: number | null }[]
-  // Notes sent vs. notes that went through (and why the others did not).
-  notes_outcome: { sent: number; saved: number; failed: number; unknown: number; reasons: { reason: string; count: number }[] }
-  // The backup AI (NVIDIA): notes it took when Groq could not.
+  // The backup AIs: what they took over when the main model could not.
   fallback: {
-    enabled: boolean; notes: number; failed: number; logged: number; groq_refused: number; tokens: number
+    enabled: boolean; notes: number; calls: number; steps: { step: string; count: number }[]; failed: number; logged: number; groq_refused: number; tokens: number
     last_used: string | null; last_failed: string | null; last_failure: string | null; models: { model: string; notes: number }[]
   }
   capacity: { action: 'capture' | 'question'; samples: number; avg_tokens: Record<string, number>; left_today: number | null }[]
   features: { kind: string; feature: string; model: string; calls: number; tokens: number; avg_tokens: number; median_ms: number | null }[]
-  users: {
-    user_id: string
-    email: string
-    captures: number
-    captures_saved: number
-    captures_failed: number
-    questions: number
-    tokens: number
-    requests: number
-    errors: number
-    limits: number
-    last_seen: string | null
-    by_feature: Record<string, number>
-    storage: UserStorage | null
-    monthly: Record<'capture' | 'question', { used: number; cap: number | null } | null>
-  }[]
-  inactive: { user_id: string; email: string; joined: string | null; last_sign_in: string | null; storage: UserStorage | null; days_since_joined: number | null; days_since_sign_in: number | null }[]
-  scale: { model: string; tokens_per_user_day: number; users_supported: number | null }[]
   storage: { available: boolean } & UserStorage
   accounts: number
   // Test accounts (…@myconfia.local, example.com…) are left out of every list here.
   hidden_accounts: number
-  limits: { name: string; count: number; last: string | null; info: string; top_users: string[] }[]
-  problems: { kind: 'error' | 'limit' | 'refused'; what: string; status: number | null; count: number; users: number; last: string | null; example: string | null; info: string }[]
-  errors: { at: string; where: string; error_id: string; status: number | null; type: string | null; message: string | null; user: string | null }[]
-  daily: { day: string; requests: number; captures: number; questions: number; tokens: number; errors: number; limits: number }[]
+  daily: { day: string; active: number; notes: number; todos: number; items: number; questions: number; problems: number }[]
+  setup: { push: boolean }
   totals: { requests: number; failed_requests: number; p95_ms: number | null; active_users: number }
 }
 
@@ -60,10 +76,33 @@ export function useIsAdmin() {
   })
 }
 
+// The browser's own timezone, in minutes east of UTC (India is 330), so "Today" means today where the admin is.
+const tzMinutes = () => -new Date().getTimezoneOffset()
+
+// Mirrors /monthly: one row per calendar month, kept for good (null = that table is not available yet).
+export interface AdminMonth {
+  month: string              // 2026-11
+  partial: boolean           // the month still running
+  accounts: number           // accounts that existed by the end of it
+  new_signups: number
+  active: number | null      // people who used the app on at least one day
+  came_back: number | null   // of those, how many were also active the month before
+  was_active_before: number | null
+  notes: number | null; todos: number | null; list_items: number | null; questions: number | null
+}
+
+export function useAdminMonthly() {
+  return useQuery({
+    queryKey: ['admin', 'monthly'],
+    queryFn: () => api.get<{ months: AdminMonth[] }>(`/api/admin/monthly?tz=${tzMinutes()}`),
+    refetchInterval: 5 * 60_000,
+  })
+}
+
 export function useAdminOverview(days: number) {
   return useQuery({
     queryKey: ['admin', 'overview', days],
-    queryFn: () => api.get<AdminOverview>(`/api/admin/overview?days=${days}`),
+    queryFn: () => api.get<AdminOverview>(`/api/admin/overview?days=${days}&tz=${tzMinutes()}`),
     refetchInterval: 60_000,
   })
 }
@@ -72,7 +111,10 @@ export function useAdminOverview(days: number) {
 export interface AdminFeedback {
   available: boolean
   days: number
+  // Who has been asked: people are asked after their Nth saved note (api/routers/feedback.py).
+  asking?: { after_notes: number; accounts: number; reached: number; not_now: number }
   ratings?: { count: number; average: number | null; counts: Record<'1' | '2' | '3' | '4', number>; weekly: { week: string; count: number; average: number }[] }
+  by_rating?: Record<'1' | '2' | '3' | '4', { user: string; at: string; message: string | null }[]>
   reasons?: { tag: string; count: number }[]
   open_issues?: number
   items?: {
@@ -89,7 +131,7 @@ export interface AdminFeedback {
   }[]
 }
 
-export function useAdminFeedback(days = 30) {
+export function useAdminFeedback(days = 3650) {
   return useQuery({
     queryKey: ['admin', 'feedback', days],
     queryFn: () => api.get<AdminFeedback>(`/api/admin/feedback?days=${days}`),
@@ -102,5 +144,49 @@ export function useSetFeedbackStatus() {
   return useMutation({
     mutationFn: ({ id, status }: { id: number; status: 'new' | 'seen' | 'fixed' }) => api.patch(`/api/admin/feedback/${id}`, { status }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin', 'feedback'] }),
+  })
+}
+
+// Mirrors /launch: who took a free seat, who is waiting, and anyone not accounted for. Test accounts are never in it.
+export interface LaunchPerson {
+  email: string
+  joined: string | null
+  last_sign_in: string | null
+  last_used: string | null
+  days_used: number
+  notes: number
+  todos: number
+  questions: number
+  problems: number
+  activated: boolean         // has saved at least one note
+  seat?: number
+  claimed_at?: string
+  state?: string
+}
+export interface AdminLaunch {
+  setup: { ready: boolean; problem: string | null; enforced: boolean; alert_email: boolean }
+  seats: { cap: number; used: number; left: number; open: boolean }
+  began: string | null
+  today: { seats: number; waitlist: number }
+  totals: { holders: number; activated: number; waitlist: number; existing: number; hidden_test_seats: number; hidden_accounts: number }
+  holders: LaunchPerson[]
+  others: LaunchPerson[]
+  waitlist: { email: string; at: string; source: string; has_account: boolean; admitted_at: string | null }[]
+  generated_at: string
+}
+
+export function useAdminLaunch() {
+  return useQuery({
+    queryKey: ['admin', 'launch'],
+    queryFn: () => api.get<AdminLaunch>(`/api/admin/launch?tz=${tzMinutes()}`),
+    refetchInterval: 30_000,
+  })
+}
+
+export function useAdmitWaitlist() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (v: { email: string; admitted: boolean }) => api.post<{ ok: boolean }>('/api/admin/launch/admit', v),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'launch'] }),
   })
 }

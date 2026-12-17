@@ -50,7 +50,7 @@ import time
 
 from groq import RateLimitError
 
-import llm_budget
+import llm_chain
 from llm_client import FAST_MODEL_NAME
 
 MODEL_NAME = "openai/gpt-oss-safeguard-20b"
@@ -63,10 +63,9 @@ MODEL_NAME = "openai/gpt-oss-safeguard-20b"
 # the identical written policy. A model that just rate-limited us is
 # skipped until its retry-after passes, so a throttled model costs one
 # failed call, not one per message.
-_CLASSIFIERS = [
-    {"model": MODEL_NAME, "reasoning_effort": "low"},
-    {"model": FAST_MODEL_NAME, "reasoning_effort": "medium"},
-]
+# Then the same policy goes to backups on other models/providers (llm_chain.CHECK: a second Groq budget, NVIDIA),
+# so a rate-limited Groq alone never makes the app refuse everyone.
+_CLASSIFIERS = [llm_chain._g(MODEL_NAME, llm_chain.CHECK_TOKENS, reasoning_effort="low")] + list(llm_chain.CHECK)
 # Per-call network budget. The Groq client's defaults are a 60s read
 # timeout plus 2 silent retries - a stalled or rate-limited call used to
 # hold the user's message for 20s+ before failing. One fast attempt per
@@ -206,21 +205,19 @@ def _parse_verdict(content):
     return None
 
 
-def _classify_with(model_cfg: dict, text: str):
-    # Through llm_budget so the safety check's tokens count against the
-    # daily budget and show up on the admin page like every other call.
-    response = llm_budget.chat(
-        model_cfg["model"],
-        retries=0,
-        timeout=_TIMEOUT_SECONDS,
-        messages=[
+def _classify_with(rung, text: str):
+    # Through llm_chain so the check's tokens count against each model's budget and show up on the admin page
+    # like every other call (Groq via llm_budget, the NVIDIA backup via nvidia_client).
+    response = llm_chain.call(
+        rung,
+        [
             {"role": "system", "content": _POLICY},
             {"role": "user", "content": f"<user_input>\n{text}\n</user_input>"},
         ],
         temperature=0,
-        response_format={"type": "json_object"},
-        reasoning_effort=model_cfg["reasoning_effort"],
-        max_completion_tokens=_MAX_COMPLETION_TOKENS,
+        json_mode=True,
+        timeout=_TIMEOUT_SECONDS,
+        max_tokens=_MAX_COMPLETION_TOKENS,
     )
     return _parse_verdict(response.choices[0].message.content)
 
@@ -251,8 +248,8 @@ def check(text: str) -> dict:
         return local
 
     for cfg in _CLASSIFIERS:
-        model = cfg["model"]
-        if _on_cooldown(model):
+        model = cfg.model
+        if _on_cooldown(model) or not llm_chain.available(cfg):
             continue
         try:
             verdict = _classify_with(cfg, text)

@@ -12,7 +12,7 @@ A simple notes-and-tasks app you can talk or type to, with everything sorted int
 
 ## Landing page
 
-A visitor who is not signed in sees a landing page at the home address (and anyone can open it at `/welcome`): a one-line promise, a short animated demo (the finished result stays on screen for 12 seconds before it replays), a "messy Monday" that sorts itself into spaces (with a button to scramble it again), four screens following one message, one worked example of asking about a note days later, six feature tiles in one size, three ways people use it, a task being ticked off in the sorted spaces, and a **Try it free** button (to sign-up, where **Continue with Google** now comes first and email second) next to a **LinkedIn** link. It has its own light/dark switch (kept in the same `sb-theme` setting the app uses). The installed app skips it and opens sign-in. Its pictures of the app are drawn in code in `components/landing/Screens.tsx` (made-up sample data); the page is `pages/LandingPage.tsx`, and its scroll sections (sort animation, ask examples, tiles, who it is for) are in `components/landing/Sections.tsx`.
+A visitor who is not signed in sees a landing page at the home address (and anyone can open it at `/welcome`): a one-line promise, a short animated demo (the finished result stays on screen for 12 seconds before it replays), a "messy Monday" that sorts itself into spaces (the sorted view stays on screen for about 12 seconds; the down arrow under the hero scrolls to it), four screens following one message (on a phone one at a time, with a quiet Back / dots / Next row under the screen - never over it; four across on a laptop; the Spaces screen has a "New space" button so the four examples don't look like the only ones), one worked example of asking about a note days later, six feature tiles in one size, three ways people use it, a task being ticked off in the sorted spaces, and a **Try it free** button (to sign-up, where **Continue with Google** now comes first and email second) next to a **LinkedIn** link. It has its own light/dark switch (kept in the same `sb-theme` setting the app uses). The installed app skips it and opens sign-in. Its pictures of the app are drawn in code in `components/landing/Screens.tsx` (made-up sample data); the page is `pages/LandingPage.tsx`, and its scroll sections (sort animation, ask examples, tiles, who it is for) are in `components/landing/Sections.tsx`.
 
 ## What it does
 
@@ -32,7 +32,7 @@ usage mode (work / personal / both) that tunes wording, account deletion, and en
 ## How a message flows
 
 ```
-text / voice ──► moderation (regex → safeguard model → fallback model, fail-closed)
+text / voice ──► moderation (regex → safeguard model → backup models on Groq and NVIDIA, fail-closed)
              ──► intent: capture | ask | out of scope
 capture ─► extraction (one LLM call: pulls out key points, decisions, concerns and tasks and files each item under
            its own initiative - or proposes a broad new one when none fits, which the user confirms, renames or
@@ -51,7 +51,7 @@ Search is hybrid: pgvector similarity + BM25 keywords, fused, then reranked by C
 ## API surface
 
 `/api/chat` (+`/stream`), `/api/capture` (+`/voice`), `/api/ask`, `/api/transcribe`, `/api/notes`,
-`/api/tasks`, `/api/initiatives`, `/api/push`, `/api/settings`, `/api/admin`, `/api/health`. Swagger UI at `http://localhost:8000/docs`.
+`/api/tasks`, `/api/initiatives`, `/api/push`, `/api/settings`, `/api/admin` (the admin page: Overview, People, Feedback, Monthly, System; `/overview?days=1|7|30&tz=<minutes east of UTC>`, `/monthly?tz=`), `/api/health`. Swagger UI at `http://localhost:8000/docs`.
 
 ## Run it locally
 
@@ -81,7 +81,8 @@ Backend settings go in a repo-root `.env`; the frontend's go in `frontend/.env.d
 | `FRONTEND_URL` | CORS for the deployed frontend |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET` | task reminders (below) |
 | `GOOGLE_MAPS_API_KEY` | optional: turns an attached location into a readable address (the map link works without it) |
-| `GEMINI_API_KEY` | optional: fallback extractor when Groq is rate limited |
+| `GEMINI_API_KEY` | optional: last-resort note reader after every Groq and NVIDIA model failed (off by default) |
+| `NVIDIA_API_KEY` | backup models for every AI step when Groq is rate limited (`docs/AI_BACKUPS.md`) |
 | `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | frontend (anon/public key only) |
 
 ### Database
@@ -174,6 +175,8 @@ summary, tasks) without saving anything.
 
 ## Free-tier limits worth knowing
 
+Each free account also has a daily allowance for what calls an AI model (10 notes, 3 questions, 12 voice recordings a day; to-dos and list entries added by hand are unlimited): see `entitlements.py` and the `DAILY_CAP_*` settings in `PRODUCTION_SETUP.md`.
+
 Groq: ~8,000 tokens/min per model and ~1,000 requests/day. Cohere trial: 40 calls/min, 1,000/month (rerank is capped at
 25/day in code). The app degrades rather than fails: if embeddings are unavailable it searches by keywords; if the
 agent can't run, a fixed pipeline answers; if the moderation models are down, messages are refused rather than waved through.
@@ -183,3 +186,8 @@ agent can't run, a fixed pipeline answers; if the moderation models are down, me
 People / contacts, memory layer (birthdays, family, preferences), the Documents organizer, Google Drive, Google Calendar sync,
 business-card scanning, pre-meeting briefings, the calendar view and the morning brief: branch `ui-revamp-pwa`.
 Reminders timed to an individual task's due time (rather than the fixed 9 AM / 5 PM list) aren't built.
+
+## Free seats and the waitlist
+The first `SEAT_CAP` (25) **new** people to open the app get a free seat; accounts that already existed, the `ALLOWED_EMAILS` list and test accounts never take one (`seats.py`, `api/auth.py`, `test_accounts.py`). Seats are taken inside the database under a lock (`claim_seat`, `scripts/migration_53_seats.sql`), so two sign-ups at once can never both get the last one. When they are gone a newcomer sees "All the free seats are taken", their email is saved on the waitlist, and the landing page swaps "Try it free" for a waitlist form (public `GET /api/launch/seats`, `POST /api/launch/waitlist`). The landing page shows the real "Only N free seats left", never a made-up number. Admin > Launch lists every seat holder in order with what they have done, the waitlist, and anyone who signed up but has not opened the app. Every admin number leaves out test accounts. If the migration has not been run, the cap is simply not applied and Launch says so.
+
+Waitlist: Admin > Launch > Waitlist has **Let in** per person (they get in even when the seats are full, without using a counted seat) and **Copy emails**. First note: an account with no spaces gets the space the model proposes made for it by its first message (`_first_note_space` in `api/routers/capture.py`, at most two), and Home suggests "Remind me to call mom tonight at 8".

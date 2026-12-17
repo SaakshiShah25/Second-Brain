@@ -29,7 +29,7 @@ def store(monkeypatch):
     monkeypatch.setattr(db, "count_feedback_since", count)
     monkeypatch.setattr(db, "get_last_feedback", last)
     monkeypatch.setattr(db, "insert_feedback", insert)
-    monkeypatch.setattr(db, "get_feedback", lambda since: [r for r in reversed(s.rows) if r["kind"] != "snooze"])
+    monkeypatch.setattr(db, "get_feedback", lambda since, include_snoozes=False: [r for r in reversed(s.rows) if include_snoozes or r["kind"] != "snooze"])
     monkeypatch.setattr(db, "get_all_users", lambda: {"u1": {"email": "a@x.com"}})
     monkeypatch.setattr(db, "get_user_email", lambda uid: "a@x.com")
     monkeypatch.setattr(feedback.observability, "alert", lambda key, subject, body: s.alerts.append(subject))
@@ -135,3 +135,16 @@ def test_a_good_rating_can_say_what_went_well_and_something_else_needs_words(sto
         send("rating", rating=3, tags=["other_good"])
     send("rating", rating=3, tags=["other_good"], message="The voice notes")
     assert store.alerts == []                       # good ratings never email the admin
+
+
+def test_admin_feedback_says_how_many_people_have_been_asked_and_skipped(store, monkeypatch):
+    monkeypatch.setattr(db, "get_all_users", lambda: {"a": {"email": "a@x.com", "created_at": "2026-12-01", "last_sign_in_at": None},
+                                                      "b": {"email": "b@x.com", "created_at": "2026-12-01", "last_sign_in_at": None},
+                                                      "t": {"email": "t@myconfia.local", "created_at": "2026-12-01", "last_sign_in_at": None}})
+    monkeypatch.setattr(db, "get_note_dates", lambda: [{"user_id": "a", "created_at": "2026-12-02"}] * 6 + [{"user_id": "b", "created_at": "2026-12-02"}] * 2
+                        + [{"user_id": "t", "created_at": "2026-12-02"}] * 9)
+    send("snooze")
+    send("rating", rating=4)
+    out = admin._feedback(30)
+    assert out["asking"] == {"after_notes": 5, "accounts": 2, "reached": 1, "not_now": 1}     # the test account is left out
+    assert [i["kind"] for i in out["items"]] == ["rating"]                                    # "Not now" taps are not feedback

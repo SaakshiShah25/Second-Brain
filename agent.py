@@ -11,8 +11,8 @@ Hybrid by design (see api/routers/chat.py):
     the fixed ask pipeline (api/routers/ask.py), so a question always gets
     an answer.
 
-Models: planning/tool-choice runs on FAST_MODEL_NAME (separate Groq rate
-budget, cheap), the final answer on MODEL_NAME.
+Models: every step has a list of models to try (llm_chain.py): planning/tool-choice
+on Groq's small models, the final answer on Groq's big model with NVIDIA etc. as backups.
 
 Safety: every tool is read-only, and tool output (the user's own notes) is
 passed as DATA - the prompts tell both models never to follow instructions
@@ -29,12 +29,9 @@ from typing import Callable, Optional
 import db
 import search_index
 import text_utils
-import llm_budget
-from llm_client import FAST_MODEL_NAME, MODEL_NAME
+import llm_chain
 
 MAX_ROUNDS = 3
-PLANNER_ROUND_TOKENS = 2200   # typical planner round (measured ~1.4-2k with compact results)
-WRITER_TOKENS = 2500          # typical answer-writing call
 PLANNER_RESULT_CHARS = 1200   # what the planner sees per tool call (refs, titles, short snippets)
 EVIDENCE_CHARS = 14000        # what the answer writer sees in total (full results)
 
@@ -318,12 +315,12 @@ def run(user_id: str, question: str, history: list, on_stage: Optional[Callable[
         evidence.append(f"[{name} {json.dumps(args)}]\n{json.dumps(result, default=str)[:4000]}")
         messages.append({"role": "user", "content": f"Already run - {name}({json.dumps(args)}): " + _compact(result)})
 
-    if llm_budget.can_spend(FAST_MODEL_NAME, PLANNER_ROUND_TOKENS):
+    if any(llm_chain.available(r) for r in llm_chain.PLANNER):
         stage("planning")
         for _ in range(MAX_ROUNDS):
             try:
-                resp = llm_budget.chat(FAST_MODEL_NAME, retries=0, reasoning_effort="low", messages=messages,
-                                       tools=TOOLS, tool_choice="auto", temperature=0.1)
+                resp = llm_chain.complete("planner", llm_chain.PLANNER, messages, tools=TOOLS, tool_choice="auto",
+                                          temperature=0.1, timeout=25)
             except Exception as e:
                 if not evidence:
                     raise  # nothing gathered - let chat.py fall back to the fixed pipeline
@@ -357,17 +354,18 @@ def run(user_id: str, question: str, history: list, on_stage: Optional[Callable[
                 messages.append({"role": "tool", "tool_call_id": c.id, "content": _compact(result)})
                 if id(c) in found:
                     evidence.append(f"[{c.function.name} {json.dumps(a)}]\n{json.dumps(result, default=str)[:4000]}")
-            if not llm_budget.can_spend(FAST_MODEL_NAME, PLANNER_ROUND_TOKENS):
+            if not any(llm_chain.available(r) for r in llm_chain.PLANNER):
                 break  # budget running out - answer with what we have
 
     stage("writing")
     pack = "\n\n".join(evidence)[:EVIDENCE_CHARS] or "(no evidence found)"
-    writer = MODEL_NAME if llm_budget.can_spend(MODEL_NAME, WRITER_TOKENS) else FAST_MODEL_NAME
-    resp = llm_budget.chat(
-        writer, retries=1, temperature=0.3, response_format={"type": "json_object"}, reasoning_effort="low",
-        messages=[{"role": "system", "content": _ANSWER_PROMPT},
-                  {"role": "user", "content": (f"Recent conversation:\n{convo}\n\n" if convo else "")
-                                              + f"<evidence>\n{pack}\n</evidence>\n\nUser's question: {question}"}],
+    # The writer: Groq's big model, then its small one, then NVIDIA / a third Groq budget (llm_chain.ANSWER).
+    resp = llm_chain.complete(
+        "answer", llm_chain.ANSWER,
+        [{"role": "system", "content": _ANSWER_PROMPT},
+         {"role": "user", "content": (f"Recent conversation:\n{convo}\n\n" if convo else "")
+                                     + f"<evidence>\n{pack}\n</evidence>\n\nUser's question: {question}"}],
+        temperature=0.3, json_mode=True, timeout=40, max_wait=6,
     )
     try:
         out = json.loads(resp.choices[0].message.content)

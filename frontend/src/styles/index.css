@@ -305,6 +305,16 @@ body {
   50% { transform: translateX(-3px); opacity: 0.34; }
 }
 
+/* The landing page's "Next" arrow: a small, slow nudge to the right - it says there is more without pulling the eye off the screen. */
+@keyframes step-hint {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(3px); }
+}
+.step-hint { animation: step-hint 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .step-hint { animation: none; }
+}
+
 /* The bell on the alarm card: a quick shake, like a ringing bell. */
 @keyframes alarm-ring {
   0%, 100% { transform: rotate(0); }

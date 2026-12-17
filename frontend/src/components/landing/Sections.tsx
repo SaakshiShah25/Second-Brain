@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Bell, BellRing, Briefcase, CalendarCheck, Check, Dumbbell, FolderTree, Home as HomeIcon, ListChecks, Lock, Mic, NotebookText, User } from 'lucide-react'
+import { Bell, BellRing, Briefcase, CalendarCheck, Check, ChevronLeft, ChevronRight, Dumbbell, FolderTree, Home as HomeIcon, ListChecks, Lock, Mic, NotebookText, Plus, User } from 'lucide-react'
+import { Phone } from './Screens'
 
 // The scroll-pulling parts of the landing page. Everything here uses made-up sample data.
 
@@ -117,12 +118,13 @@ export function SortStage() {
       setSorted(next)
       setDone(false)
       if (next) {
+        // The sorted view is the point, so it stays long enough to read every space; the mess is quick.
         t = window.setTimeout(() => {
           setDone(true)
-          t = window.setTimeout(() => run(false), 3400)
-        }, 3000)
+          t = window.setTimeout(() => run(false), 6500)
+        }, 5500)
       } else {
-        t = window.setTimeout(() => run(true), 2800)
+        t = window.setTimeout(() => run(true), 3000)
       }
     }
     t = window.setTimeout(() => run(true), 1500)
@@ -222,11 +224,11 @@ export function SortStage() {
 // ---------------------------------------------------------------------------------------------------------
 // 2. Say it on Monday, ask about it later: one worked example.
 
-const MONDAY_NOTE = 'Team sync with Priya and Nina. Launch meeting moved to Friday at 3. Nina is worried the budget will not stretch. I need to send Priya the report before then.'
+const MONDAY_NOTE = 'Team sync with Priya and Anita. Launch meeting moved to Friday at 3. Anita is worried the budget will not stretch. I need to send Priya the report before then.'
 const QUESTION = 'What is happening with the launch?'
 const ANSWER: { label: string; text: string; tone: 'good' | 'bad' | 'todo' }[] = [
   { label: 'Decision', text: 'The launch meeting moved to Friday at 3 pm.', tone: 'good' },
-  { label: 'Concern', text: 'Nina is worried the budget will not stretch.', tone: 'bad' },
+  { label: 'Concern', text: 'Anita is worried the budget will not stretch.', tone: 'bad' },
   { label: 'Your next step', text: 'Send Priya the report before then.', tone: 'todo' },
 ]
 
@@ -365,6 +367,9 @@ export function FeatureTiles() {
               <span className="h-2 w-2 rounded-full" style={{ background: s.color }} /> {s.name}
             </span>
           ))}
+          <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-border-strong px-3 py-1 text-sm font-medium text-text-muted">
+            <Plus size={13} strokeWidth={2.4} /> Your own
+          </span>
         </div>
       </Tile>
       <Tile Icon={ListChecks} title="Pulls out what matters" body="Decisions, concerns and deadlines are lifted out of what you said.">
@@ -386,9 +391,11 @@ export function FeatureTiles() {
           <span className="flex items-center gap-2"><span className="h-2 w-2 flex-shrink-0 rounded-full bg-text-faint" /><b className="w-[4.5rem] flex-shrink-0 font-semibold">Upcoming</b><span className="truncate text-text-muted">Leg day</span></span>
         </div>
       </Tile>
-      <Tile Icon={Lock} title="Yours alone" body="Answers use only your own data, and you can delete it all." delay={160}>
+      <Tile Icon={Lock} title="Yours alone" body="Private by design. Your notes are encrypted, and we never train AI models on them." delay={160}>
         <div className="flex flex-col gap-1.5 text-[13px] text-text-muted">
-          <span className="flex items-center gap-2"><Check size={14} strokeWidth={2.6} className="text-success" /> Only your notes are used</span>
+          <span className="flex items-center gap-2"><Check size={14} strokeWidth={2.6} className="text-success" /> Encrypted in transit and at rest</span>
+          <span className="flex items-center gap-2"><Check size={14} strokeWidth={2.6} className="text-success" /> We never train AI on your notes</span>
+          <span className="flex items-center gap-2"><Check size={14} strokeWidth={2.6} className="text-success" /> Answers use only your notes</span>
           <span className="flex items-center gap-2"><Check size={14} strokeWidth={2.6} className="text-success" /> Delete everything, any time</span>
         </div>
       </Tile>
@@ -400,7 +407,7 @@ export function FeatureTiles() {
 // 4. Who it is for.
 
 const PEOPLE = [
-  { who: 'Right after a call', line: '“Five calls today. I will write it all up later.”', fix: 'Say it in ten seconds, as you walk out. It is logged and filed before the next one starts.' },
+  { who: 'Right after a call', line: '“Five meetings today. I will never remember who agreed to what.”', fix: 'Say it out loud as you walk out, or type a line. It is written up, filed and turned into to-dos before the next meeting starts.' },
   { who: 'Little lists', line: '“Books to read, things to buy, places to try.”', fix: 'Say “add Dune to my reading list” and it lands on the list. No note, no fuss.' },
   { who: 'Sunday night', line: '“What is actually due this week?”', fix: 'Open Today. Overdue, due and urgent, already in order.' },
 ]
@@ -417,6 +424,104 @@ export function Moments() {
           </div>
         </Reveal>
       ))}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// 5. "Follow one message through the app": four phones. On a phone one fills the width and a big arrow (plus dots) leads to the next -
+// a half-visible second phone was not telling visitors there was more to swipe to. From tablet width up they sit in a grid.
+
+export type Step = { n: string; t: string; d: string; screen: ReactNode; label: string }
+
+export function HowItWorks({ steps }: { steps: Step[] }) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const [at, setAt] = useState(0)
+
+  const go = (n: number) => {
+    const el = scroller.current
+    const slide = el?.children[Math.max(0, Math.min(steps.length - 1, n))] as HTMLElement | undefined
+    if (!el || !slide) return
+    el.scrollTo({ left: slide.offsetLeft - (el.clientWidth - slide.offsetWidth) / 2, behavior: reduceMotion() ? 'auto' : 'smooth' })
+  }
+  const onScroll = () => {
+    const el = scroller.current
+    if (!el) return
+    const mid = el.scrollLeft + el.clientWidth / 2
+    let best = 0
+    let gap = Infinity
+    Array.from(el.children).forEach((c, k) => {
+      const h = c as HTMLElement
+      const d = Math.abs(h.offsetLeft + h.offsetWidth / 2 - mid)
+      if (d < gap) {
+        gap = d
+        best = k
+      }
+    })
+    setAt(best)
+  }
+  const last = steps.length - 1
+
+  return (
+    <div className="relative mt-12">
+      <div
+        ref={scroller}
+        onScroll={onScroll}
+        className="no-scrollbar relative -mx-5 flex snap-x snap-mandatory gap-5 overflow-x-auto px-5 pb-4 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-12 sm:overflow-visible sm:px-0 xl:grid-cols-4"
+      >
+        {steps.map((s) => (
+          <div key={s.n} className="flex w-full flex-shrink-0 snap-center justify-center sm:w-auto sm:min-w-0 sm:flex-shrink sm:justify-start">
+            <div className="w-[256px] text-left sm:w-auto">
+              <Phone scale={0.82} label={s.label}>{s.screen}</Phone>
+              <div className="mt-6 flex items-center gap-2.5">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-text text-sm font-semibold text-bg">{s.n}</span>
+                <h3 className="text-lg font-semibold tracking-tight">{s.t}</h3>
+              </div>
+              <p className="mt-1.5 max-w-[17rem] leading-relaxed text-text-muted">{s.d}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Phones only: a quiet control row UNDER the screen (never on top of it): back, the dots, and a "Next" pill whose arrow
+          nudges gently - enough to say "there is more", not enough to pull the eye off the screen being shown. */}
+      <div className="mt-1 flex flex-col items-center gap-2 sm:hidden">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => go(at - 1)}
+            aria-label={at > 0 ? `Back: ${steps[at - 1].t}` : 'Back'}
+            disabled={at === 0}
+            className={`flex h-9 w-9 items-center justify-center rounded-full border border-border-strong text-text-muted ${at === 0 ? 'invisible' : ''}`}
+          >
+            <ChevronLeft size={18} strokeWidth={2.4} />
+          </button>
+          <div className="flex items-center gap-2" role="tablist" aria-label="Steps">
+            {steps.map((s, k) => (
+              <button
+                key={s.n}
+                type="button"
+                role="tab"
+                aria-selected={k === at}
+                aria-label={`Step ${s.n}: ${s.t}`}
+                onClick={() => go(k)}
+                className={`h-2 rounded-full transition-all ${k === at ? 'w-6 bg-accent' : 'w-2 bg-border-strong'}`}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => go(at + 1)}
+            aria-label={at < last ? `Next: ${steps[at + 1].t}` : 'Next'}
+            disabled={at >= last}
+            className={`flex h-9 items-center gap-0.5 rounded-full bg-accent-soft pl-3.5 pr-2.5 text-sm font-semibold text-accent ${at >= last ? 'invisible' : ''}`}
+          >
+            Next
+            <ChevronRight size={17} strokeWidth={2.6} className="step-hint" />
+          </button>
+        </div>
+        <p className="text-[0.8125rem] text-text-faint">{`Step ${at + 1} of ${steps.length}`}</p>
+      </div>
     </div>
   )
 }

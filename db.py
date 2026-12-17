@@ -1023,6 +1023,36 @@ def get_note_dates() -> list:
         start += 1000
 
 
+def _paged(table: str, columns: str, *, since_iso=None, eq=None, order="created_at") -> list:
+    out, start = [], 0
+    while True:
+        q = get_client().table(table).select(columns)
+        if since_iso:
+            q = q.gte("created_at", since_iso)
+        for k, v in (eq or {}).items():
+            q = q.eq(k, v)
+        page = q.order(order).range(start, start + 999).execute().data
+        out += page
+        if len(page) < 1000:
+            return out
+        start += 1000
+
+
+def get_notes_since(since_iso: str) -> list:
+    """[{user_id, created_at}] for notes saved since then - dates only, never content (the admin page's counts)."""
+    return _paged("interaction", "user_id, created_at", since_iso=since_iso)
+
+
+def get_tasks_since(since_iso: str) -> list:
+    """[{user_id, created_at, list_id}] for to-dos (list_id null) and list items saved since then."""
+    return _paged("task", "user_id, created_at, list_id", since_iso=since_iso)
+
+
+def get_monthly_usage(resource: str) -> list:
+    """[{user_id, period, count}]: how many times each person used `resource` in each calendar month (kept for good)."""
+    return _paged("usage_counter", "user_id, period, count", eq={"resource": resource}, order="period")
+
+
 def get_storage_by_user() -> list:
     """Per-user row counts and byte sizes (migration 43). Counts/sizes only, never content."""
     return get_client().rpc("admin_storage_by_user").execute().data or []
@@ -1060,12 +1090,71 @@ def count_interactions(user_id: str) -> int:
     return resp.count or 0
 
 
-def get_feedback(since_iso: str) -> list:
-    """Every rating and reported problem since `since_iso`, newest first (snoozes are bookkeeping, not feedback)."""
-    return (get_client().table("feedback").select("*").neq("kind", "snooze")
-            .gte("created_at", since_iso).order("created_at", desc=True).limit(1000).execute().data)
+def get_feedback(since_iso: str, include_snoozes: bool = False) -> list:
+    """Every rating and reported problem since `since_iso`, newest first (snoozes - "Not now" taps - are bookkeeping, not
+    feedback, unless `include_snoozes`: the admin page counts them)."""
+    query = get_client().table("feedback").select("*")
+    if not include_snoozes:
+        query = query.neq("kind", "snooze")
+    return query.gte("created_at", since_iso).order("created_at", desc=True).limit(1000).execute().data
 
 
 def update_feedback_status(feedback_id: int, status: str) -> None:
     get_client().table("feedback").update({"status": status}).eq("id", feedback_id).execute()
 
+# ---------- Free seats and the waitlist (schema.sql section 53) ----------
+
+def get_seat_claims() -> list:
+    """[{user_id, email, kind, claimed_at}] - every account and how it got in (existing / invited / test / new)."""
+    return _paged("seat_claim", "user_id, email, kind, claimed_at", order="claimed_at")
+
+
+def get_seat_claim(user_id: str):
+    rows = get_client().table("seat_claim").select("kind").eq("user_id", user_id).limit(1).execute().data
+    return rows[0]["kind"] if rows else None
+
+
+def count_new_seats() -> int:
+    resp = get_client().table("seat_claim").select("user_id", count="exact").eq("kind", "new").limit(1).execute()
+    return resp.count or 0
+
+
+def claim_seat(user_id: str, email: str, kind: str, cap: int) -> dict:
+    """Takes a seat (or finds the one the person already has), under a lock. {"ok", "kind", "used", "new"}."""
+    return get_client().rpc("claim_seat", {"p_user": user_id, "p_email": email or "", "p_kind": kind, "p_cap": cap}).execute().data
+
+
+def add_waitlist(email: str, source: str) -> bool:
+    """Adds an email to the waitlist. False if it was already there (one row per address, ignoring case)."""
+    email = (email or "").strip().lower()
+    existing = get_client().table("waitlist").select("id").ilike("email", email).limit(1).execute().data
+    if existing:
+        return False
+    try:
+        get_client().table("waitlist").insert({"email": email, "source": source}).execute()
+    except Exception as e:  # noqa: BLE001 - two requests at once: the unique index says it is already there
+        if "duplicate" in str(e).lower() or "23505" in str(e):
+            return False
+        raise
+    return True
+
+
+def get_waitlist() -> list:
+    return _paged("waitlist", "email, source, created_at, admitted_at", order="created_at")
+
+
+def set_waitlist_admitted(email: str, admitted: bool) -> bool:
+    """Marks an address as let in (or takes it back). False if it is not on the waitlist."""
+    email = (email or "").strip().lower()
+    rows = get_client().table("waitlist").select("id").ilike("email", email).limit(1).execute().data
+    if not rows:
+        return False
+    stamp = datetime.now(timezone.utc).isoformat() if admitted else None
+    get_client().table("waitlist").update({"admitted_at": stamp}).eq("id", rows[0]["id"]).execute()
+    return True
+
+
+def is_waitlist_admitted(email: str) -> bool:
+    email = (email or "").strip().lower()
+    rows = get_client().table("waitlist").select("admitted_at").ilike("email", email).limit(1).execute().data
+    return bool(rows and rows[0].get("admitted_at"))

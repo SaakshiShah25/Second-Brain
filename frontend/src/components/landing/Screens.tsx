@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Bell, BookOpen, Briefcase, Check, Dumbbell, Home as HomeIcon, LayoutGrid, Mic, NotebookText, Search, Undo2, User } from 'lucide-react'
+import { Bell, BookOpen, Briefcase, Check, Dumbbell, Home as HomeIcon, LayoutGrid, Mic, NotebookText, Plus, Search, Undo2, User } from 'lucide-react'
 import ConfiaLogo from '../ConfiaLogo'
 
 // Pictures of the app for the landing page, drawn in code (not screenshots) from the app's own colours, so
@@ -25,7 +25,7 @@ export function Phone({ children, scale = 1, label }: { children: ReactNode; sca
   )
 }
 
-function Tabs({ active }: { active: 'today' | 'home' | 'spaces' }) {
+export function Tabs({ active }: { active: 'today' | 'home' | 'spaces' }) {
   const items = [
     { id: 'today', label: 'Today', Icon: Check },
     { id: 'home', label: 'Home', Icon: HomeIcon },
@@ -45,7 +45,7 @@ function Tabs({ active }: { active: 'today' | 'home' | 'spaces' }) {
   )
 }
 
-function Composer({ text, sending }: { text?: string; sending?: boolean }) {
+export function Composer({ text, sending }: { text?: string; sending?: boolean }) {
   return (
     <div className="flex items-end gap-2 px-3 pb-2 pt-1.5">
       <span className={`flex min-w-0 flex-1 border border-border-strong bg-bg-card px-3 text-[11px] shadow-card ${text ? 'min-h-8 items-end rounded-2xl py-2' : 'h-8 items-center rounded-full'}`}>
@@ -66,7 +66,7 @@ function Composer({ text, sending }: { text?: string; sending?: boolean }) {
   )
 }
 
-function Header({ title }: { title?: string }) {
+export function Header({ title }: { title?: string }) {
   return (
     <div className="flex items-center justify-between px-4 pb-1.5">
       {title ? (
@@ -81,7 +81,7 @@ function Header({ title }: { title?: string }) {
   )
 }
 
-function Bubble({ children }: { children: ReactNode }) {
+export function Bubble({ children }: { children: ReactNode }) {
   return <div className="ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-bg-elevated px-3 py-2 text-[11.5px] leading-snug">{children}</div>
 }
 
@@ -90,7 +90,7 @@ function ReminderBell({ on, size = 11 }: { on: boolean; size?: number }) {
   return <Bell size={size} strokeWidth={2} className={`flex-shrink-0 ${on ? 'text-accent' : 'text-text-faint'}`} fill={on ? 'currentColor' : 'none'} />
 }
 
-function SpaceHead({ name, Icon, color }: { name: string; Icon: typeof Briefcase; color: string }) {
+export function SpaceHead({ name, Icon, color }: { name: string; Icon: typeof Briefcase; color: string }) {
   return (
     <div className="mb-1 mt-2 flex items-center gap-1.5 border-l-[3px] pl-2 text-[10.5px] font-semibold first:mt-0" style={{ borderColor: color, color }}>
       <Icon size={11} /> Space: {name}
@@ -99,7 +99,7 @@ function SpaceHead({ name, Icon, color }: { name: string; Icon: typeof Briefcase
   )
 }
 
-function Row({ title, meta, kind, delay = 0, bell }: { title: string; meta: string; kind: 'todo' | 'note'; delay?: number; bell?: 'none' | 'set' }) {
+export function Row({ title, meta, kind, delay = 0, bell }: { title: string; meta: string; kind: 'todo' | 'note'; delay?: number; bell?: 'none' | 'set' }) {
   return (
     <div className="added-in flex items-center gap-2 rounded-xl border border-border bg-bg-card px-2.5 py-1.5" style={{ animationDelay: `${delay}ms`, animationFillMode: 'backwards' }}>
       {kind === 'todo' ? (
@@ -289,6 +289,10 @@ export function SpacesScreen() {
           <Tile name="Family" Icon={HomeIcon} color="var(--color-fun-pink)" flag={urgent} pending={2} notes={5} />
           <Tile name="Fitness" Icon={Dumbbell} color="var(--color-fun-teal)" pending={2} notes={4} />
           <Tile name="Personal" Icon={User} color="var(--color-fun-sky)" flag={overdue} pending={1} notes={3} />
+        </div>
+        {/* Four are only examples: a space can be made for anything (a trip, a hobby, a child's school). */}
+        <div className="mt-2.5 flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-dashed border-border-strong text-[11px] font-medium text-text-muted">
+          <Plus size={13} strokeWidth={2.4} /> New space - make one for anything
         </div>
       </div>
       <div className="flex-1" />

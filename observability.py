@@ -157,7 +157,7 @@ def _save_active_days(batch: list) -> None:
     if time.time() < _active_retry_at:
         return
     new = {(e["user_id"], e["created_at"][:10]) for e in batch
-           if e.get("user_id") and e["kind"] in ("request", "usage", "llm")} - _active_seen
+           if e.get("user_id") and e["kind"] in ("request", "usage", "llm") and "/api/admin" not in e.get("name", "")} - _active_seen
     if not new:
         return
     try:
@@ -199,6 +199,19 @@ def new_error_id() -> str:
     return secrets.token_hex(3).upper()  # e.g. "4F1A9C" - short enough to read out
 
 
+def _code_location(exc):
+    """Where in this project's own code an exception was raised, e.g. "api/routers/notes.py:88 in update_note" - the
+    innermost frame that is ours (not a library), so the admin page can say where to look. None when there is no traceback."""
+    tb, found = getattr(exc, "__traceback__", None), None
+    root = os.path.dirname(os.path.abspath(__file__))
+    while tb is not None:
+        path = os.path.abspath(tb.tb_frame.f_code.co_filename)
+        if path.startswith(root + os.sep) and "site-packages" not in path and f"{os.sep}venv{os.sep}" not in path:
+            found = f"{os.path.relpath(path, root)}:{tb.tb_lineno} in {tb.tb_frame.f_code.co_name}"
+        tb = tb.tb_next
+    return found
+
+
 def error(where: str, exc=None, *, message=None, status=500, alert_admin=True, extra=None) -> str:
     """Records an error and (throttled) emails the admin. `where` is the
     place in the product, e.g. "chat: reading your note". Returns the
@@ -207,14 +220,15 @@ def error(where: str, exc=None, *, message=None, status=500, alert_admin=True, e
     kind = type(exc).__name__ if exc is not None else "Error"
     text = _clip(message if message is not None else exc)
     user_id = current_user()
+    at = _code_location(exc) if exc is not None else None
     record("error", where, status=status, error_id=error_id,
-           detail={"type": kind, "message": text, "feature": current_feature(), **(extra or {})})
+           detail={"type": kind, "message": text, "feature": current_feature(), **({"at": at} if at else {}), **(extra or {})})
     print(f"[error {error_id}] {where}: {kind}: {text}")
     if alert_admin:
         alert(
             f"error:{where}:{kind}",
             f"Error in {where} ({kind})",
-            f"Reference: {error_id}\nWhere: {where}\nError: {kind}: {text}\n"
+            f"Reference: {error_id}\nWhere: {where}\nError: {kind}: {text}\n" + (f"In the code: {at}\n" if at else "") +
             f"User: {_user_label(user_id)}\nStatus: {status}\n"
             f"Time: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
         )

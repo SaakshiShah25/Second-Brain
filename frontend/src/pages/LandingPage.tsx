@@ -1,16 +1,30 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
-import { ArrowRight, BookMarked, ChevronDown, Moon, Sparkles, Sun } from 'lucide-react'
+import { ArrowRight, BookMarked, Check, ChevronDown, Lock, Moon, Sparkles, Sun } from 'lucide-react'
+import { useJoinWaitlist, useSeats } from '../api/launch'
 import ConfiaLogo from '../components/ConfiaLogo'
 import { AskScreen, CaptureDemo, Phone, SpacesScreen, TodayScreen } from '../components/landing/Screens'
-import { AskStage, FeatureTiles, Moments, Reveal, SortStage } from '../components/landing/Sections'
+import { AskStage, FeatureTiles, HowItWorks, Moments, Reveal, SortStage, type Step } from '../components/landing/Sections'
 
 // What a logged-out visitor sees at the home address (see auth/RequireAuth.tsx). One job: say what MyConfía is
 // in a line, show it working, and get them to try it. Everything shown in the phones is made-up sample data.
 
 const LINKEDIN = 'https://www.linkedin.com/company/myconfia/'
 const START = '/login?mode=signup'
+
+// Scrolls the page to a section. A plain #link did nothing on some phones: the page scrolls inside its own container, and the
+// arrow also sat under the hero's artwork, so the tap never reached it.
+function jumpTo(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+const STEPS: Step[] = [
+  { n: '1', t: 'Say it', d: 'Talk or type, as messy as it comes. It lands in the right space - Work, Family, a trip, anything you have made.', screen: <CaptureDemo still />, label: 'The chat screen after a note was filed' },
+  { n: '2', t: 'See it on your list', d: 'Overdue, today, urgent and upcoming. A filled bell means a reminder is set.', screen: <TodayScreen />, label: 'The Today screen with overdue and due to-dos' },
+  { n: '3', t: 'Find it in its space', d: 'Make a space for anything. Work keeps the meeting note and the report together; Family keeps the call to mom.', screen: <SpacesScreen />, label: 'The Spaces screen with four example spaces and a button to make a new one' },
+  { n: '4', t: 'Ask, and get the answer', d: 'Days later, ask about it and get the answer with the note it came from.', screen: <AskScreen />, label: 'Asking a question and getting an answer from your notes' },
+]
 
 function LinkedInIcon({ size = 18 }: { size?: number }) {
   return (
@@ -20,17 +34,88 @@ function LinkedInIcon({ size = 18 }: { size?: number }) {
   )
 }
 
-function CtaButtons({ className = '' }: { className?: string }) {
-  const { session } = useAuth()
+// The free seats are real: this is the number the backend counts (seats.py). While some are left the button says so; once they are
+// gone the same place becomes an email box for the waitlist. If the count cannot be read, the normal button shows and nothing is claimed.
+function WaitlistForm({ className = '' }: { className?: string }) {
+  const join = useJoinWaitlist()
+  const [email, setEmail] = useState('')
+  const [website, setWebsite] = useState('')   // hidden: only a bot fills it in
+  const [problem, setProblem] = useState('')
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    setProblem('')
+    join.mutate({ email: email.trim(), website }, { onError: () => setProblem('That did not go through. Check the address and try again.') })
+  }
+  if (join.isSuccess) {
+    return (
+      <p role="status" className={`inline-flex items-center gap-2 rounded-2xl bg-accent-soft px-4 py-3 text-[0.9375rem] font-medium text-text ${className}`}>
+        <Check size={18} strokeWidth={2.6} className="flex-shrink-0 text-success" /> You are on the list. We will email you when a seat opens.
+      </p>
+    )
+  }
   return (
-    <div className={`flex flex-wrap items-center gap-3 ${className}`}>
-      <Link to={session ? '/' : START} className="pressable inline-flex h-12 items-center gap-2 rounded-full bg-accent px-6 text-base font-semibold text-accent-contrast shadow-card hover:bg-accent-hover">
-        {session ? 'Open MyConfía' : 'Try it free'} <ArrowRight size={18} strokeWidth={2.4} />
-      </Link>
-      <a href={LINKEDIN} target="_blank" rel="noopener noreferrer" className="pressable inline-flex h-12 items-center gap-2 rounded-full border border-border-strong bg-bg-card px-5 text-base font-medium text-text">
-        <span className="text-[#0a66c2]"><LinkedInIcon /></span> Follow on LinkedIn
-      </a>
+    <form onSubmit={submit} className={`w-full max-w-md ${className}`}>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <label className="sr-only" htmlFor="waitlist-email">Your email</label>
+        <input
+          id="waitlist-email"
+          type="email"
+          required
+          autoComplete="email"
+          inputMode="email"
+          placeholder="you@email.com"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className="h-12 min-w-0 flex-1 rounded-full border border-border-strong bg-bg-card px-5 text-base text-text placeholder:text-text-faint focus:border-accent focus:outline-none"
+        />
+        <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={website} onChange={(e) => setWebsite(e.target.value)} className="hidden" />
+        <button type="submit" disabled={join.isPending} className="pressable inline-flex h-12 items-center justify-center gap-2 rounded-full bg-accent px-6 text-base font-semibold text-accent-contrast shadow-card hover:bg-accent-hover disabled:opacity-60">
+          {join.isPending ? 'Joining…' : 'Join the waitlist'}
+        </button>
+      </div>
+      {problem && <p role="alert" className="mt-2 text-sm text-danger">{problem}</p>}
+    </form>
+  )
+}
+
+function CtaButtons({ className = '', id }: { className?: string; id?: string }) {
+  const { session } = useAuth()
+  const { data: seats } = useSeats()
+  const full = !!seats?.configured && !seats.open && !session
+  const few = !!seats?.configured && seats.open
+  return (
+    <div id={id} className={`flex scroll-mt-24 flex-col gap-3 ${className.includes('justify-center') ? 'items-center' : 'items-start'} ${className}`}>
+      {full ? (
+        <>
+          <p className="text-[0.9375rem] font-medium text-text">All {seats!.cap} free seats are taken. Leave your email and we will tell you when one opens.</p>
+          <WaitlistForm />
+        </>
+      ) : (
+        <div className={`flex flex-wrap items-center gap-3 ${className.includes('justify-center') ? 'justify-center' : ''}`}>
+          <Link to={session ? '/' : START} className="pressable inline-flex h-12 items-center gap-2 rounded-full bg-accent px-6 text-base font-semibold text-accent-contrast shadow-card hover:bg-accent-hover">
+            {session ? 'Open MyConfía' : 'Try it free'} <ArrowRight size={18} strokeWidth={2.4} />
+          </Link>
+          <a href={LINKEDIN} target="_blank" rel="noopener noreferrer" className="pressable inline-flex h-12 items-center gap-2 rounded-full border border-border-strong bg-bg-card px-5 text-base font-medium text-text">
+            <span className="text-[#0a66c2]"><LinkedInIcon /></span> Follow on LinkedIn
+          </a>
+        </div>
+      )}
+      {few && !session && (
+        <p className="inline-flex items-center gap-2 text-sm font-semibold text-accent">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-accent" /> Only {seats!.left} free {seats!.left === 1 ? 'seat' : 'seats'} left
+        </p>
+      )}
     </div>
+  )
+}
+
+function NavStart() {
+  const { data: seats } = useSeats()
+  const full = !!seats?.configured && !seats.open
+  return full ? (
+    <button type="button" onClick={() => jumpTo('join')} className="pressable hidden h-10 items-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-contrast sm:inline-flex">Join the waitlist</button>
+  ) : (
+    <Link to={START} className="pressable hidden h-10 items-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-contrast sm:inline-flex">Try it free</Link>
   )
 }
 
@@ -76,7 +161,7 @@ export default function LandingPage() {
             <ConfiaLogo size={26} className="text-text" /> MyConfía
           </Link>
           <nav className="ml-auto flex items-center gap-1 sm:gap-2">
-            <a href="#how" className="pressable hidden rounded-full px-3 py-2 text-sm font-medium text-text-muted sm:block">How it works</a>
+            <a href="#how" onClick={(e) => { e.preventDefault(); jumpTo('how') }} className="pressable hidden rounded-full px-3 py-2 text-sm font-medium text-text-muted sm:block">How it works</a>
             <button
               type="button"
               onClick={toggle}
@@ -94,7 +179,7 @@ export default function LandingPage() {
             ) : (
               <>
                 <Link to="/login" className="pressable rounded-full px-3 py-2 text-sm font-medium text-text">Sign in</Link>
-                <Link to={START} className="pressable hidden h-10 items-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-contrast sm:inline-flex">Try it free</Link>
+                <NavStart />
               </>
             )}
           </nav>
@@ -120,7 +205,8 @@ export default function LandingPage() {
               to-dos, decisions and deadlines, and answers when you ask - from your own notes only.
             </p>
             <CtaButtons className="mt-8" />
-            <p className="mt-4 text-sm text-text-faint">Free to start. Works in your browser and installs on your phone.</p>
+            <p className="mt-4 text-sm text-text-faint">Free to start. Nothing to download: add it to your home screen and it opens like an app.</p>
+            <p className="mt-1.5 flex items-center gap-1.5 text-sm text-text-faint"><Lock size={13} strokeWidth={2.2} className="flex-shrink-0" /> Your notes are encrypted. We never train AI models on them.</p>
           </div>
 
           <div className="relative flex justify-center lg:justify-end">
@@ -131,14 +217,21 @@ export default function LandingPage() {
             </div>
           </div>
         </div>
-        <a href="#sort" className="relative mx-auto -mt-6 mb-8 flex w-fit flex-col items-center gap-1 text-sm font-medium text-text-muted lg:-mt-10">
+        <a
+          href="#sort"
+          onClick={(e) => {
+            e.preventDefault()
+            jumpTo('sort')
+          }}
+          className="pressable relative z-10 mx-auto -mt-6 mb-8 flex w-fit flex-col items-center gap-1 px-6 py-2 text-sm font-medium text-text-muted lg:-mt-10"
+        >
           Watch it sort a messy Monday
           <ChevronDown size={20} strokeWidth={2.2} className="animate-bounce text-accent" />
         </a>
       </section>
 
       {/* A messy head, sorted */}
-      <section id="sort" className="border-y border-border bg-bg-elevated">
+      <section id="sort" className="scroll-mt-14 border-y border-border bg-bg-elevated">
         <div className="mx-auto max-w-6xl px-5 py-16 lg:py-24">
           <Reveal>
             <p className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-accent">Sound familiar?</p>
@@ -156,30 +249,14 @@ export default function LandingPage() {
       </section>
 
       {/* Screens */}
-      <section id="how" className="border-t border-border bg-bg-elevated">
+      <section id="how" className="scroll-mt-14 border-t border-border bg-bg-elevated">
         <div className="mx-auto max-w-6xl px-5 py-16 lg:py-24">
           <p className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-accent">How it works</p>
           <h2 className="max-w-3xl text-3xl font-semibold leading-tight tracking-[-0.025em] sm:text-5xl" style={{ textWrap: 'balance' }}>
             Follow one message through the app.
           </h2>
 
-          <div className="no-scrollbar -mx-5 mt-12 flex snap-x snap-mandatory gap-8 overflow-x-auto px-5 pb-4 sm:mx-0 sm:grid sm:grid-cols-2 sm:gap-12 sm:overflow-visible sm:px-0 xl:grid-cols-4">
-            {[
-              { n: '1', t: 'Say it', d: 'Talk or type, as messy as it comes. It lands in Work, Family, Fitness - wherever it belongs.', screen: <CaptureDemo still /> , label: 'The chat screen after a note was filed' },
-              { n: '2', t: 'See it on your list', d: 'Overdue, today, urgent and upcoming. A filled bell means a reminder is set.', screen: <TodayScreen />, label: 'The Today screen with overdue and due to-dos' },
-              { n: '3', t: 'Find it in its space', d: 'Work keeps the meeting note and the report together. Family keeps the call to mom.', screen: <SpacesScreen />, label: 'The Spaces screen with five spaces' },
-              { n: '4', t: 'Ask, and get the answer', d: 'Days later, ask about it and get the answer with the note it came from.', screen: <AskScreen />, label: 'Asking a question and getting an answer from your notes' },
-            ].map((s) => (
-              <div key={s.n} className="flex w-[250px] flex-shrink-0 snap-center flex-col items-start text-left sm:w-auto sm:min-w-0 sm:flex-shrink">
-                <Phone scale={0.82} label={s.label}>{s.screen}</Phone>
-                <div className="mt-6 flex items-center gap-2.5">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-text text-sm font-semibold text-bg">{s.n}</span>
-                  <h3 className="text-lg font-semibold tracking-tight">{s.t}</h3>
-                </div>
-                <p className="mt-1.5 max-w-[17rem] leading-relaxed text-text-muted">{s.d}</p>
-              </div>
-            ))}
-          </div>
+          <HowItWorks steps={STEPS} />
         </div>
       </section>
 
@@ -226,8 +303,8 @@ export default function LandingPage() {
           <h2 className="text-4xl font-semibold leading-tight tracking-[-0.03em] sm:text-6xl" style={{ textWrap: 'balance' }}>
             Your next thought deserves better than a sticky note.
           </h2>
-          <p className="mt-4 max-w-lg text-lg text-text-muted">Say the first thing on your mind. Watch where it goes. Free to start, and it installs on your phone.</p>
-          <CtaButtons className="mt-8 justify-center" />
+          <p className="mt-4 max-w-lg text-lg text-text-muted">Say the first thing on your mind. Watch where it goes. Free to start, nothing to download: add it to your home screen and it opens like an app.</p>
+          <CtaButtons id="join" className="mt-8 justify-center" />
         </div>
       </section>
 

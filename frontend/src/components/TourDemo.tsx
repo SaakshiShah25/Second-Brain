@@ -8,9 +8,9 @@ import { Bell, Briefcase, CircleHelp, Dumbbell, Home, Lock, NotebookText, Smile,
 export type DemoKind = 'log' | 'ask' | 'today' | 'spaces' | 'settings'
 
 // One story runs through every step (the same one as the welcome page): a Monday team-sync note, then the question, the to-dos it made, the spaces.
-const NOTE = 'Team sync with Priya and Nina. Launch meeting moved to Friday at 3. Nina is worried the budget will not stretch. I need to send Priya the report before then. Also call the plumber about the tap tomorrow morning.'
+const NOTE = 'Team sync with Priya and Anita. Launch meeting moved to Friday at 3. Anita is worried the budget will not stretch. I need to send Priya the report before then. Also call the plumber about the tap tomorrow morning.'
 const QUESTION = 'What is happening with the launch?'
-const ANSWER = 'The launch meeting moved to Friday at 3 pm. Nina is worried the budget will not stretch, and you still need to send Priya the report.'
+const ANSWER = 'The launch meeting moved to Friday at 3 pm. Anita is worried the budget will not stretch, and you still need to send Priya the report.'
 const SOURCE = 'Team sync, launch meeting'
 
 const WORK = '#3477c9'
@@ -204,7 +204,7 @@ function ChatDemo({ kind }: { kind: 'log' | 'ask' }) {
 
       {phase === 'done' && kind === 'log' && (
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-bg-card px-3 py-3" style={{ animation: 'fade-in 0.3s ease-out' }}>
-          <Section color={WORK} Icon={Briefcase} name="Work" points={['Launch meeting moved to Friday at 3 pm', 'Nina is worried the budget will not stretch']} tasks={[{ text: 'Send Priya the report', when: 'Friday' }]} />
+          <Section color={WORK} Icon={Briefcase} name="Work" points={['Launch meeting moved to Friday at 3 pm', 'Anita is worried the budget will not stretch']} tasks={[{ text: 'Send Priya the report', when: 'Friday' }]} />
           <Section color={HOME} Icon={Home} name="Home" tasks={[{ text: 'Call the plumber about the tap', when: 'Tomorrow, 9:00 AM' }]} />
         </div>
       )}
