@@ -131,6 +131,8 @@ function ListBlock({
           <input
             defaultValue={list.name}
             aria-label={`Rename ${list.name}`}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            enterKeyHint="done"
             onBlur={(e) => {
               const name = e.target.value.trim()
               if (!name || name === list.name) return (e.target.value = list.name)

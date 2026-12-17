@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
-import { ArrowRight, BookMarked, Check, ChevronDown, Lock, Moon, Sparkles, Sun } from 'lucide-react'
+import { ArrowRight, BookMarked, Check, ChevronDown, Moon, Sparkles, Sun } from 'lucide-react'
 import { useJoinWaitlist, useSeats } from '../api/launch'
 import ConfiaLogo from '../components/ConfiaLogo'
 import { AskScreen, CaptureDemo, Phone, SpacesScreen, TodayScreen } from '../components/landing/Screens'
@@ -205,8 +205,6 @@ export default function LandingPage() {
               to-dos, decisions and deadlines, and answers when you ask - from your own notes only.
             </p>
             <CtaButtons className="mt-8" />
-            <p className="mt-4 text-sm text-text-faint">Free to start. Nothing to download: add it to your home screen and it opens like an app.</p>
-            <p className="mt-1.5 flex items-center gap-1.5 text-sm text-text-faint"><Lock size={13} strokeWidth={2.2} className="flex-shrink-0" /> Your notes are encrypted. We never train AI models on them.</p>
           </div>
 
           <div className="relative flex justify-center lg:justify-end">

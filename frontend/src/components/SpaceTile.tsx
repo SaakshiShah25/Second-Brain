@@ -1,4 +1,4 @@
-import { FileText, NotebookText } from 'lucide-react'
+import { FileText, ListChecks, NotebookText } from 'lucide-react'
 import type { Interaction, Task } from '../api/types'
 import { getInitiativeStyle, initiativeBadgeStyle } from '../lib/initiativeStyle'
 import { isOverdue, todayIso } from '../lib/items'
@@ -19,7 +19,7 @@ export function spaceStats(items: Task[], now: Date = new Date()) {
 }
 
 /** One space as a square tile: its name, and at a glance how many to-dos are pending, overdue, due today or urgent. */
-export default function SpaceTile({ initiative, notes, items, onOpen }: { initiative: Ini; notes: Interaction[]; items: Task[]; onOpen: () => void }) {
+export default function SpaceTile({ initiative, notes, items, lists = 0, onOpen }: { initiative: Ini; notes: Interaction[]; items: Task[]; lists?: number; onOpen: () => void }) {
   const style = getInitiativeStyle(initiative)
   const name = initiative?.name ?? 'Others'
   const s = spaceStats(items)
@@ -43,7 +43,7 @@ export default function SpaceTile({ initiative, notes, items, onOpen }: { initia
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${name}: ${s.pending} pending, ${s.overdue} overdue, ${s.urgent} urgent, ${s.dueToday} due today`}
+      aria-label={`${name}: ${s.pending} pending, ${s.overdue} overdue, ${s.urgent} urgent, ${s.dueToday} due today${notes.length ? `, ${notes.length} notes` : ''}${lists ? `, ${lists} lists` : ''}`}
       className="pressable relative flex h-full min-h-[10.5rem] w-full flex-col overflow-hidden rounded-3xl border border-border bg-bg-card p-3.5 text-left shadow-card"
       style={style ? { backgroundImage: `linear-gradient(160deg, ${tint(style.color, 14)}, transparent 62%)` } : undefined}
     >
@@ -68,10 +68,21 @@ export default function SpaceTile({ initiative, notes, items, onOpen }: { initia
             <span className="text-[1.75rem] font-bold tracking-tight">{s.pending}</span>
             <span className="ml-1 text-[0.8125rem] text-text-muted">pending</span>
           </span>
-          {notes.length > 0 && (
-            <span className="flex items-center gap-1 pb-0.5 text-[0.75rem] text-text-faint">
-              <NotebookText size={13} strokeWidth={2} />
-              {notes.length}
+          {/* What else is inside, so a space that only holds lists (or notes) never looks empty. */}
+          {(notes.length > 0 || lists > 0) && (
+            <span className="flex items-center gap-2.5 pb-0.5 text-[0.75rem] text-text-faint">
+              {notes.length > 0 && (
+                <span className="flex items-center gap-1" title={`${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`}>
+                  <NotebookText size={13} strokeWidth={2} />
+                  {notes.length}
+                </span>
+              )}
+              {lists > 0 && (
+                <span className="flex items-center gap-1" title={`${lists} ${lists === 1 ? 'list' : 'lists'}`}>
+                  <ListChecks size={13} strokeWidth={2} />
+                  {lists}
+                </span>
+              )}
             </span>
           )}
         </span>

@@ -90,7 +90,8 @@ const THOUGHTS: Thought[] = [
 function panel(space: number, wide: boolean) {
   return wide
     ? { left: 1 + space * 25, top: 4, width: 23.5, height: 88 }
-    : { left: 2 + (space % 2) * 49.5, top: space < 2 ? 1.5 : 50, width: 47.5, height: 45 }
+    // equal edges all round: the same small margin top, bottom and sides, and the same gap between the four
+    : { left: 1.6 + (space % 2) * 49.3, top: space < 2 ? 1.3 : 50.7, width: 47.5, height: 48 }
 }
 function slot(space: number, row: number, wide: boolean): [number, number] {
   const p = panel(space, wide)
@@ -483,42 +484,39 @@ export function HowItWorks({ steps }: { steps: Step[] }) {
         ))}
       </div>
 
-      {/* Phones only: a quiet control row UNDER the screen (never on top of it): back, the dots, and a "Next" pill whose arrow
-          nudges gently - enough to say "there is more", not enough to pull the eye off the screen being shown. */}
+      {/* Phones only: back and next sit on the two sides of the screen, level with its middle, so nobody has to scroll down to
+          find them. The dots and "Step 2 of 4" stay quietly underneath. */}
+      <button
+        type="button"
+        onClick={() => go(at - 1)}
+        aria-label={at > 0 ? `Back: ${steps[at - 1].t}` : 'Back'}
+        disabled={at === 0}
+        className={`absolute left-0 top-[254px] z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border-strong bg-bg-card/90 text-text-muted shadow-card backdrop-blur sm:hidden ${at === 0 ? 'invisible' : ''}`}
+      >
+        <ChevronLeft size={20} strokeWidth={2.4} />
+      </button>
+      <button
+        type="button"
+        onClick={() => go(at + 1)}
+        aria-label={at < last ? `Next: ${steps[at + 1].t}` : 'Next'}
+        disabled={at >= last}
+        className={`absolute right-0 top-[254px] z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-accent text-accent-contrast shadow-card sm:hidden ${at >= last ? 'invisible' : ''}`}
+      >
+        <ChevronRight size={20} strokeWidth={2.6} className="step-hint" />
+      </button>
       <div className="mt-1 flex flex-col items-center gap-2 sm:hidden">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => go(at - 1)}
-            aria-label={at > 0 ? `Back: ${steps[at - 1].t}` : 'Back'}
-            disabled={at === 0}
-            className={`flex h-9 w-9 items-center justify-center rounded-full border border-border-strong text-text-muted ${at === 0 ? 'invisible' : ''}`}
-          >
-            <ChevronLeft size={18} strokeWidth={2.4} />
-          </button>
-          <div className="flex items-center gap-2" role="tablist" aria-label="Steps">
-            {steps.map((s, k) => (
-              <button
-                key={s.n}
-                type="button"
-                role="tab"
-                aria-selected={k === at}
-                aria-label={`Step ${s.n}: ${s.t}`}
-                onClick={() => go(k)}
-                className={`h-2 rounded-full transition-all ${k === at ? 'w-6 bg-accent' : 'w-2 bg-border-strong'}`}
-              />
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => go(at + 1)}
-            aria-label={at < last ? `Next: ${steps[at + 1].t}` : 'Next'}
-            disabled={at >= last}
-            className={`flex h-9 items-center gap-0.5 rounded-full bg-accent-soft pl-3.5 pr-2.5 text-sm font-semibold text-accent ${at >= last ? 'invisible' : ''}`}
-          >
-            Next
-            <ChevronRight size={17} strokeWidth={2.6} className="step-hint" />
-          </button>
+        <div className="flex items-center gap-2" role="tablist" aria-label="Steps">
+          {steps.map((s, k) => (
+            <button
+              key={s.n}
+              type="button"
+              role="tab"
+              aria-selected={k === at}
+              aria-label={`Step ${s.n}: ${s.t}`}
+              onClick={() => go(k)}
+              className={`h-2 rounded-full transition-all ${k === at ? 'w-6 bg-accent' : 'w-2 bg-border-strong'}`}
+            />
+          ))}
         </div>
         <p className="text-[0.8125rem] text-text-faint">{`Step ${at + 1} of ${steps.length}`}</p>
       </div>

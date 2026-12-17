@@ -64,6 +64,13 @@ export default function AddToSpace({ spaceId, spaceName, kind: fixedKind }: { sp
       </button>
       {open && (
         <Sheet onClose={busy ? undefined : close} title={fixedKind ? `${TITLE[fixedKind]} · ${spaceName}` : `Add to ${spaceName}`}>
+          {/* a real form, so the keyboard's Go / Enter key does the same as the button */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void save()
+            }}
+          >
           {!fixedKind && <Segmented
             className="mb-4"
             value={kind}
@@ -80,13 +87,14 @@ export default function AddToSpace({ spaceId, spaceName, kind: fixedKind }: { sp
           {kind === 'note' ? (
             <Textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder={COPY[kind].placeholder} autoFocus />
           ) : (
-            <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={COPY[kind].placeholder} autoFocus />
+            <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={COPY[kind].placeholder} enterKeyHint="done" autoFocus />
           )}
           {COPY[kind].hint && <p className="mt-2 text-[0.8125rem] text-text-faint">{COPY[kind].hint}</p>}
           {error && <p className="mt-2 text-[0.8125rem] text-danger">{error}</p>}
-          <Button variant="primary" block className="mt-4" onClick={save} disabled={!text.trim() || busy}>
+          <Button type="submit" variant="primary" block className="mt-4" disabled={!text.trim() || busy}>
             {busy ? 'Adding…' : kind === 'list' ? 'Create list' : 'Add'}
           </Button>
+          </form>
         </Sheet>
       )}
     </>

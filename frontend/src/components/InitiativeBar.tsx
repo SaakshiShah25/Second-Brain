@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, ListFilter, Search, SlidersHorizontal } from 'lucide-react'
-import { useInitiatives } from '../api/initiatives'
+import { hasCustomSpaceOrder, useInitiatives } from '../api/initiatives'
+import { useLists } from '../api/lists'
+import { taskInitiativeId } from '../lib/taskOptions'
 import { getInitiativeStyle } from '../lib/initiativeStyle'
 import { fold } from '../lib/search'
 import { spaceScores } from '../lib/frecency'
@@ -20,6 +22,7 @@ export default function InitiativeBar({ counts, search, hideChips = false, scope
   const { data: initiatives } = useInitiatives()
   const { data: notes } = useNotes()
   const { data: taskData } = useTasks('all')
+  const { data: allLists } = useLists()
   const [filter, setFilter] = useInitiativeFilter(scope)
   const [managing, setManaging] = useState(false)
   const [picking, setPicking] = useState(false)
@@ -42,6 +45,16 @@ export default function InitiativeBar({ counts, search, hideChips = false, scope
     setPickQuery('')
   }
   const scores = spaceScores(notes, taskData?.tasks)
+  // The chips: spaces that hold something (a note, a to-do, a list) come first and the empty ones after, each group
+  // in its existing order. Once the person has ordered their spaces themselves, that order is respected as it is.
+  const filled = new Set<number>()
+  for (const n of notes ?? []) if (n.initiative_id) filled.add(n.initiative_id)
+  for (const t of taskData?.tasks ?? []) {
+    const id = taskInitiativeId(t)
+    if (id) filled.add(id)
+  }
+  for (const l of allLists ?? []) if (l.initiative_id) filled.add(l.initiative_id)
+  const chipSpaces = hasCustomSpaceOrder() ? (initiatives ?? []) : [...(initiatives ?? [])].sort((a, b) => Number(filled.has(b.id)) - Number(filled.has(a.id)))
   const rows = [
     { key: 'all', value: null as number | null, name: 'All spaces', style: null, count: undefined as number | undefined },
     // Most used first: how often and how recently notes and to-dos were added to each (lib/frecency.ts). Spaces with
@@ -78,7 +91,7 @@ export default function InitiativeBar({ counts, search, hideChips = false, scope
         <Chip data-space="all" active={filter === null} onClick={() => setFilter(null)}>
           All
         </Chip>
-        {initiatives?.map((i) => {
+        {chipSpaces.map((i) => {
           const style = getInitiativeStyle(i)
           return (
             <Chip key={i.id} data-space={i.id} active={filter === i.id} color={style?.color} onClick={() => setFilter(i.id)}>

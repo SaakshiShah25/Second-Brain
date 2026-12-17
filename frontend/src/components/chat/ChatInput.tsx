@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowUp, AtSign, Loader2, MapPin, Mic, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
 import CategoryBubbles from '../CategoryBubbles'
 import VoiceAlert from './VoiceAlert'
@@ -105,14 +105,37 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
   // the bar visibly jumping one frame per keystroke. overflowY is only
   // switched to auto once content genuinely exceeds the cap, so a
   // single-line field never shows a reserved scrollbar track.
-  useLayoutEffect(() => {
+  const resize = useCallback(() => {
     const el = textareaRef.current
     if (!el) return
+    // Empty: one line, always. The placeholder must not be measured - while the page is still laying out (or the
+    // font is loading) it can wrap, which left the bar tall and its text misplaced until a refresh or a tap.
+    if (!el.value) {
+      el.style.height = 'auto'
+      el.style.overflowY = 'hidden'
+      return
+    }
     el.style.height = '0px'
     const overflowing = el.scrollHeight > MAX_HEIGHT
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`
     el.style.overflowY = overflowing ? 'auto' : 'hidden'
-  }, [value, isRecording])
+  }, [])
+  useLayoutEffect(resize, [resize, value, isRecording])
+  // Measure again whenever the box's width settles or the fonts arrive.
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    let width = el.clientWidth
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      if (el.clientWidth !== width) { // only a change of width matters; our own height changes must not loop
+        width = el.clientWidth
+        resize()
+      }
+    }) : null
+    ro?.observe(el)
+    void document.fonts?.ready.then(resize)
+    return () => ro?.disconnect()
+  }, [resize, isRecording])
 
   // The clock only runs while actually recording: time spent paused isn't counted.
   const accumulatedMs = useRef(0)

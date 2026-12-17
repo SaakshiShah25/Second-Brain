@@ -329,7 +329,7 @@ Only the first message makes spaces on its own: later notes ask "File this under
 Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upcoming / Anytime / All) and the Overdue / Today / This week cards drop by one straight away. Un-tick it and they go back up.
 
 ### Landing page (phone and laptop)
-- **Phone width (open `/welcome` signed out):** "Follow one message through the app" shows **one** screen at a time. Nothing sits on top of the screen: under the text is a row with a Back button (from step 2), the dots and an orange **Next** pill whose arrow nudges gently; "Step 1 of 4" is below. Tapping Next or a dot moves on; swiping works too. Next is hidden on step 4. On a laptop all four screens sit in a row with no controls.
+- **Phone width (open `/welcome` signed out):** "Follow one message through the app" shows **one** screen at a time. A round **Back** button (from step 2) sits on the left of the phone and an orange **Next** button on the right, level with the middle of the screen, so nothing needs a scroll; the dots and "Step 1 of 4" are below it. Tapping Next or a dot moves on; swiping works too. Next is hidden on step 4. On a laptop all four screens sit in a row with no controls.
 - **Down arrow under the hero ("Watch it sort a messy Monday"):** tapping it scrolls smoothly to the "Sound familiar?" section, with its heading fully visible under the top bar (also the **How it works** link in the top bar on a laptop).
 - **Sorted view:** after the thoughts sort into spaces they stay about 5 seconds, then the first to-do is ticked and the result stays about 6 more seconds before the mess returns.
 - **Names:** the sample people are Priya, Anita and Raj (no "Nina") on the landing page and in the tour (Settings > Help > Take the tour again).
@@ -339,3 +339,13 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 
 ### Adding to a list or to-do on a phone (space page)
 - Open a space on a phone, tap **+** on To-dos (or the small **+** on a list), then **tap the box and type straight away** - no need to close and reopen. Add two or three in a row; the box stays open on a list. The page must not jump or hide the top of the section while the box opens.
+
+### Fixes of Dec 17 (phone)
+1. **Home's box is slim from the first moment**: open MyConfía fresh (also after a cold start). The "Log a note or ask anything" box is one line tall, the placeholder sits centred, and nothing needs a refresh or a tap to straighten it.
+2. **Keyboard Go / Enter creates**: in a space, Lists > + > type a name > tap **Go** on the keyboard. The list is created, same as the button. Same for Add a to-do and Add a note. Renaming a space or a list: Go finishes the edit.
+3. **Chips at the foot of Today**: spaces with something in them (a note, a to-do or a list) come first, the empty ones after. Once you have dragged your spaces into an order on the Spaces page, the chips follow your order instead.
+4. **A space that only has lists**: its tile on Spaces shows a list icon with the number (and a note icon for notes), so it never looks empty.
+5. **Due and reminder**: for a to-do due today with 9:00 AM already gone, "On the day, 9:00 AM" is greyed out ("Already passed"). Tap **At a date and time**: the day is today and the time is the next whole hour (tomorrow 9:00 after 11 pm), so "Remind me ..." is ready without further changes.
+
+- **Landing top (phone):** under the "Try it free" button there is only the seat line ("Only N free seats left"); the "Free to start..." and "Your notes are encrypted..." lines are no longer there (the privacy statement is in the "Yours alone" tile further down).
+- **"Sorted into the right spaces" box (phone):** the four space panels have the same small margin on top, bottom and both sides, and the same gap between them.

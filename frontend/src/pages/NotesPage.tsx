@@ -340,6 +340,7 @@ export default function NotesPage() {
               initiative={b.initiative}
               notes={groups.get(b.id)?.notes ?? []}
               items={itemGroups.get(b.id) ?? []}
+              lists={labelGroups.get(b.id)?.length ?? 0}
               onOpen={() => {
                 setFilter(b.id === 0 ? -1 : b.id)
                 document.getElementById('app-scroll')?.scrollTo({ top: 0 })
