@@ -310,7 +310,7 @@ questions, and reminders timed to an individual task's own due time (reminders a
 
 ### Free seats and the waitlist (needs `scripts/migration_53_seats.sql`)
 1. Admin > Launch shows "0 of 25" (or the real number), no test accounts in any list, and no red "Seats are not being counted" banner. If the banner shows, run the migration.
-2. Landing page (signed out): "Try it free" with "Only N free seats left", where N is 25 minus Launch's "taken".
+2. Landing page (signed out): "Try it free" with "Limited free spots" (no number is shown). After the last seat is taken it reads "All free spots are taken" and shows the waitlist form.
 3. Sign up with a brand-new real email and open the app: it works, Launch shows the person as seat N in the order joined, and "taken" goes up by one. Signing out and in again does NOT take a second seat.
 4. An account that existed before the launch, and a `.local` / `example.com` test account, open the app without taking a seat.
 5. Set `SEAT_CAP` to the number taken (or below) and redeploy: the landing page shows "All N free seats are taken" with an email box instead of the button. Enter an address: "You are on the list", and it appears in Launch > Waitlist. Entering it again does not duplicate it.
@@ -365,5 +365,5 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 4. **A space that only has lists**: its tile on Spaces shows a list icon with the number (and a note icon for notes), so it never looks empty.
 5. **Due and reminder**: for a to-do due today with 9:00 AM already gone, "On the day, 9:00 AM" is greyed out ("Already passed"). Tap **At a date and time**: the day is today and the time is the next whole hour (tomorrow 9:00 after 11 pm), so "Remind me ..." is ready without further changes.
 
-- **Landing top (phone):** under the "Try it free" button there is only the seat line ("Only N free seats left"); the "Free to start..." and "Your notes are encrypted..." lines are no longer there (the privacy statement is in the "Yours alone" tile further down).
+- **Landing top (phone):** under the "Try it free" button there is only the seat line ("Limited free spots"); the "Free to start..." and "Your notes are encrypted..." lines are no longer there (the privacy statement is in the "Yours alone" tile further down).
 - **"Sorted into the right spaces" box (phone):** the four space panels have the same small margin on top, bottom and both sides, and the same gap between them.

@@ -36,7 +36,7 @@ function LinkedInIcon({ size = 18 }: { size?: number }) {
   )
 }
 
-// The free seats are real: this is the number the backend counts (seats.py). While some are left the button says so; once they are
+// The free seats are real: this is the number the backend counts (seats.py). While some are left the page says "Limited free spots" (never the number); once they are
 // gone the same place becomes an email box for the waitlist. If the count cannot be read, the normal button shows and nothing is claimed.
 function WaitlistForm({ className = '' }: { className?: string }) {
   const join = useJoinWaitlist()
@@ -89,7 +89,7 @@ function CtaButtons({ className = '', id }: { className?: string; id?: string })
     <div id={id} className={`flex scroll-mt-24 flex-col gap-3 ${className.includes('justify-center') ? 'items-center' : 'items-start'} ${className}`}>
       {full ? (
         <>
-          <p className="text-[0.9375rem] font-medium text-text">All {seats!.cap} free seats are taken. Leave your email and we will tell you when one opens.</p>
+          <p className="text-[0.9375rem] font-medium text-text">All free spots are taken. Leave your email and we will tell you when one opens.</p>
           <WaitlistForm />
         </>
       ) : (
@@ -104,7 +104,7 @@ function CtaButtons({ className = '', id }: { className?: string; id?: string })
       )}
       {few && !session && (
         <p className="inline-flex items-center gap-2 text-sm font-semibold text-accent">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-accent" /> Only {seats!.left} free {seats!.left === 1 ? 'seat' : 'seats'} left
+          <span className="h-2 w-2 animate-pulse rounded-full bg-accent" /> Limited free spots
         </p>
       )}
     </div>
