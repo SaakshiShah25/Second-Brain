@@ -929,6 +929,41 @@ def set_feedback_status(feedback_id: int, body: dict, _: str = Depends(require_a
     return {"ok": True}
 
 
+# Sources that are the owner looking at their own page (open the link with ?src=me): never counted.
+_OWN_SOURCES = {"me", "test", "owner"}
+_FUNNEL_STEPS = ("landing", "try", "cta", "login", "signup_start")
+
+
+def _funnel(events: list, real: dict, now: datetime) -> dict:
+    """How many different people got how far: opened the landing page, tapped a button, opened sign-in, started signing up, and
+    how many real accounts were made. Per day for a week, in total for 30 days, and by where the link was shared."""
+    ticks = [e for e in events if e["kind"] == "funnel" and e["name"] in _FUNNEL_STEPS
+             and (e.get("detail") or {}).get("src", "") not in _OWN_SOURCES and (e.get("detail") or {}).get("v")]
+
+    def distinct(rows, step):
+        return len({(r["detail"]["v"]) for r in rows if r["name"] == step})
+
+    def accounts_since(iso):
+        return sum(1 for a in real.values() if (a["created_at"] or "") >= iso)
+
+    since30 = (now - timedelta(days=30)).isoformat()
+    totals = {step: distinct(ticks, step) for step in _FUNNEL_STEPS}
+    totals["accounts"] = accounts_since(since30)
+    days = []
+    for back in range(6, -1, -1):
+        day = (now - timedelta(days=back)).date().isoformat()
+        rows = [e for e in ticks if e["created_at"][:10] == day]
+        days.append({"day": day, **{step: distinct(rows, step) for step in _FUNNEL_STEPS},
+                     "accounts": sum(1 for a in real.values() if (a["created_at"] or "")[:10] == day)})
+    by_src = defaultdict(list)
+    for e in ticks:
+        by_src[e["detail"].get("src") or "(no source)"].append(e)
+    sources = sorted(({"src": k, "landing": distinct(v, "landing"), "cta": distinct(v, "cta"), "signup_start": distinct(v, "signup_start")}
+                      for k, v in by_src.items()), key=lambda r: -r["landing"])[:12]
+    first = min((e["created_at"] for e in ticks), default=None)
+    return {"totals": totals, "days": days, "sources": sources, "since": first}
+
+
 def _launch(tz: int = 0) -> dict:
     """The launch tab: who has taken a free seat, how they are getting on, who is waiting, and anyone not accounted for. Every
     person who signs up lands in exactly one list here, so nobody can go missing. Test accounts are left out of all of it."""
@@ -1019,6 +1054,7 @@ def _launch(tz: int = 0) -> dict:
                  "admitted_at": w.get("admitted_at")}
                 for w in sorted(wait, key=lambda w: w["created_at"], reverse=True)]
     return {
+        "funnel": _funnel(events, real, now),
         "setup": {"ready": problem is None, "problem": problem, "enforced": seats.enforced(), "alert_email": bool(observability.alert_email())},
         "seats": {"cap": cap, "used": used, "left": max(0, cap - used), "open": used < cap},
         "began": began,

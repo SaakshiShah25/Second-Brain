@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { getAuthProviders, supabase } from '../lib/supabase'
+import { track } from '../lib/track'
 import { useAuth } from '../auth/AuthContext'
 import Button from '../components/Button'
 import ConfiaLogo from '../components/ConfiaLogo'
@@ -18,6 +19,9 @@ export default function LoginPage() {
   useEffect(() => {
     getAuthProviders().then((p) => setGoogleEnabled(!!p.google))
   }, [])
+  useEffect(() => {
+    if (!sessionLoading && !session) track('login')
+  }, [sessionLoading, session])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
@@ -64,6 +68,7 @@ export default function LoginPage() {
   }
 
   async function handleGoogleSignIn() {
+    track('signup_start')
     setError(null)
     setGoogleSubmitting(true)
     const { error } = await supabase.auth.signInWithOAuth({
@@ -87,6 +92,7 @@ export default function LoginPage() {
         const { error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) throw error
       } else if (mode === 'signup') {
+        track('signup_start')
         // Without this, Supabase falls back to whatever "Site URL" is
         // configured in its dashboard - which can drift out of date (a
         // stale localhost:3000 from early development, in this app's

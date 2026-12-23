@@ -340,6 +340,24 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 ### Adding to a list or to-do on a phone (space page)
 - Open a space on a phone, tap **+** on To-dos (or the small **+** on a list), then **tap the box and type straight away** - no need to close and reopen. Add two or three in a row; the box stays open on a list. The page must not jump or hide the top of the section while the box opens.
 
+### Visitors count (Dec 23)
+1. Open the live landing page in a private window as `/?src=test1` (not `me`). In Admin > Launch the **Visitors** card shows 1 visited and `test1` under "Where they came from" within a minute.
+2. Tap **Try it free**: "Tapped" goes up by 1. On the sign-in page: "Sign-in" goes up. Press Create account or Google: "Started" goes up. Reload the landing page: still 1 (each visitor counts once).
+3. Open the page as `/?src=me`: nothing is counted. Open it on localhost: nothing is counted.
+4. Signed-in people opening the landing page are not counted.
+
+### Try it on the landing page (Dec 23)
+1. Signed out, open the landing page. Right under the top section there is a "Try it, no sign-up" box with three example sentences.
+2. Tap "Remind me to call mom tonight at 8": the button shows "Filing it…", then one row appears: To-do "Call mom", a bell chip "Today, 8:00 pm", and a "Family" chip. "Nothing was saved" shows with a link to create an account.
+3. Type "Met Rohan, he will send the proposal next week. Also buy milk tomorrow morning": two rows (a note, and a to-do for tomorrow). Type "hello": "That did not look like something to remember."
+4. Check no account or note was created (Admin > Users unchanged). Sending 9 tries within an hour shows "That is plenty of tries for now".
+5. When all free seats are taken, the link under the result reads "Join the waitlist to keep it". In Admin > Launch > Visitors the "Tried the sentence box" line counts each visitor once.
+
+### Fixes of Dec 18
+1. **Home placeholder never wraps**: on a narrow phone the Home box shows "Log a note or ask" on one line, not cut in two.
+2. **Creating a list shows progress**: Lists > + > name > Create list. While it is being made the button shows a spinner and "Creating list…", and the name field is locked. Then the sheet closes.
+3. **Admin > Launch**: no red "Seats are not being counted yet" box once `scripts/migration_53_seats.sql` (the current file, with `admitted_at`) has been run.
+
 ### Fixes of Dec 17 (phone)
 1. **Home's box is slim from the first moment**: open MyConfía fresh (also after a cold start). The "Log a note or ask anything" box is one line tall, the placeholder sits centred, and nothing needs a refresh or a tap to straighten it.
 2. **Keyboard Go / Enter creates**: in a space, Lists > + > type a name > tap **Go** on the keyboard. The list is created, same as the button. Same for Add a to-do and Add a note. Renaming a space or a list: Go finishes the edit.

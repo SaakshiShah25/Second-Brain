@@ -11,6 +11,7 @@ import {
   useAdminOverview,
   useSetFeedbackStatus,
   type AdminIssue,
+  type AdminLaunch,
   type AdminMonth,
   type AdminOverview,
   type AdminPerson,
@@ -620,6 +621,49 @@ function downloadCsv(name: string, rows: (string | number | boolean | null | und
   URL.revokeObjectURL(url)
 }
 
+function Funnel({ f }: { f: AdminLaunch['funnel'] }) {
+  const t = f.totals
+  const steps: [string, number][] = [
+    ['Opened the landing page', t.landing],
+    ['Tried the sentence box', t.try],
+    ['Tapped "Try it free" or the waitlist', t.cta],
+    ['Opened sign-in', t.login],
+    ['Started signing up', t.signup_start],
+    ['Accounts created (30 days)', t.accounts],
+  ]
+  const top = Math.max(1, t.landing)
+  return (
+    <Card icon={Gauge} title="Visitors, last 30 days">
+      {t.landing === 0 && t.login === 0 ? (
+        <p className="text-[0.875rem] leading-snug text-text-muted">No visits counted yet. Share the link as <span className="font-mono">/?src=linkedin-post1</span> to see where people come from. Open it as <span className="font-mono">?src=me</span> to look at it yourself without counting.</p>
+      ) : (
+        <ul className="flex flex-col gap-2.5">
+          {steps.map(([label, n]) => (
+            <li key={label}>
+              <div className="flex items-baseline justify-between text-[0.875rem]"><span className="text-text-muted">{label}</span><span className="font-semibold tabular-nums">{n}</span></div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-bg-hover"><div className="h-full rounded-full bg-accent" style={{ width: `${Math.min(100, (n / top) * 100)}%` }} /></div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-[0.75rem] leading-snug text-text-faint">Each visitor counts once per step (a random id in their browser; no name, address or account is kept). Accounts created is every real new account, however they found you.</p>
+      <p className="mt-3 text-[0.8125rem] font-medium">Last 7 days</p>
+      <div className="mt-1 overflow-x-auto"><table className="w-full text-left text-[0.8125rem] tabular-nums">
+        <thead className="text-text-faint"><tr><th className="py-1 pr-3 font-medium">Day</th><th className="pr-3 font-medium">Visited</th><th className="pr-3 font-medium">Tapped</th><th className="pr-3 font-medium">Sign-in</th><th className="pr-3 font-medium">Started</th><th className="font-medium">Accounts</th></tr></thead>
+        <tbody>{f.days.map((d) => (<tr key={d.day} className="border-t border-border"><td className="py-1 pr-3 text-text-muted">{d.day.slice(5)}</td><td className="pr-3">{d.landing}</td><td className="pr-3">{d.cta}</td><td className="pr-3">{d.login}</td><td className="pr-3">{d.signup_start}</td><td>{d.accounts}</td></tr>))}</tbody>
+      </table></div>
+      {f.sources.length > 0 && (
+        <>
+          <p className="mt-4 text-[0.8125rem] font-medium">Where they came from</p>
+          <ul className="mt-1 flex flex-col divide-y divide-border text-[0.8125rem]">
+            {f.sources.map((s) => (<li key={s.src} className="flex items-baseline justify-between gap-3 py-1.5"><span className="truncate font-mono text-text-muted">{s.src}</span><span className="shrink-0 tabular-nums">{s.landing} visited · {s.cta} tapped · {s.signup_start} started</span></li>))}
+          </ul>
+        </>
+      )}
+    </Card>
+  )
+}
+
 function Launch() {
   const { data: l, isLoading } = useAdminLaunch()
   const admit = useAdmitWaitlist()
@@ -642,6 +686,7 @@ function Launch() {
         </p>
       )}
       {!l.setup.enforced && <Empty>The seat limit is switched off (SEAT_CAP is 0), so everyone can sign up.</Empty>}
+      <div className="mb-4"><Funnel f={l.funnel} /></div>
       <div className="mb-4 grid grid-cols-2 gap-3">
         <Tile value={`${l.seats.used} of ${l.seats.cap}`} label="Free seats taken" tone={full ? 'text-danger' : ''} sub={full ? 'Full: the landing page shows the waitlist' : `${l.seats.left} left, shown live on the landing page`} />
         <Tile value={l.today.seats} label="Joined today" sub={`${l.today.waitlist} on the waitlist today`} />

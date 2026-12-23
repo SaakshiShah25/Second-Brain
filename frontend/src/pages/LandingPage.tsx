@@ -1,10 +1,12 @@
-import { useLayoutEffect, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { track } from '../lib/track'
 import { ArrowRight, BookMarked, Check, ChevronDown, Moon, Sparkles, Sun } from 'lucide-react'
 import { useJoinWaitlist, useSeats } from '../api/launch'
 import ConfiaLogo from '../components/ConfiaLogo'
 import { AskScreen, CaptureDemo, Phone, SpacesScreen, TodayScreen } from '../components/landing/Screens'
+import TryBox from '../components/landing/TryBox'
 import { AskStage, FeatureTiles, HowItWorks, Moments, Reveal, SortStage, type Step } from '../components/landing/Sections'
 
 // What a logged-out visitor sees at the home address (see auth/RequireAuth.tsx). One job: say what MyConfía is
@@ -92,7 +94,7 @@ function CtaButtons({ className = '', id }: { className?: string; id?: string })
         </>
       ) : (
         <div className={`flex flex-wrap items-center gap-3 ${className.includes('justify-center') ? 'justify-center' : ''}`}>
-          <Link to={session ? '/' : START} className="pressable inline-flex h-12 items-center gap-2 rounded-full bg-accent px-6 text-base font-semibold text-accent-contrast shadow-card hover:bg-accent-hover">
+          <Link to={session ? '/' : START} onClick={() => track('cta')} className="pressable inline-flex h-12 items-center gap-2 rounded-full bg-accent px-6 text-base font-semibold text-accent-contrast shadow-card hover:bg-accent-hover">
             {session ? 'Open MyConfía' : 'Try it free'} <ArrowRight size={18} strokeWidth={2.4} />
           </Link>
           <a href={LINKEDIN} target="_blank" rel="noopener noreferrer" className="pressable inline-flex h-12 items-center gap-2 rounded-full border border-border-strong bg-bg-card px-5 text-base font-medium text-text">
@@ -113,9 +115,9 @@ function NavStart() {
   const { data: seats } = useSeats()
   const full = !!seats?.configured && !seats.open
   return full ? (
-    <button type="button" onClick={() => jumpTo('join')} className="pressable hidden h-10 items-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-contrast sm:inline-flex">Join the waitlist</button>
+    <button type="button" onClick={() => { track('cta'); jumpTo('join') }} className="pressable hidden h-10 items-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-contrast sm:inline-flex">Join the waitlist</button>
   ) : (
-    <Link to={START} className="pressable hidden h-10 items-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-contrast sm:inline-flex">Try it free</Link>
+    <Link to={START} onClick={() => track('cta')} className="pressable hidden h-10 items-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-contrast sm:inline-flex">Try it free</Link>
   )
 }
 
@@ -150,7 +152,10 @@ function useLandingTheme() {
 }
 
 export default function LandingPage() {
-  const { session } = useAuth()
+  const { session, loading } = useAuth()
+  useEffect(() => {
+    if (!loading && !session) track('landing')
+  }, [loading, session])
   const { theme, toggle } = useLandingTheme()
   return (
     <div className="h-dvh overflow-y-auto bg-bg text-text" style={{ scrollBehavior: 'smooth' }}>
@@ -227,6 +232,9 @@ export default function LandingPage() {
           <ChevronDown size={20} strokeWidth={2.2} className="animate-bounce text-accent" />
         </a>
       </section>
+
+      {/* Try it, before signing up */}
+      <TryBox />
 
       {/* A messy head, sorted */}
       <section id="sort" className="scroll-mt-14 border-y border-border bg-bg-elevated">

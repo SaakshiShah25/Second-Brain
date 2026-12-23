@@ -407,7 +407,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
               placeholder={placeholder}
               enterKeyHint="enter"
               style={{ maxHeight: MAX_HEIGHT }}
-              className={`block min-w-0 flex-1 resize-none overflow-hidden bg-transparent px-4 ${compact ? 'py-2' : 'py-2.5'} text-base leading-6 text-text placeholder:text-text-faint focus:outline-none disabled:opacity-50`}
+              className={`block min-w-0 flex-1 resize-none overflow-hidden bg-transparent px-4 ${compact ? 'py-2' : 'py-2.5'} text-base leading-6 text-text placeholder:text-text-faint focus:outline-none disabled:opacity-50 ${value ? '' : 'whitespace-nowrap text-ellipsis'}`}
             />
           )}
           {!isRecording && onSelectInitiative && initiatives.length > 0 && (

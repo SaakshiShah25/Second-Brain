@@ -163,7 +163,15 @@ export interface LaunchPerson {
   claimed_at?: string
   state?: string
 }
+export interface LaunchFunnel {
+  totals: { landing: number; try: number; cta: number; login: number; signup_start: number; accounts: number }
+  days: { day: string; landing: number; cta: number; login: number; signup_start: number; accounts: number }[]
+  sources: { src: string; landing: number; cta: number; signup_start: number }[]
+  since: string | null
+}
+
 export interface AdminLaunch {
+  funnel: LaunchFunnel
   setup: { ready: boolean; problem: string | null; enforced: boolean; alert_email: boolean }
   seats: { cap: number; used: number; left: number; open: boolean }
   began: string | null
