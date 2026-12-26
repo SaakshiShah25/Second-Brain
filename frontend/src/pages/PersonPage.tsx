@@ -32,6 +32,12 @@ import { Input, Label } from '../components/fields'
 
 // One person: what is remembered about them, their dates, what you owe each other and the notes they are in.
 
+// "since 2019" / "since Mar 2026" from the day a fact became true (the day is only a placeholder when the note gave a year)
+function factSince(iso: string) {
+  const d = new Date(`${iso.slice(0, 10)}T12:00:00`)
+  return iso.slice(5, 7) === '01' && iso.slice(8, 10) === '01' ? String(d.getFullYear()) : d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
@@ -157,6 +163,9 @@ export default function PersonPage() {
 
   const { person } = data
   const open = data.tasks.filter((t) => t.status === 'open')
+  // a birthday or anniversary that is a remembered fact already shows there (and can be edited); only other yearly reminders are listed here
+  const factReminders = new Set(data.facts.map((f) => f.task_id).filter((x) => x != null))
+  const reminders = data.dates.filter((d) => d.task_id != null && !d.from_fact && !factReminders.has(d.task_id))
   const about = [person.relation, person.role, person.company].filter(Boolean).join(' · ')
   const subtitle = [about, data.last_noted ? `Last noted ${midSentence(friendlyDate(data.last_noted))}` : ''].filter(Boolean).join(' · ')
 
@@ -196,7 +205,10 @@ export default function PersonPage() {
                   </form>
                 ) : (
                   <>
-                    <span className="min-w-0 flex-1 py-1 text-[0.9375rem] leading-snug">{f.text}</span>
+                    <span className="min-w-0 flex-1 py-1 text-[0.9375rem] leading-snug">
+                      {f.text}
+                      {f.since && <span className="ml-1.5 text-[0.75rem] text-text-faint">since {factSince(f.since)}</span>}
+                    </span>
                     <button type="button" aria-label="Edit this" title="Edit this" onClick={() => setEditingFact({ id: f.id, text: f.text })} className="pressable flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-text-faint">
                       <Pencil size={15} strokeWidth={2.2} />
                     </button>
@@ -223,12 +235,28 @@ export default function PersonPage() {
         </form>
       </Section>
 
-      {data.dates.length > 0 && (
+      {data.history?.length > 0 && (
+        <Section title="Earlier">
+          <ul className="divide-y divide-border rounded-2xl border border-border bg-bg-card">
+            {data.history.map((f) => (
+              <li key={f.id} className="flex items-center gap-2 py-1.5 pl-3.5 pr-1.5 text-text-muted">
+                <span className="min-w-0 flex-1 py-1 text-[0.9375rem] leading-snug">
+                  {f.text}
+                  {f.until && <span className="ml-1.5 text-[0.75rem] text-text-faint">until {friendlyDate(f.until)}</span>}
+                </span>
+                <Remove label="Forget this" onClick={() => deleteFact.mutate(f.id)} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      {reminders.length > 0 && (
         <Section title="Dates">
           <ul className="divide-y divide-border rounded-2xl border border-border bg-bg-card">
-            {data.dates.map((d) => (
+            {reminders.map((d) => (
               <li key={d.task_id}>
-                <button type="button" onClick={() => navigate(itemPath(d.task_id))} className="pressable flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left">
+                <button type="button" onClick={() => navigate(itemPath(d.task_id as number))} className="pressable flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left">
                   <CalendarHeart size={17} strokeWidth={1.9} className="flex-shrink-0 text-text-muted" />
                   <span className="min-w-0 flex-1 truncate text-[0.9375rem]">{d.description}</span>
                   {d.date && <span className="flex-shrink-0 text-[0.8125rem] text-text-muted">{friendlyDate(d.date)}</span>}

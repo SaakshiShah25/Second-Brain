@@ -8,6 +8,7 @@ import Avatar from '../components/Avatar'
 import Button from '../components/Button'
 import EmptyState from '../components/EmptyState'
 import PageHeader from '../components/PageHeader'
+import PersonConfirmCard from '../components/people/PersonConfirmCard'
 import PersonQuestionCard from '../components/people/PersonQuestionCard'
 import Sheet from '../components/Sheet'
 import { Input, Label } from '../components/fields'
@@ -71,6 +72,7 @@ export default function PeoplePage() {
   const shown = wanted ? people.filter((p) => [p.name, ...p.aliases, about(p)].join(' ').toLowerCase().includes(wanted)) : people
   const questions = data?.pending.filter((q) => q.kind === 'ask') ?? []
   const offers = data?.pending.filter((q) => q.kind === 'offer') ?? []
+  const confirms = data?.pending.filter((q) => q.kind === 'confirm') ?? []
 
   return (
     <div className="flex flex-col">
@@ -95,6 +97,9 @@ export default function PeoplePage() {
         <div className="flex flex-col gap-3">
           {questions.map((q) => (
             <PersonQuestionCard key={q.pending_id} question={q} />
+          ))}
+          {confirms.map((q) => (
+            <PersonConfirmCard key={q.pending_id} question={q} />
           ))}
           {offers.length > 0 && (
             <div>

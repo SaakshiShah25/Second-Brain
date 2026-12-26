@@ -27,7 +27,7 @@ def world(monkeypatch):
     monkeypatch.setenv("ENCRYPTION_KEY", Fernet.generate_key().decode())
     crypto_utils._fernet.cache_clear()
     monkeypatch.setattr(db, "get_client", lambda: store)
-    for flag in ("_people_ok", "_source_links_ok", "_task_extras_ok", "_remind_time_ok"):
+    for flag in ("_people_ok", "_source_links_ok", "_task_extras_ok", "_remind_time_ok", "_facts_v2_ok"):
         monkeypatch.setattr(db, flag, True)
     monkeypatch.setattr(embeddings, "compute_embedding", lambda *a, **k: [0.1])
     monkeypatch.setattr(embeddings, "compute_embeddings", lambda texts, **k: [[0.1] for _ in texts])
@@ -577,3 +577,146 @@ def test_a_new_city_replaces_the_old_one_and_keeps_it_as_history(world):
     assert [f["value"] for f in db.get_facts(U) if f["attribute"] == "lives_in"] == ["Bangalore"]   # only the current one
     history = [r for r in rows(world, "person_fact") if r["attribute"] == "lives_in"]
     assert len(history) == 2 and sum(1 for r in history if r.get("valid_to")) == 1                  # Mumbai is closed, not deleted
+
+
+# ---------------------------------------------------------------- the four kinds of fact (fact_rules.py)
+
+def current(attribute=None):
+    return [f for f in db.get_facts(U) if attribute is None or f["attribute"] == attribute]
+
+
+def test_every_kind_lives_in_the_same_table_and_follows_its_own_rule():
+    import fact_rules as r
+    assert r.kind_of("birthday") == r.FIXED and r.kind_of("company") == r.CURRENT
+    assert r.kind_of("hobby") == r.SET and r.kind_of("away") == r.TEMPORARY and r.kind_of("unheard-of") == r.SET
+
+
+def test_a_new_number_of_children_replaces_the_old_one(world):
+    capture(world, "Met Neha, she has two children", [person("Neha", facts=[fact("Has two children", "children")])],
+            summary="- Met Neha")
+    capture(world, "Neha now has three children", [person("Neha", "about", facts=[fact("Has three children", "children")])],
+            summary="- Neha has three children")
+    assert [f["value"] for f in current("children")] == ["Has three children"]
+    assert [f["value"] for f in db.get_facts(U, history=True)] == ["Has two children"]   # kept, closed
+
+
+def test_a_set_adds_items_and_closes_only_the_one_that_ended(world):
+    capture(world, "Met Neha, she likes tea and plays golf",
+            [person("Neha", facts=[fact("Likes tea", "likes"), fact("Plays golf", "hobby")])], summary="- Met Neha")
+    capture(world, "Neha plays chess too", [person("Neha", "about", facts=[fact("Plays chess", "hobby")])], summary="- chess")
+    assert sorted(f["value"] for f in current("hobby")) == ["Plays chess", "Plays golf"]            # added, nothing closed
+    capture(world, "Neha no longer plays golf",
+            [person("Neha", "about", facts=[{**fact("Plays golf", "hobby"), "ended": True}])], summary="- no golf")
+    assert sorted(f["value"] for f in current("hobby")) == ["Plays chess"]
+    assert [f["value"] for f in db.get_facts(U, history=True)] == ["Plays golf"]
+    assert [f["value"] for f in current("likes")] == ["Likes tea"]                                  # untouched
+
+
+def test_the_opposite_ends_the_item_it_contradicts(world):
+    capture(world, "Met Neha, she likes tea", [person("Neha", facts=[fact("Likes tea", "likes")])], summary="- Met Neha")
+    capture(world, "Neha doesn't like tea anymore", [person("Neha", "about", facts=[fact("Doesn't like tea", "dislikes")])],
+            summary="- tea")
+    assert current("likes") == [] and [f["value"] for f in current("dislikes")] == ["Doesn't like tea"]
+    assert [f["value"] for f in db.get_facts(U, history=True)] == ["Likes tea"]
+
+
+def test_a_temporary_fact_needs_an_end_date_and_expires_by_itself(world):
+    from datetime import date, timedelta
+    end = date.today() + timedelta(days=9)
+    said = f"Neha is on vacation till {end.day} {end.strftime('%B')}"
+    bare = people.clean([{**person("Neha"), "facts": [fact("On vacation", "away")]}], said)[0]["facts"]
+    assert bare == []                                                                    # no end date: not stored
+    ok = people.clean([{**person("Neha"), "facts": [{**fact("On vacation", "away"), "until": end.isoformat()}]}], said)
+    assert ok[0]["facts"][0]["until"] == end.isoformat()
+    capture(world, said, [person("Neha", "about", facts=[{**fact("On vacation", "away"), "until": end.isoformat()}])],
+            summary="- Neha on vacation")
+    assert [people.fact_text(f) for f in current("away")] == [f"On vacation (until {end.day} {end.strftime('%b %Y')})"]
+    row = [r for r in rows(world, "person_fact") if r["attribute"] == "away"][0]
+    row["valid_to"] = (date.today() - timedelta(days=1)).isoformat()                     # the day has passed
+    assert current("away") == []                                                         # no job needed: just not current
+    assert [f["attribute"] for f in db.get_facts(U, history=True)] == ["away"]
+
+
+def test_a_since_date_is_kept_only_when_the_note_says_it():
+    said = "Neha has worked at Acme since 2019"
+    out = people.clean([{**person("Neha"), "facts": [{**fact("Acme", "company"), "since": "2019"}]}], said)[0]["facts"][0]
+    assert out["since"] == "2019-01-01"
+    out = people.clean([{**person("Neha"), "facts": [{**fact("Acme", "company"), "since": "2015"}]}], said)[0]["facts"][0]
+    assert "since" not in out                                                            # 2015 was never said
+
+
+def test_a_birthday_is_a_fixed_fact_tied_to_its_reminder(world):
+    text = "Met Priya, her birthday is 12 March"
+    mention = {**person("Priya"), "birthday": {"day": 12, "month": 3}}
+    capture(world, text, [mention], summary="- Met Priya")
+    (birthday,) = current("birthday")
+    assert birthday["value"] == "12 March" and birthday["kind"] == "fixed" and birthday["task_id"]
+    assert people.profile(U, birthday["person_id"])["facts"][0]["text"] == "Birthday: 12 March"
+
+
+def test_a_different_birthday_asks_instead_of_overwriting(world):
+    mention = lambda d: {**person("Priya"), "birthday": {"day": d, "month": 3}}   # noqa: E731
+    capture(world, "Met Priya, her birthday is 12 March", [mention(12)], summary="- Met Priya")
+    out = capture(world, "Priya said her birthday is 14 March", [mention(14)], summary="- Priya's birthday is 14 March")
+    assert [f["value"] for f in current("birthday")] == ["12 March"]                    # not overwritten
+    (ask,) = [q for q in people.pending(U) if q["kind"] == "confirm"]
+    assert "12 March" in ask["text"] and "14 March" in ask["text"]
+    people.resolve(U, ask["pending_id"], "update")
+    assert [f["value"] for f in current("birthday")] == ["14 March"]
+    assert [f["value"] for f in db.get_facts(U, history=True)] == ["12 March"]
+    assert not [q for q in people.pending(U) if q["kind"] == "confirm"]
+    task = [t for t in db.get_all_tasks_with_context(U) if t["description"] == "Priya's birthday"][0]
+    assert task["due_date"].endswith("-03-14")                                           # the reminder moved with it
+
+
+def test_keeping_the_saved_birthday_closes_the_question(world):
+    mention = lambda d: {**person("Priya"), "birthday": {"day": d, "month": 3}}   # noqa: E731
+    capture(world, "Met Priya, her birthday is 12 March", [mention(12)], summary="- Met Priya")
+    capture(world, "Priya said her birthday is 14 March", [mention(14)], summary="- 14 March")
+    (ask,) = people.pending(U)
+    people.resolve(U, ask["pending_id"], "dismiss")
+    assert [f["value"] for f in current("birthday")] == ["12 March"] and people.pending(U) == []
+
+
+def test_an_anniversary_becomes_a_fact_and_a_yearly_reminder(world):
+    text = "Met Priya, their wedding anniversary is 3 June"
+    mention = {**person("Priya"), "anniversary": {"day": 3, "month": 6}}
+    capture(world, text, [mention], summary="- Met Priya, wedding anniversary is 3 June")
+    (fact_,) = current("anniversary")
+    assert fact_["value"] == "3 June" and fact_["task_id"]
+    task = [t for t in db.get_all_tasks_with_context(U) if t["id"] == fact_["task_id"]][0]
+    assert (task["description"], task["repeat"]) == ("Priya's anniversary", "yearly")
+
+
+def test_editing_a_birthday_moves_its_reminder(world):
+    capture(world, "Met Priya, her birthday is 12 March", [{**person("Priya"), "birthday": {"day": 12, "month": 3}}], summary="- Met Priya")
+    (birthday,) = current("birthday")
+    assert people.edit_fact(U, birthday["id"], "Birthday: nonsense") is None            # has to be a day and a month
+    assert people.edit_fact(U, birthday["id"], "Birthday: 20 April")["text"] == "Birthday: 20 April"
+    task = [t for t in db.get_all_tasks_with_context(U) if t["id"] == birthday["task_id"]][0]
+    assert task["due_date"].endswith("-04-20")
+
+
+def test_history_is_shown_only_when_the_question_asks_about_the_past(world):
+    import people_context
+    capture(world, "Met Neha, she works at Acme", [person("Neha", facts=[fact("Acme", "company")])], summary="- Met Neha")
+    capture(world, "Neha joined Globex", [person("Neha", "about", facts=[fact("Globex", "company")])], summary="- Globex")
+    now = people_context.build(U, "Where does Neha work?", db.get_people(U)[0]["id"])
+    assert [f["text"] for f in now["facts"]] == ["Works at Globex"] and now["history"] == []
+    past = people_context.build(U, "Where did Neha work before?", db.get_people(U)[0]["id"])
+    assert [f["text"] for f in past["history"]] == ["Works at Acme"]
+    assert "Earlier, no longer true: Works at Acme" in people_context.as_text(past)
+
+
+def test_the_profile_lists_what_stopped_being_true(world):
+    capture(world, "Met Neha, she lives in Mumbai", [person("Neha", facts=[fact("Mumbai", "lives_in")])], summary="- Met Neha")
+    capture(world, "Neha moved to Bangalore", [person("Neha", "about", facts=[fact("Bangalore", "lives_in")])], summary="- moved")
+    prof = people.profile(U, db.get_people(U)[0]["id"])
+    assert [f["text"] for f in prof["facts"]] == ["Lives in Bangalore"]
+    assert [f["text"] for f in prof["history"]] == ["Lives in Mumbai"] and prof["history"][0]["until"]
+
+
+def test_the_same_phrase_matches_across_wordings():
+    import fact_rules as r
+    assert r.same_item("Plays golf", "Golf") and r.same_item("Likes tea", "Doesn't like tea") and not r.same_item("Golf", "Chess")
+    assert r.parse_day_month("12 March 1990") == (12, 3) and r.parse_day_month("March 3rd") == (3, 3) and r.parse_day_month("31 Feb") is None

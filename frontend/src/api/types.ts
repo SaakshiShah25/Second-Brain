@@ -159,12 +159,14 @@ export interface PersonQuestion {
   pending_id: number
   name: string
   candidates: PersonCandidate[]
+  text?: string // for a "confirm" question: "Priya's birthday is saved as 12 March. This note says 14 March. Update it?"
 }
 
 export interface CapturedPeople {
   linked: CapturedPerson[]
   ask: PersonQuestion[] // "which Priya?"
   offer: { pending_id: number; name: string }[] // "add Ravi to People?"
+  confirm?: { pending_id: number; name: string; text: string }[] // "her birthday is saved as ... - update it?"
 }
 
 export interface PersonRow {
@@ -182,13 +184,26 @@ export interface PersonRow {
 export interface PeopleResponse {
   supported: boolean // false until scripts/migration_52_people.sql has run
   people: PersonRow[]
-  pending: (PersonQuestion & { kind: 'ask' | 'offer' })[]
+  pending: (PersonQuestion & { kind: 'ask' | 'offer' | 'confirm' })[]
+}
+
+export interface PersonFact {
+  id: number
+  text: string
+  type: string
+  kind: 'fixed' | 'current' | 'set' | 'temporary'
+  noted_on: string | null
+  since: string | null // since when it is true, when the note said
+  until: string | null // when it stopped (history) or will stop (temporary)
+  note_id: number | null
+  task_id: number | null // a birthday or anniversary: its yearly reminder
 }
 
 export interface PersonProfile {
   person: PersonRow
-  facts: { id: number; text: string; type: string; noted_on: string | null; note_id: number | null }[]
-  dates: { task_id: number; description: string; date: string | null }[]
+  facts: PersonFact[]
+  history: PersonFact[] // what was true before: a job that was replaced, something that ended
+  dates: { task_id: number | null; from_fact?: boolean; description: string; date: string | null }[]
   tasks: Task[]
   notes: {
     id: number

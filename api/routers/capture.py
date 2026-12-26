@@ -371,13 +371,13 @@ def _process_extracted(user_id: str, raw_text: str, extracted: dict,
     interaction_date, date_warning = _resolve_interaction_date(extracted)
     groups = extraction.note_groups(raw_text, extracted)
     involved = found_people or []
-    people.add_birthdays(involved, groups)
+    people.add_key_dates(involved, groups, user_id)
     # A message that is only instructions ("add Dune to my reading list", "call mom tomorrow") saves just its
     # items. Anything else - or a message that produced no items at all, so the input is never lost - is also
     # kept as a note.
     has_items = any(g.get("follow_ups") for g in groups)
     # Something learned about a person is kept as a note too: it is where the fact came from.
-    learned = any(p.get("facts") or p.get("birthday") for p in involved)
+    learned = any(p.get("facts") or p.get("birthday") or p.get("anniversary") for p in involved)
     keep_note = extracted.get("keep_note") is not False or not has_items or learned
     names = {people.name_key(p["name"]) for p in involved}
     for group in groups:

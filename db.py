@@ -35,7 +35,7 @@ verifies it against Supabase Auth - it is never client-supplied.
 
 import os
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from postgrest.exceptions import APIError
@@ -1218,21 +1218,50 @@ def existing_ids(user_id: str, table: str, ids: list) -> list:
     return [r["id"] for r in rows]
 
 
-def get_facts(user_id: str, person_id: int = None) -> list:
-    """Facts that are still current, oldest first."""
-    q = get_client().table("person_fact").select(
-        "id, person_id, attribute, subject, subject_name, value, source_type, source_id, observed_on, valid_to"
-    ).eq("user_id", user_id).is_("valid_to", "null")
+_facts_v2_ok = False
+
+
+def facts_v2_supported() -> bool:
+    """True once scripts/migration_54_person_facts.sql has run (the kind, "since when" and reminder link on facts, and the
+    third kind of question). Until then facts are stored as before. Only a yes is remembered."""
+    global _facts_v2_ok
+    if _facts_v2_ok:
+        return True
+    try:
+        get_client().table("person_fact").select("kind, valid_from, task_id").limit(1).execute()
+    except Exception:
+        return False
+    _facts_v2_ok = True
+    return True
+
+
+def get_facts(user_id: str, person_id: int = None, history: bool = False) -> list:
+    """The facts that are true today, oldest first - or, with `history`, the ones that have stopped being true (a job
+    that was replaced, an item that ended). A fact is current when it has no end date, or its end date is still ahead
+    (a temporary fact: "on vacation till 4 January")."""
+    columns = "id, person_id, attribute, subject, subject_name, value, source_type, source_id, observed_on, valid_to"
+    if facts_v2_supported():
+        columns += ", kind, valid_from, task_id"
+    q = get_client().table("person_fact").select(columns).eq("user_id", user_id)
     if person_id is not None:
         q = q.eq("person_id", person_id)
-    return _decrypt_rows("person_fact", q.order("id").execute().data)
+    today = date.today().isoformat()
+    rows = _decrypt_rows("person_fact", q.order("id").execute().data)
+    if history:
+        return [r for r in rows if r.get("valid_to") and str(r["valid_to"])[:10] <= today]
+    return [r for r in rows if not r.get("valid_to") or str(r["valid_to"])[:10] > today]
 
 
 def add_fact(user_id: str, person_id: int, attribute: str, value: str, subject: str = "self", subject_name: str = None,
-             source_type: str = "manual", source_id: int = None, observed_on: str = None) -> int:
+             source_type: str = "manual", source_id: int = None, observed_on: str = None, kind: str = None,
+             valid_from: str = None, valid_to: str = None, task_id: int = None) -> int:
     row = {"user_id": user_id, "person_id": person_id, "attribute": attribute, "subject": subject,
            "subject_name": subject_name, "value": value, "source_type": source_type, "source_id": source_id,
            "observed_on": observed_on}
+    if valid_to:
+        row["valid_to"] = valid_to
+    if facts_v2_supported():
+        row.update({"kind": kind, "valid_from": valid_from or observed_on, "task_id": task_id})
     return get_client().table("person_fact").insert(_encrypt_fields("person_fact", row)).execute().data[0]["id"]
 
 
@@ -1241,7 +1270,14 @@ def update_fact_value(user_id: str, fact_id: int, value: str) -> None:
         .eq("id", fact_id).eq("user_id", user_id).execute()
 
 
-def supersede_fact(user_id: str, fact_id: int, by_id: int, on_date: str) -> None:
+def update_fact(user_id: str, fact_id: int, **fields) -> None:
+    """Plain (unencrypted) columns only: valid_to, task_id..."""
+    if fields:
+        get_client().table("person_fact").update(fields).eq("id", fact_id).eq("user_id", user_id).execute()
+
+
+def supersede_fact(user_id: str, fact_id: int, by_id: Optional[int], on_date: str) -> None:
+    """Closes a fact as of `on_date`; `by_id` is the fact that replaced it (None when it simply ended)."""
     get_client().table("person_fact").update({"valid_to": on_date, "superseded_by": by_id}) \
         .eq("id", fact_id).eq("user_id", user_id).execute()
 

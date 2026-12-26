@@ -58,8 +58,8 @@ def create_person(body: PersonCreate, user_id: str = Depends(get_current_user_id
 @router.post("/pending/{pending_id}")
 def answer_pending(pending_id: int, body: PendingAnswer, user_id: str = Depends(get_current_user_id)):
     _ready()
-    if body.action not in ("link", "create", "dismiss"):
-        raise HTTPException(400, "action must be link, create or dismiss")
+    if body.action not in ("link", "create", "dismiss", "update"):
+        raise HTTPException(400, "action must be link, create, dismiss or update")
     try:
         return people.resolve(user_id, pending_id, body.action, body.person_id)
     except LookupError as e:

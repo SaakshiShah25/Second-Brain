@@ -79,7 +79,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'What does it remember about a person?',
-        a: 'Lasting things you said, such as their family, work, city or what they like. A birthday becomes a yearly reminder. Health, money, religion and politics are not turned into facts - they stay in your note only. Edit a note and what was learned from the changed lines is updated too. On a person’s page you can add a fact, edit any with the pencil, or remove any with ✕. When something changes (she moves city, he changes job), the new fact replaces the old one; the old one is kept out of sight as history. The page lists the notes they are in, one line each - tap one to read it.',
+        a: 'Lasting things you said, such as their family, work, city or what they like. A birthday or anniversary is saved as a date and becomes a yearly reminder. Health, money, religion and politics are not turned into facts - they stay in your note only. Edit a note and what was learned from the changed lines is updated too. On a person’s page you can add a fact, edit any with the pencil, or remove any with ✕. Facts behave in four ways. Dates that never change (birthday, anniversary, where they are from) are not overwritten: if a note says something different you are asked “Update it?”. Things with one value at a time (job, company, city, number of children) are replaced by the newer one, and the old one moves to “Earlier” on their page. Things that pile up (likes, hobbies, family) are added, and one is dropped only when you say it ended (“no longer plays golf”, “doesn’t like tea any more”). Things that last a while (“on vacation till 4 January”) fade out by themselves after their end date. The page lists the notes they are in, one line each - tap one to read it.',
       },
       {
         q: 'It asked “Which Priya did you mean?”',
@@ -91,7 +91,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'What can I ask about people?',
-        a: 'On Home, for example “what do I know about Priya?”, “what do I owe Priya?” or “who suggested changing the pricing page?”.',
+        a: 'On Home, for example “what do I know about Priya?”, “what do I owe Priya?” or “who suggested changing the pricing page?”. Ask about the past (“where did she work before?”) and the earlier facts are included, with their dates.',
       },
     ],
   },

@@ -264,7 +264,7 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 - **Report a problem:** Settings → Help → **Send feedback → Report a problem**, or the **flag** under a reply (its category is pre-picked). Needs a category (optional) and a description. The box "Include this reply…" is **off** unless you tick it - nothing from your notes is attached otherwise.
 - **Admin → Feedback:** "When people are asked" explains the rule in words and says how many people have saved 5+ notes so far, how many rated and how many tapped "Not now" (this is why feedback is rare early on). Then the average rating out of 4 with a bar per face and **who gave each rating** listed under it (name and date), the common reasons, and **Comments and reports** - each written comment, reason or reported problem with who sent it, where, and **New / Seen / Fixed** buttons on reports. Feedback covers all time. A Poor rating or a report also emails the admin (throttled). Before the migration, the card says to run it.
 
-### People (needs `scripts/migration_52_people.sql`)
+### People (needs `scripts/migration_52_people.sql`; the four fact kinds need `scripts/migration_54_person_facts.sql`)
 
 | Type this on Home | What should happen |
 |---|---|
@@ -285,6 +285,20 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 How the answer is chosen is in `people_context.py` (the question's topic picks which facts, notes and to-dos are looked up; every
 part has a cap; the lines kept from a note are the ones that name the person).
 
+Four kinds of fact (migration 54 run):
+
+| Type this on Home | What should happen |
+|---|---|
+| `Met Neha, she has two children`, then `Neha now has three children` | Remembered shows only "Has three children"; **Earlier** on her page lists "Has two children" |
+| `Met Neha, she likes tea and plays golf`, then `Neha no longer plays golf` | Golf moves to **Earlier**; "Likes tea" stays |
+| `Neha doesn't like tea any more` | "Likes tea" moves to Earlier; "Dislikes: tea" appears |
+| `Neha is on vacation till 4 January` (a date within a year) | "On vacation (until 4 Jan ...)" under Remembered; after that day it is no longer shown or used in answers |
+| `Neha has worked at Acme since 2019` | "Works at Acme · since 2019" |
+| `Met Priya, her birthday is 12 March`, then `Priya said her birthday is 14 March` | Still 12 March, plus a card "Priya's birthday is saved as 12 March. This note says 14 March. Update it?" - **Update** moves the birthday and its yearly reminder (12 March goes to Earlier); **Keep as is** leaves it |
+| `Their wedding anniversary is 3 June` (about Priya) | "Anniversary: 3 June" and a yearly **Priya's anniversary** reminder |
+| `Where did Neha work before?` (after a job change) | Includes the old job with its dates; `Where does Neha work?` gives only the current one |
+
+Also check: editing "Birthday: 12 March" to "Birthday: 20 April" moves its yearly reminder; "Birthday: soon" is refused.
 Also check: on a person's page, the pencil beside a remembered fact edits it ("Lives in Mumbai" to "Lives in Pune"); saving keeps it as a city, so a later "Neha moved to Delhi" still replaces it. Log "Neha lives in Mumbai", then "Neha has shifted to Bangalore now": Remembered shows only Bangalore.
 Also check: tapping a note source chip under an answer opens that space on its Notes part (not To-dos).
 Also check: edit that note's "two children" to "three" - **Remembered** changes too, and other facts stay.

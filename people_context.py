@@ -29,6 +29,7 @@ from datetime import date, timedelta
 from typing import Optional
 
 import db
+import fact_rules
 import people
 import search_index
 
@@ -53,12 +54,16 @@ _TOPICS = {
               r"|dislike|dislikes|hate|hates|interests?|gift",
               ("likes", "dislikes", "hobby", "diet")),
     "family": (r"family|wife|husband|spouse|partner|kids?|children|child|son|daughter|mom|mother|dad|father|brother|sister"
-               r"|married|siblings?|parents?",
-               ("family",)),
+               r"|married|marital|single|siblings?|parents?",
+               ("family", "children", "marital")),
+    "away": (r"vacation|holiday|holidays|away|travell?ing|trip|out of office|unavailable",
+             ("away",)),
     "place": (r"live|lives|living|city|town|hometown|based|stays?|located|address|where (?:is|are) \w+ from|from where",
               ("lives_in", "hometown")),
     "education": (r"study|studied|studies|degree|college|school|university|education|graduat\w*|alumni", ("education",)),
 }
+_HISTORY = re.compile(r"\b(?:before|used to|previously|earlier|formerly|former|ex-|back then|at that time|originally|"
+                      r"in 20\d\d|last year|ago|no longer|stopped|quit|changed|history|past|then|moved from|left)\b", re.I)
 _DATES = re.compile(r"\b(?:birthday|bday|b'day|anniversary|born|key dates?|dates?|upcoming|when is)\b", re.I)
 _TODOS = re.compile(r"\b(?:owe|owes|owed|to-?dos?|tasks?|pending|promised|due|overdue|follow[- ]?ups?|remind\w*|need to|"
                     r"waiting on|open items?)\b", re.I)
@@ -149,8 +154,15 @@ def note_lines(note: dict, person: dict, others: list, sole: bool, wanted: set) 
 
 # ---------------------------------------------------------------- the pieces
 
-def _facts(profile: dict, types: Optional[set], wanted: set, cap: int) -> list:
-    rows = [f for f in profile["facts"] if types is None or f["type"] in types]
+def wants_history(question: str) -> bool:
+    """The question asks about the past ("where did she work before", "did he used to ..."), so facts that stopped being
+    true are worth showing - dated, and apart from the current ones. Otherwise they stay out of the way."""
+    return bool(_HISTORY.search(question or ""))
+
+
+def _facts(profile: dict, types: Optional[set], wanted: set, cap: int, key: str = "facts") -> list:
+    rows = [f for f in profile[key] if f["type"] not in fact_rules.DATE_TYPES   # dates are shown as dates
+            and (types is None or f["type"] in types)]
     rows.sort(key=lambda f: (f.get("noted_on") or "", f["id"]), reverse=True)           # newest first
     if len(rows) > cap and wanted:
         rows.sort(key=lambda f: -_overlap(f["text"], wanted))                           # then the question's words (stable)
@@ -256,6 +268,9 @@ def build(user_id: str, question: str, person_id: int, today: Optional[date] = N
         facts = _facts(profile, None, wanted, FACTS_WHEN_BROAD)
         notes = _notes(user_id, question, profile, wanted, NOTES_CAP, False, all_links, known)
 
+    history = []
+    if wants_history(question) and not ({"todos", "dates", "contact"} & topic_set):
+        history = _facts(profile, types, wanted, FACTS_FOR_A_TOPIC, key="history")
     todos = todos_all[:TODOS_CAP] if (wants_todos or widened) else []
     shown = {t["id"] for t in todos}
     todos += [t for t in soon if t["id"] not in shown]                                   # the safety net
@@ -267,8 +282,8 @@ def build(user_id: str, question: str, person_id: int, today: Optional[date] = N
                    "role": p.get("role") or "", "company": p.get("company") or "", "first_met": p.get("first_met_date"),
                    "last_noted": profile["last_noted"]},
         "topics": sorted(topic_set), "widened": widened,
-        "facts": facts, "dates": dates, "todos": todos, "notes": notes,
-        "empty": not (facts or dates or todos or notes),
+        "facts": facts, "history": history, "dates": dates, "todos": todos, "notes": notes,
+        "empty": not (facts or history or dates or todos or notes),
     }
 
 
@@ -284,6 +299,9 @@ def as_text(pack: dict) -> str:
     if pack["facts"]:
         lines.append("Known: " + "; ".join(f"{f['text']} (noted {f['noted_on']})" if f.get("noted_on") else f["text"]
                                             for f in pack["facts"]))
+    if pack.get("history"):
+        lines.append("Earlier, no longer true: " + "; ".join(
+            f"{f['text']}" + (f" (until {f['until']})" if f.get("until") else "") for f in pack["history"]))
     if pack["dates"]:
         lines.append("Key dates: " + "; ".join(f"{d['description']} ({d['date']})" for d in pack["dates"]))
     if pack["todos"]:

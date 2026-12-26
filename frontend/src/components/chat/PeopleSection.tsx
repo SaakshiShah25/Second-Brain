@@ -5,6 +5,7 @@ import { useAnswerPerson, useUnlinkPerson } from '../../api/people'
 import type { CapturedPeople, CapturedPerson } from '../../api/types'
 import Avatar from '../Avatar'
 import Button from '../Button'
+import PersonConfirmCard from '../people/PersonConfirmCard'
 import PersonQuestionCard from '../people/PersonQuestionCard'
 
 // Under a saved note: who it involves, what was remembered about them, and anything the app needs asked. A wrong
@@ -22,7 +23,8 @@ export default function PeopleSection({ people, onChange }: { people: CapturedPe
     onChange({ ...people, linked: people.linked.filter((p) => p.id !== person.id) })
   }
 
-  if (!people.linked.length && !people.ask.length && !people.offer.length) return null
+  const confirm = people.confirm ?? []
+  if (!people.linked.length && !people.ask.length && !people.offer.length && !confirm.length) return null
   return (
     <section className="flex flex-col gap-2.5 border-t border-border pt-3">
       {people.linked.map((person) => (
@@ -57,6 +59,9 @@ export default function PeopleSection({ people, onChange }: { people: CapturedPe
           question={q}
           onAnswered={(person) => onChange({ ...people, linked: withPerson(person), ask: people.ask.filter((a) => a.pending_id !== q.pending_id) })}
         />
+      ))}
+      {confirm.map((q) => (
+        <PersonConfirmCard key={q.pending_id} question={q} onAnswered={() => onChange({ ...people, confirm: confirm.filter((c) => c.pending_id !== q.pending_id) })} />
       ))}
       {people.offer.map((o) => {
         const done = (person?: CapturedPerson) => onChange({ ...people, linked: withPerson(person), offer: people.offer.filter((x) => x.pending_id !== o.pending_id) })

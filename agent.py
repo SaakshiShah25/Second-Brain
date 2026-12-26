@@ -170,6 +170,8 @@ class _Run:
                 "role": p["role"], "company": p["company"], "last_noted": p["last_noted"],
                 **({"also_called": p["aliases"]} if p["aliases"] else {}),
                 "facts": [f"{f['text']} (noted {f['noted_on']})" if f.get("noted_on") else f["text"] for f in pack["facts"]],
+                **({"earlier_no_longer_true": [f"{f['text']} (until {f['until']})" if f.get("until") else f["text"]
+                                               for f in pack["history"]]} if pack.get("history") else {}),
                 "dates": [f"{d['description']}: {d['date']}" for d in pack["dates"]],
                 "open_tasks": [{"ref": self.cite("task", t["id"], t["description"][:60], t["due"],
                                                  space_id=t.get("initiative_id"), in_list=t["in_list"]),

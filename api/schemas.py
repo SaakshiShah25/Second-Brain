@@ -173,7 +173,7 @@ class PersonUnlink(BaseModel):
 
 
 class PendingAnswer(BaseModel):
-    action: str = Field(..., max_length=10)     # "link" | "create" | "dismiss"
+    action: str = Field(..., max_length=10)     # "link" | "create" | "dismiss" | "update"
     person_id: Optional[int] = None
 
 

@@ -81,7 +81,7 @@ export function useUnlinkPerson() {
 export function useAnswerPerson() {
   const refresh = useRefresh()
   return useMutation({
-    mutationFn: ({ pendingId, action, personId }: { pendingId: number; action: 'link' | 'create' | 'dismiss'; personId?: number }) =>
+    mutationFn: ({ pendingId, action, personId }: { pendingId: number; action: 'link' | 'create' | 'dismiss' | 'update'; personId?: number }) =>
       api.post<{ ok: boolean; person?: CapturedPerson }>(`/api/people/pending/${pendingId}`, { action, person_id: personId }),
     onSettled: refresh, // also after "already answered", so the question disappears
   })
