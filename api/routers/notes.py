@@ -78,6 +78,8 @@ def update_note(interaction_id: int, body: InteractionUpdate, user_id: str = Dep
         # The note's own embedding (fixed ask path) used to keep matching the OLD text.
         fields["embedding"] = embeddings.compute_embedding(fields["raw_text"])
     if fields:
+        wording = {"raw_text", "summary", "decisions", "concerns"} & fields.keys()
+        before = people.note_wording(user_id, interaction_id) if wording else None
         db.update_interaction(user_id, interaction_id, **fields)
         if "initiative_id" in fields:
             db.set_tasks_initiative(user_id, interaction_id, fields["initiative_id"])  # its tasks move with it
@@ -85,6 +87,8 @@ def update_note(interaction_id: int, body: InteractionUpdate, user_id: str = Dep
         search_index.enqueue(user_id, "task", [t["id"] for t in db.get_tasks_for_interactions(user_id, [interaction_id])])
         if fields.get("raw_text"):
             people.link_known(user_id, fields["raw_text"], note_ids=[interaction_id])
+        if before:
+            people.reread(user_id, interaction_id, before)  # what is remembered about people follows the edit
     return {"ok": True}
 
 

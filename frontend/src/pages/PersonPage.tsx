@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { CalendarHeart, Pencil, X } from 'lucide-react'
+import { CalendarHeart, ChevronRight, Pencil, X } from 'lucide-react'
 import {
   useAddFact,
   useDeleteFact,
@@ -12,15 +12,18 @@ import {
   useUnlinkPerson,
   useUpdatePerson,
 } from '../api/people'
+import { useNotes } from '../api/notes'
 import { useUpdateTaskStatus } from '../api/tasks'
 import type { PersonRow } from '../api/types'
 import { dueLabel, friendlyDate, midSentence } from '../lib/dates'
 import { notePoints } from '../lib/initiativeFilter'
 import { itemPath } from '../lib/items'
+import { noteItems } from '../lib/noteSections'
 import Avatar from '../components/Avatar'
 import Button from '../components/Button'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EmptyState from '../components/EmptyState'
+import InteractionCard from '../components/InteractionCard'
 import PageHeader from '../components/PageHeader'
 import Sheet from '../components/Sheet'
 import { toast } from '../components/Toast'
@@ -133,6 +136,9 @@ export default function PersonPage() {
   const remove = useRemovePerson()
   const setStatus = useUpdateTaskStatus()
   const queryClient = useQueryClient()
+  const { data: allNotes } = useNotes()
+  const [noteId, setNoteId] = useState<number | null>(null)
+  const openNote = allNotes?.find((n) => n.id === noteId) ?? null
   const [fact, setFact] = useState('')
   const [dialog, setDialog] = useState<'edit' | 'merge' | 'remove' | null>(null)
 
@@ -232,31 +238,43 @@ export default function PersonPage() {
         </Section>
       )}
 
+      {/* One line each: the note itself (key points and what was said) opens on top, so nothing is repeated here
+          and closing it comes straight back to this person. */}
       <Section title="Notes">
         {data.notes.length === 0 && <p className="text-[0.9375rem] text-text-muted">No notes involve {person.name} yet.</p>}
-        <ul className="flex flex-col gap-2">
-          {data.notes.map((n) => {
-            const points = [...notePoints(n.summary), ...n.decisions, ...n.concerns]
-            return (
-              <li key={n.id} className="rounded-2xl border border-border bg-bg-card py-2.5 pl-3.5 pr-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[0.8125rem] font-medium text-text-muted">{n.date ? friendlyDate(n.date) : 'Undated'}</span>
+        {data.notes.length > 0 && (
+          <ul className="divide-y divide-border rounded-2xl border border-border bg-bg-card">
+            {data.notes.map((n) => {
+              const full = allNotes?.find((x) => x.id === n.id)
+              const points = full ? noteItems(full).map((item) => item.text) : notePoints(n.summary)
+              const first = person.name.split(' ')[0].toLowerCase()
+              const line = points.find((p) => p.toLowerCase().includes(first)) ?? points[0] ?? n.raw_text
+              const space = full ? (full.initiative?.name ?? 'Others') : ''
+              return (
+                <li key={n.id} className="flex items-center gap-1 pr-1.5">
+                  <button type="button" onClick={() => setNoteId(n.id)} className="pressable flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-3.5 text-left">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[0.9375rem] leading-snug">{line || '(empty note)'}</span>
+                      <span className="block truncate text-[0.8125rem] text-text-muted">
+                        {[n.date ? friendlyDate(n.date) : 'Undated', space].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                    <ChevronRight size={16} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
+                  </button>
                   <Remove label={`Not about ${person.name}`} onClick={() => unlink.mutate({ id, noteIds: [n.id] })} />
-                </div>
-                {points.length > 0 ? (
-                  <ul className="flex list-disc flex-col gap-1 pl-4 pr-2 text-[0.9375rem] leading-snug">
-                    {points.map((point, i) => (
-                      <li key={i}>{point}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="pr-2 text-[0.9375rem] leading-snug">{n.raw_text}</p>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+                </li>
+              )
+            })}
+          </ul>
+        )}
       </Section>
+
+      {openNote && (
+        // The note's sheet floats above the page, so the card itself stays out of sight.
+        <div hidden>
+          <InteractionCard key={openNote.id} interaction={openNote} autoOpen onClosed={() => setNoteId(null)} />
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => setDialog('merge')}>

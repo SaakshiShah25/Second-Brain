@@ -243,6 +243,69 @@ def test_download_my_data_includes_people(world):
     assert (row["name"], row["remembered"], len(row["note_ids"])) == ("Priya", ["Has two children"], 1)
 
 
+def _noted(world):
+    """A saved note about Priya with three facts; returns (person id, note id)."""
+    text = "Met Priya at Acme. She has two children. She loves filter coffee."
+    out = capture(world, text, [person("Priya", facts=[fact("Has two children"), fact("filter coffee", "likes"),
+                                                        fact("Acme", "company")])],
+                  summary="- Priya works at Acme\n- Priya has two children\n- Priya loves filter coffee")
+    return out["people"]["linked"][0]["id"], out["parts"][0]["interaction_id"]
+
+
+def _edit(world, note_id, model=(), **fields):
+    """Edits the note and says how many times the model was asked."""
+    from api.routers.notes import update_note
+    from api.schemas import InteractionUpdate
+
+    world.model, calls = list(model), len(world.model_calls)
+    update_note(note_id, InteractionUpdate(**fields), user_id=U)
+    return len(world.model_calls) - calls
+
+
+def _remembered(person_id):
+    return sorted(f["text"] for f in people.profile(U, person_id)["facts"])
+
+
+def test_editing_a_key_point_changes_what_is_remembered(world):
+    priya, note = _noted(world)
+    assert _remembered(priya) == ["Has two children", "Likes: Filter coffee", "Works at Acme"]
+    calls = _edit(world, note, [person("Priya", facts=[fact("Has three children")])],
+                  summary="- Priya works at Acme\n- Priya has three children\n- Priya loves filter coffee")
+    assert calls == 1
+    assert _remembered(priya) == ["Has three children", "Likes: Filter coffee", "Works at Acme"]
+
+
+def test_editing_what_was_said_changes_what_is_remembered(world):
+    priya, note = _noted(world)
+    _edit(world, note, [person("Priya", facts=[fact("Has three children")])],
+          raw_text="Met Priya at Acme. She has three children. She loves filter coffee.")
+    assert _remembered(priya) == ["Has three children", "Likes: Filter coffee", "Works at Acme"]
+
+
+def test_removing_a_line_forgets_it_without_asking_the_model(world):
+    priya, note = _noted(world)
+    calls = _edit(world, note, summary="- Priya has two children\n- Priya loves filter coffee")
+    assert calls == 0
+    assert _remembered(priya) == ["Has two children", "Likes: Filter coffee"]
+    assert people.profile(U, priya)["person"]["company"] == ""
+
+
+def test_other_edits_leave_facts_alone(world):
+    priya, note = _noted(world)
+    before = _remembered(priya)
+    assert _edit(world, note, date="2026-01-02") == 0
+    _edit(world, note, summary="- Priya works at Acme\n- Priya has two children\n- Priya loves filter coffee\n- Plan a demo")
+    assert _remembered(priya) == before
+
+
+def test_facts_are_kept_when_the_edit_cannot_be_read(world, monkeypatch):
+    priya, note = _noted(world)
+    before = _remembered(priya)
+    monkeypatch.setattr(people, "_read", lambda text: None)
+    _edit(world, note, summary="- Priya works at Acme\n- Priya has three children\n- Priya loves filter coffee")
+    assert _remembered(priya) == before
+
+
 def test_a_person_is_never_offered_as_a_new_space(world):
     out = capture(world, "Met Jeevika, she lives in Pune",
                   [person("Jeevika", facts=[fact("Lives in Pune", "lives_in")])],

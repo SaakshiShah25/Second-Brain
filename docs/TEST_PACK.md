@@ -269,7 +269,9 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 | `What do I know about Priya?` | Facts, last note and open to-dos, with a chip that opens Priya's page |
 | `What do I owe Priya?` | Only your open to-dos that involve Priya |
 
-Also check: ✕ beside a name removes the link but keeps the note; Undo removes someone that note had just added; on a
+Also check: edit that note's "two children" to "three" - **Remembered** changes too, and other facts stay.
+Also check: on a person's page each note is one line, tapping it opens the note and closing it returns to the person;
+✕ beside a name removes the link but keeps the note; Undo removes someone that note had just added; on a
 person's page, Merge moves everything to the other person and Remove keeps all notes and to-dos.
 
 ## 5. Things v1.0 deliberately does not do

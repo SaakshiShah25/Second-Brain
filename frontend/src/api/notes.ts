@@ -25,6 +25,7 @@ export function useUpdateInteraction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notes'] })
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
+      queryClient.invalidateQueries({ queryKey: ['people'] }) // a person's page lists the notes they are in
     },
   })
 }
@@ -36,6 +37,7 @@ export function useDeleteInteraction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notes'] })
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
+      queryClient.invalidateQueries({ queryKey: ['people'] }) // a person's page lists the notes they are in
     },
   })
 }
