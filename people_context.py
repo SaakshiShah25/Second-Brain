@@ -1,0 +1,297 @@
+"""
+people_context.py - what the answer model is shown about ONE person, chosen by the question.
+
+Before: the same pack for every question - the last 20 facts of any kind and the latest 5 notes, whole. A note that
+mentions two people brought the other person's details into this one's pack, and the answer to an older detail could
+lose to five newer, unrelated notes.
+
+Now (code only, no extra AI call):
+
+  1. identity card - name, relation, role, company, first met, last noted. Always, it is tiny.
+  2. safety net    - open to-dos that are overdue or due within a week, and key dates (a birthday...) in the next
+                     30 days. Always, so something important is never missed because the question was about something else.
+  3. the question's topic decides the lookups (topics()): "where does she work" reads work facts only; "what do I owe
+     her" reads to-dos; "when did I last speak to her" reads the last-noted date; "tell me about her" or anything
+     unclear reads everything, with caps.
+  4. facts     - only the types the topic needs, current ones only (a new job replaced the old one when it was saved),
+                 newest first, ranked by the question's own words when there are more than fit.
+  5. notes     - searched with the question (the search index, filtered to this person's notes), best match first, and
+                 cut down to the LINES THAT NAME THIS PERSON. In a note that involves someone else too, a line about
+                 the other person is dropped; a note that involves only this person keeps its short key points.
+  6. enough?   - when the topic found nothing at all, one wider try: every fact type, and the latest notes through the
+                 same line filter. Still nothing -> the pack says so, and the answer says "not saved".
+
+Every cap is a constant below. The result is a plain dict (build) and a short text block (as_text).
+"""
+
+import re
+from datetime import date, timedelta
+from typing import Optional
+
+import db
+import people
+import search_index
+
+SOON_DAYS = 7                 # to-dos due within this many days always go in
+DATES_AHEAD_DAYS = 30         # key dates this close always go in
+FACTS_FOR_A_TOPIC = 8
+FACTS_WHEN_BROAD = 12
+TODOS_CAP = 8
+SOON_CAP = 5
+DATES_CAP = 6
+NOTES_CAP = 5
+NOTES_WHEN_FACTS_ANSWER = 2   # a topic question the facts already answer needs little from notes
+LINES_PER_NOTE = 3
+LINE_CHARS = 240
+SEARCH_K = 15
+
+# topic -> (words that say it, the fact types that answer it)
+_TOPICS = {
+    "work": (r"work|works|working|job|role|company|employer|employed|profession|career|designation|title|office|business|startup",
+             ("role", "company")),
+    "likes": (r"like|likes|love|loves|prefer|prefers|favou?rite|enjoy|enjoys|hobby|hobbies|food|eat|eats|diet|vegetarian|vegan"
+              r"|dislike|dislikes|hate|hates|interests?|gift",
+              ("likes", "dislikes", "hobby", "diet")),
+    "family": (r"family|wife|husband|spouse|partner|kids?|children|child|son|daughter|mom|mother|dad|father|brother|sister"
+               r"|married|siblings?|parents?",
+               ("family",)),
+    "place": (r"live|lives|living|city|town|hometown|based|stays?|located|address|where (?:is|are) \w+ from|from where",
+              ("lives_in", "hometown")),
+    "education": (r"study|studied|studies|degree|college|school|university|education|graduat\w*|alumni", ("education",)),
+}
+_DATES = re.compile(r"\b(?:birthday|bday|b'day|anniversary|born|key dates?|dates?|upcoming|when is)\b", re.I)
+_TODOS = re.compile(r"\b(?:owe|owes|owed|to-?dos?|tasks?|pending|promised|due|overdue|follow[- ]?ups?|remind\w*|need to|"
+                    r"waiting on|open items?)\b", re.I)
+_CONTACT = re.compile(r"\b(?:last (?:spoke|talked|met|heard|contact\w*|noted|time)|when did i (?:last )?(?:meet|talk|speak|call|"
+                      r"see)|how long (?:since|ago)|last contact)\b", re.I)
+_BROAD = re.compile(r"\b(?:tell me about|what do i know|who is|who's|brief me|everything|summary|summari[sz]e|catch me up|"
+                    r"background)\b", re.I)
+
+_STOP = set("""a an the of in on at to for and or is are was were be been do does did what whats which who whom whose when where
+how why my me i you your he she him her his hers they them their it its this that these those about with from as by not
+no yes any some tell know remember have has had can could would should will just please also more most very really
+""".split())
+
+
+def topics(question: str) -> set:
+    """What the question is about: a subset of work / likes / family / place / education / dates / todos / contact, or
+    {"broad"} when it asks for everything or the wording says nothing specific."""
+    q = question or ""
+    found = {name for name, (pattern, _types) in _TOPICS.items() if re.search(rf"\b(?:{pattern})\b", q, re.I)}
+    if _DATES.search(q):
+        found.add("dates")
+    if _TODOS.search(q):
+        found.add("todos")
+    if _CONTACT.search(q):
+        found.add("contact")
+    if _BROAD.search(q) or not found:
+        return {"broad"}
+    return found
+
+
+def _words(text: str) -> set:
+    return {w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) > 2 and w not in _STOP}
+
+
+def _overlap(text: str, wanted: set) -> int:
+    return len(_words(text) & wanted)
+
+
+def _types_for(topic_set: set) -> Optional[set]:
+    """The fact types a topic set needs; None = every type."""
+    if "broad" in topic_set:
+        return None
+    types = set()
+    for name in topic_set:
+        types |= set(_TOPICS.get(name, (None, ()))[1])
+    return types or None
+
+
+# ---------------------------------------------------------------- lines that name the person
+
+_SENTENCES = re.compile(r"(?<=[.!?])\s+|\n+")
+
+
+def _clean_line(line: str) -> str:
+    return re.sub(r"^[\s\-*•]+", "", " ".join((line or "").split()))[:LINE_CHARS]
+
+
+def _lines_of(note: dict) -> list:
+    """The note's own sentences and its distilled points, de-duplicated, in order."""
+    raw = [s for s in _SENTENCES.split(note.get("raw_text") or "") if s.strip()]
+    points = [p for p in _SENTENCES.split(note.get("summary") or "") if p.strip()]
+    extra = [*(note.get("decisions") or []), *(note.get("concerns") or [])]
+    out, seen = [], set()
+    for line in [*points, *extra, *raw]:
+        line = _clean_line(str(line))
+        if len(line) > 2 and line.lower() not in seen:
+            seen.add(line.lower())
+            out.append(line)
+    return out
+
+
+def note_lines(note: dict, person: dict, others: list, sole: bool, wanted: set) -> list:
+    """The lines of one note that are about `person`. In a note that involves only them, every short key point is theirs;
+    in a note that involves other people too, only a line that names this person (and not only someone else) is kept."""
+    mine = people._surfaces(person)
+    theirs = [s for o in others for s in people._surfaces(o)]
+    keep = []
+    for line in _lines_of(note):
+        names_me = any(people.appears(line, s) for s in mine)
+        names_other = any(people.appears(line, s) for s in theirs)
+        if sole or names_me:
+            if names_other and not names_me:
+                continue
+            keep.append(line)
+    keep.sort(key=lambda l: -_overlap(l, wanted))     # stable: the note's own order breaks ties
+    return keep[:LINES_PER_NOTE]
+
+
+# ---------------------------------------------------------------- the pieces
+
+def _facts(profile: dict, types: Optional[set], wanted: set, cap: int) -> list:
+    rows = [f for f in profile["facts"] if types is None or f["type"] in types]
+    rows.sort(key=lambda f: (f.get("noted_on") or "", f["id"]), reverse=True)           # newest first
+    if len(rows) > cap and wanted:
+        rows.sort(key=lambda f: -_overlap(f["text"], wanted))                           # then the question's words (stable)
+    return rows[:cap]
+
+
+def _todos(profile: dict, today: str, cap: int) -> list:
+    rows = [t for t in profile["tasks"] if t.get("status") == "open"]
+    rows.sort(key=lambda t: (t.get("due_date") is None, t.get("due_date") or ""))        # overdue/soonest first, undated last
+    return [{"id": t["id"], "description": t["description"], "due": t.get("due_date"),
+             "overdue": bool(t.get("due_date") and t["due_date"] < today), "initiative_id": t.get("initiative_id"),
+             "in_list": bool(t.get("list_id"))} for t in rows[:cap]]
+
+
+def _due_soon(todos_all: list, today: str, horizon: str) -> list:
+    return [t for t in todos_all if t["due"] and t["due"] <= horizon][:SOON_CAP]
+
+
+def _dates(profile: dict, today: str, horizon: Optional[str]) -> list:
+    rows = [d for d in profile["dates"] if d.get("date") and (horizon is None or today <= d["date"] <= horizon)]
+    rows.sort(key=lambda d: d["date"])
+    return rows[:DATES_CAP]
+
+
+def _ranked_note_ids(user_id: str, question: str, person_id: int, allowed: set) -> list:
+    """This person's notes, best match for the question first (the search index, filtered to their notes)."""
+    try:
+        hits = search_index.search(user_id, question, kinds=["note"], k=SEARCH_K, person_id=person_id)
+    except Exception as e:  # noqa: BLE001 - search being down must not stop the answer
+        print(f"[warn] person notes search failed: {e}")
+        hits = []
+    ids = []
+    for h in hits:
+        if h["entity_id"] in allowed and h["entity_id"] not in ids:
+            ids.append(h["entity_id"])
+    return ids
+
+
+def _notes(user_id: str, question: str, profile: dict, wanted: set, cap: int, ranked: bool, all_links: dict,
+           known: dict) -> list:
+    person = profile["person"]
+    by_id = {n["id"]: n for n in profile["notes"]}                                       # newest first
+    order = _ranked_note_ids(user_id, question, person["id"], set(by_id)) if ranked else []
+    if not ranked:
+        order = list(by_id)                                                              # recency, for the wider try
+    out, seen = [], set()
+    for nid in order:
+        note = by_id[nid]
+        who = all_links.get(nid, {person["id"]})
+        others = [known[i] for i in who if i != person["id"] and i in known]
+        lines = [l for l in note_lines(note, person, others, sole=not others, wanted=wanted) if l.lower() not in seen]
+        if not lines:
+            continue
+        seen.update(l.lower() for l in lines)
+        out.append({"id": nid, "date": note.get("date"), "initiative_id": note.get("initiative_id"), "lines": lines})
+        if len(out) >= cap:
+            break
+    return out
+
+
+# ---------------------------------------------------------------- the pack
+
+def build(user_id: str, question: str, person_id: int, today: Optional[date] = None) -> Optional[dict]:
+    """The question-shaped pack for one person, or None when they don't exist."""
+    profile = people.profile(user_id, person_id)
+    if not profile:
+        return None
+    today = today or date.today()
+    iso = today.isoformat()
+    topic_set = topics(question)
+    broad = "broad" in topic_set
+    wanted = _words(question) - _words(profile["person"]["name"])
+    types = _types_for(topic_set)
+
+    known = {p["id"]: p for p in db.get_people(user_id)}
+    all_links: dict = {}
+    for note_id, who in db.get_note_links(user_id):
+        all_links.setdefault(note_id, set()).add(who)
+
+    todos_all = _todos(profile, iso, 50)
+    soon = _due_soon(todos_all, iso, (today + timedelta(days=SOON_DAYS)).isoformat())
+    wants_todos = broad or "todos" in topic_set
+    wants_dates = broad or "dates" in topic_set
+
+    # a topic that is only about to-dos, dates or the last contact needs no facts
+    facts = _facts(profile, types, wanted, FACTS_WHEN_BROAD if broad else FACTS_FOR_A_TOPIC) if (broad or types) else []
+    note_cap = NOTES_CAP
+    if not broad and facts and not ({"todos", "dates", "contact"} & topic_set):
+        note_cap = NOTES_WHEN_FACTS_ANSWER
+    if topic_set == {"contact"}:
+        note_cap = 1
+    # "when did I last speak to her" is the newest note, not the best match; every other question searches
+    notes = _notes(user_id, question, profile, wanted, note_cap, topic_set != {"contact"}, all_links, known)
+
+    if not broad and not facts and topic_set != {"contact"}:
+        # nothing the topic names was saved: a note counts only if one of its lines shares words with the question
+        notes = [n for n in notes if any(_overlap(l, wanted) for l in n["lines"])]
+
+    widened = False
+    found_something = bool(facts or notes or (wants_todos and todos_all) or (wants_dates and profile["dates"]))
+    if not found_something and not broad:
+        widened = True
+        facts = _facts(profile, None, wanted, FACTS_WHEN_BROAD)
+        notes = _notes(user_id, question, profile, wanted, NOTES_CAP, False, all_links, known)
+
+    todos = todos_all[:TODOS_CAP] if (wants_todos or widened) else []
+    shown = {t["id"] for t in todos}
+    todos += [t for t in soon if t["id"] not in shown]                                   # the safety net
+    dates = _dates(profile, iso, None if wants_dates else (today + timedelta(days=DATES_AHEAD_DAYS)).isoformat())
+
+    p = profile["person"]
+    return {
+        "person": {"id": p["id"], "name": p["name"], "aliases": p.get("aliases") or [], "relation": p.get("relation") or "",
+                   "role": p.get("role") or "", "company": p.get("company") or "", "first_met": p.get("first_met_date"),
+                   "last_noted": profile["last_noted"]},
+        "topics": sorted(topic_set), "widened": widened,
+        "facts": facts, "dates": dates, "todos": todos, "notes": notes,
+        "empty": not (facts or dates or todos or notes),
+    }
+
+
+def as_text(pack: dict) -> str:
+    """The pack as a short text block for the answer model."""
+    p = pack["person"]
+    lines = [f"Name: {p['name']}"]
+    for label, key in (("Also called", "aliases"), ("Relation", "relation"), ("Role", "role"), ("Company", "company"),
+                       ("First met", "first_met"), ("Last noted", "last_noted")):
+        value = ", ".join(p[key]) if key == "aliases" else p.get(key)
+        if value:
+            lines.append(f"{label}: {value}")
+    if pack["facts"]:
+        lines.append("Known: " + "; ".join(f"{f['text']} (noted {f['noted_on']})" if f.get("noted_on") else f["text"]
+                                            for f in pack["facts"]))
+    if pack["dates"]:
+        lines.append("Key dates: " + "; ".join(f"{d['description']} ({d['date']})" for d in pack["dates"]))
+    if pack["todos"]:
+        lines.append("Open to-dos involving them: " + "; ".join(
+            t["description"] + (f" (due {t['due']}{', overdue' if t['overdue'] else ''})" if t["due"] else "")
+            for t in pack["todos"]))
+    for n in pack["notes"]:
+        lines.append(f"From a note of {n['date'] or 'an unknown date'} (note:{n['id']}): " + " | ".join(n["lines"]))
+    if pack["empty"]:
+        lines.append("Nothing more is saved about them yet.")
+    return "\n".join(lines)

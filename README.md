@@ -43,7 +43,7 @@ capture ─► extraction (one LLM call: pulls out key points, decisions, concer
            on the first note; the others point at it (`interaction.source_id`) and are deleted with it
         ─► people (only when a free code check says someone may be involved): a second small LLM call, alongside
            extraction, names who is involved and what was learned; code drops anything the note does not say,
-           matches names exactly (never by guessing), links the note and to-dos, and asks when unsure (people.py)
+           matches names exactly (never by guessing), links the note and to-dos, and asks when unsure (people.py). Answering about a person is shaped by the question (people_context.py): a work question reads job facts only, "what do I owe" reads to-dos, a note is cut down to the lines that name that person, to-dos due soon and birthdays within 30 days are always included, and when nothing matches it says it is not saved
         ─► reply shown as one coloured section per initiative; note + tasks saved, queued for the search index
 ask     ─► retrieval agent: Round 0 plain-code search (+ task list if it sounds like to-dos),
            planner (≤3 rounds, tools: search / read_notes / list_tasks, plus person / find_people once you have people),

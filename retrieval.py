@@ -13,6 +13,7 @@ and searched, which keeps the fallback cheap on the shared Groq budget.
 import db
 import text_utils
 import llm_chain
+import people_context
 
 
 def attach_tasks(user_id: str, interactions: list) -> list:
@@ -57,22 +58,9 @@ def _format_interaction_block(interaction: dict) -> str:
     return "\n".join(lines)
 
 
-def _format_person_block(profile: dict) -> str:
-    person = profile["person"]
-    lines = [f"Name: {person['name']}"]
-    for label, key in (("Relation", "relation"), ("Role", "role"), ("Company", "company")):
-        if person.get(key):
-            lines.append(f"{label}: {person[key]}")
-    if profile.get("facts"):
-        lines.append("Known: " + "; ".join(f["text"] for f in profile["facts"]))
-    if profile.get("dates"):
-        lines.append("Dates: " + "; ".join(f"{d['description']} ({d['date']})" for d in profile["dates"]))
-    open_tasks = [t["description"] for t in profile.get("tasks") or [] if t.get("status") == "open"]
-    if open_tasks:
-        lines.append("Open to-dos involving them: " + "; ".join(open_tasks))
-    if profile.get("last_noted"):
-        lines.append(f"Last noted: {profile['last_noted']}")
-    return "\n".join(lines)
+def _format_person_block(pack: dict) -> str:
+    """What is saved about one person, already picked for the question (people_context.py)."""
+    return people_context.as_text(pack)
 
 
 def synthesize_answer(user_query: str, interactions: list, about_people: list = None) -> str:

@@ -273,8 +273,17 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 | `Finish the UAT testing by EOD` | No people section at all |
 | `Read Conscious Capitalism by John Mackey` | No people section (an author is not someone in your life) |
 | (with a Priya Shah and a Priya Nair saved) `Priya likes filter coffee` | Saved, then **Which Priya did you mean?** |
-| `What do I know about Priya?` | Facts, last note and open to-dos, with a chip that opens Priya's page |
-| `What do I owe Priya?` | Only your open to-dos that involve Priya |
+| `What do I know about Priya?` | A broad answer: facts, key dates, open to-dos and the lines of her notes that name her, with a chip that opens Priya's page |
+| `What do I owe Priya?` | Only your open to-dos that involve Priya (no facts) |
+| `Where does Priya work?` | Her job and company only; likes, family and other facts are not part of the answer |
+| `What does Priya like to eat?` | Only likes, dislikes, hobbies and diet |
+| `When did I last speak to Priya?` | The date of the newest note that involves her |
+| `Where did Priya study?` (no education saved) | Says it is not saved, instead of guessing from other facts |
+| (a note that says "Met Priya and Rohan. Priya works at Acme. Rohan loves golf") then `What does Priya do?` | Acme only; nothing about Rohan's golf in Priya's answer |
+| any question about Priya while a to-do for her is due this week | That to-do and any birthday in the next 30 days are mentioned if they matter, even if you asked about something else |
+
+How the answer is chosen is in `people_context.py` (the question's topic picks which facts, notes and to-dos are looked up; every
+part has a cap; the lines kept from a note are the ones that name the person).
 
 Also check: edit that note's "two children" to "three" - **Remembered** changes too, and other facts stay.
 Also check: on a person's page each note is one line, tapping it opens the note and closing it returns to the person;

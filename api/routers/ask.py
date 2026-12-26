@@ -13,6 +13,7 @@ import embeddings
 import entitlements
 import moderation
 import people
+import people_context
 import retrieval
 import search_index
 from api.auth import get_current_user_id
@@ -43,12 +44,13 @@ def _enforce(user_id: str, resource: str):
 
 
 def _about_people(user_id: str, query: str) -> list:
-    """The profiles of the people the question names (empty when it names nobody, or People isn't set up)."""
+    """What is saved about the people the question names, picked for the question (people_context.py). Empty when it
+    names nobody, or People isn't set up."""
     try:
         if not db.people_supported():
             return []
         named = people.named_in_question(query, db.get_people(user_id))
-        return [p for p in (people.profile(user_id, n["id"]) for n in named) if p]
+        return [p for p in (people_context.build(user_id, query, n["id"]) for n in named) if p]
     except Exception as e:
         print(f"[warn] couldn't read people for the question: {e}")
         return []
@@ -74,11 +76,6 @@ def _answer(user_id: str, query: str) -> str:
         if not matches and not about:
             return "I couldn't find anything matching that."
         selected = db.get_interactions_by_ids(user_id, [m["id"] for m in matches])
-    # The named people's own notes first, so they are never crowded out by notes that only sound alike.
-    theirs = [n["id"] for p in about for n in p["notes"][:4]]
-    if theirs:
-        have = {n["id"] for n in selected}
-        selected = db.get_interactions_by_ids(user_id, [i for i in theirs if i not in have]) + selected
     return retrieval.synthesize_answer(query, retrieval.attach_tasks(user_id, selected), about)
 
 

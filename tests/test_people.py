@@ -455,3 +455,101 @@ def test_people_api(world):
         assert client.get(f"/api/people/{pid}").status_code == 404 and len(rows(world, "task")) == 1
     finally:
         app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------- what the answer model is shown (people_context.py)
+
+import people_context  # noqa: E402
+from datetime import date  # noqa: E402
+
+NOW = date(2026, 12, 9)
+
+
+def pack_for(question, name="Priya", today=NOW):
+    pid = next(p["id"] for p in db.get_people(U) if p["name"] == name)
+    return people_context.build(U, question, pid, today)
+
+
+def two_people(world):
+    capture(world, "Met Priya and Rohan. Priya works at Acme and has two children. Rohan loves golf.",
+            [person("Priya", facts=[fact("Acme", "company"), fact("Has two children", "family")]),
+             person("Rohan", facts=[fact("Loves golf", "likes")])],
+            summary="- Met Priya and Rohan\n- Priya works at Acme\n- Rohan loves golf")
+
+
+def test_the_question_decides_what_is_looked_up():
+    assert people_context.topics("Where does Priya work?") == {"work"}
+    assert people_context.topics("What does she like to eat?") == {"likes"}
+    assert people_context.topics("What do I owe Priya?") == {"todos"}
+    assert people_context.topics("When did I last speak to Priya?") == {"contact"}
+    assert people_context.topics("When is Priya's birthday?") == {"dates"}
+    assert people_context.topics("Tell me about Priya") == {"broad"}
+    assert people_context.topics("Priya?") == {"broad"}                       # unclear: everything, capped
+
+
+def test_a_work_question_reads_work_facts_only(world):
+    two_people(world)
+    pack = pack_for("Where does Priya work?")
+    assert [f["type"] for f in pack["facts"]] == ["company"]
+    assert "children" not in people_context.as_text(pack) or "children" in " ".join(l for n in pack["notes"] for l in n["lines"])
+    assert pack["todos"] == [] and not pack["widened"]
+
+
+def test_notes_keep_only_the_lines_that_name_this_person(world):
+    two_people(world)
+    text = people_context.as_text(pack_for("Where does Priya work?"))
+    assert "Priya works at Acme" in text
+    assert "Rohan loves golf" not in text and "Loves golf" not in text         # the other person's details do not leak
+    rohan = people_context.as_text(pack_for("What does Rohan like?", "Rohan"))
+    assert "Loves golf" in rohan and "Acme" not in rohan
+
+
+def test_a_note_about_one_person_keeps_its_key_points(world):
+    capture(world, "Met Priya, she has two children", [person("Priya", facts=[fact("Has two children", "family")])],
+            summary="- Met Priya\n- She has two children")
+    pack = pack_for("What did we talk about with Priya?")
+    assert any("two children" in l for n in pack["notes"] for l in n["lines"])
+
+
+def test_what_do_i_owe_reads_todos_not_facts(world):
+    capture(world, "Met Priya, she works at Acme. Send Priya the deck", [person("Priya", facts=[fact("Acme", "company")])],
+            summary="- Met Priya", follow_ups=[{"description": "Send Priya the deck", "due_date": "2026-12-30"}])
+    pack = pack_for("What do I owe Priya?")
+    assert [t["description"] for t in pack["todos"]] == ["Send Priya the deck"] and pack["facts"] == []
+
+
+def test_a_task_due_soon_is_always_included(world):
+    capture(world, "Met Priya, she works at Acme. Send Priya the deck", [person("Priya", facts=[fact("Acme", "company")])],
+            summary="- Met Priya", follow_ups=[{"description": "Send Priya the deck", "due_date": "2026-12-11"}])
+    pack = pack_for("Where does Priya work?")                                 # a work question, but the deadline is in two days
+    assert [t["description"] for t in pack["todos"]] == ["Send Priya the deck"]
+
+
+def test_a_birthday_in_the_next_30_days_is_always_included(world):
+    capture(world, "Met Priya. Her birthday is 20 December", [person("Priya", facts=[])], summary="- Met Priya")
+    # the yearly reminder is the key date
+    db.get_client().table("task").insert({"user_id": U, "description": "Priya's birthday", "due_date": "2026-12-20",
+                                          "repeat": "yearly", "status": "open"}).execute()
+    task = [t for t in db.get_all_tasks_with_context(U) if t["description"] == "Priya's birthday"][0]
+    db.link_tasks(U, db.get_people(U)[0]["id"], [task["id"]])
+    assert [d["date"] for d in pack_for("Where does Priya work?")["dates"]] == ["2026-12-20"]
+    far = people_context.build(U, "Where does Priya work?", db.get_people(U)[0]["id"], date(2026, 6, 1))
+    assert far["dates"] == []
+
+
+def test_when_the_topic_finds_nothing_it_looks_wider_once(world):
+    two_people(world)
+    pack = pack_for("Where did Priya study?")                                  # no education fact saved
+    assert pack["widened"] and pack["facts"]                                   # the other facts are shown instead
+
+
+def test_a_person_with_nothing_saved_says_so(world):
+    person_row = db.create_person(U, "Ravi")
+    pack = people_context.build(U, "Where does Ravi work?", person_row["id"], NOW)
+    assert pack["empty"] and "Nothing more is saved" in people_context.as_text(pack)
+
+
+def test_the_last_contact_question_needs_only_the_newest_note(world):
+    two_people(world)
+    pack = pack_for("When did I last speak to Priya?")
+    assert pack["facts"] == [] and len(pack["notes"]) <= 1 and pack["person"]["last_noted"]
