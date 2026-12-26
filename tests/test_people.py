@@ -225,9 +225,14 @@ def test_a_birthday_said_in_passing_becomes_a_yearly_item_once(world):
     assert people.profile(U, out["people"]["linked"][0]["id"])["dates"]
     assert people.overview(U)[0]["open_tasks"] == 0   # a birthday is not counted as a to-do
     # when the main model already made the item, nothing is added twice
-    again = capture(world, text, [mention], follow_ups=[
-        {"description": "Priya's birthday", "due_date": item["due_date"], "repeat": "yearly", "list": "Birthdays"}])
+    anita = {**person("Anita"), "birthday": {"day": 2, "month": 5}}
+    again = capture(world, "Met Anita, her birthday is 2 May", [anita], follow_ups=[
+        {"description": "Anita's birthday", "due_date": "2027-05-02", "repeat": "yearly", "list": "Birthdays"}])
     assert len(again["parts"][0]["tasks_created"]) == 1
+    # and a birthday the person already has saved adds no second reminder at all
+    repeat = capture(world, text, [mention], summary="- Priya's birthday is March 12")
+    assert repeat["parts"][0]["tasks_created"] == []
+    assert len([t for t in db.get_all_tasks_with_context(U) if "Priya" in t["description"]]) == 1
 
 
 def test_a_birthday_the_note_does_not_give_is_ignored():
@@ -740,3 +745,18 @@ def test_the_day_a_fact_became_true_can_be_changed(world):
     assert people.profile(U, company["person_id"])["facts"][0]["since"] == "2021-04-01"
     people.edit_fact(U, company["id"], since="")                                           # back to the day it was noted
     assert current("company")[0]["valid_from"] == company["observed_on"]
+
+
+def test_a_birthday_typed_without_the_apostrophe_still_finds_the_person(world):
+    capture(world, "Met Neha, she works at IBM", [person("Neha", facts=[fact("IBM", "company")])], summary="- Met Neha")
+    capture(world, "Neha's birthday is on 5th October", [{**person("Neha", "about"), "birthday": {"day": 5, "month": 10}}],
+            summary="- Neha's birthday is 5 October")
+    text = "Nehas bday is on 15th Nov"
+    assert people.known_in_text(text, db.get_people(U)) == ["Neha"]
+    out = capture(world, text, [{**person("Neha", "about"), "birthday": {"day": 15, "month": 11}}], summary="",
+                  follow_ups=[{"description": "Neha", "list": "Birthdays", "owner": "me"}])
+    assert [p["name"] for p in db.get_people(U)] == ["Neha"]                              # not a new "Nehas"
+    assert [f["value"] for f in current("birthday")] == ["5 October"]                    # asked, not overwritten
+    assert [q["kind"] for q in people.pending(U)] == ["confirm"]
+    assert [t["description"] for t in db.get_all_tasks_with_context(U) if "Neha" in t["description"]] == ["Neha's birthday"]
+    assert out["people"]["confirm"] and "5 October" in out["people"]["confirm"][0]["text"]

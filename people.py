@@ -105,6 +105,13 @@ def appears(text: str, name: str) -> bool:
     return False
 
 
+def typed_possessive(text: str, name: str) -> bool:
+    """"Nehas bday" for "Neha's bday": the apostrophe was left out. Only used for people already known."""
+    name = (name or "").strip()
+    return len(name) >= 3 and not name.lower().endswith("s") and bool(
+        re.search(rf"(?<![\w]){re.escape(name)}s(?![\w])", text or "", re.I))
+
+
 def _surfaces(person: dict) -> list:
     """The ways a person may be written: full name, nicknames, first name. Longest first."""
     names = [person.get("name") or "", *(person.get("aliases") or [])]
@@ -118,6 +125,12 @@ def known_in_text(text: str, known: list) -> list:
     found = []
     for person in known:
         hit = next((s for s in _surfaces(person) if appears(text, s)), None)
+        loose = None if hit else next((s for s in _surfaces(person) if typed_possessive(text, s)), None)
+        if loose:
+            written = clean_name(loose)
+            if written and name_key(written) not in {name_key(f) for f in found}:
+                found.append(written)
+            continue
         if hit:
             match_ = re.search(rf"(?<![\w]){re.escape(hit)}(?![\w])", text, re.I)
             written = clean_name(match_.group(0)) if match_ else None
@@ -400,6 +413,11 @@ def next_birthday(birthday: dict, today: date = None) -> str:
 _DATE_WORDS = {"birthday": ("birthday", "Birthdays"), "anniversary": ("anniversary", "Anniversaries")}
 
 
+def _words_besides(text: str, first: str) -> list:
+    """What a short entry says apart from the person's name (and "'s")."""
+    return [w for w in re.findall(r"[a-z]+", str(text or "").lower()) if w not in (first, "s", "the", "of")]
+
+
 def _already_saved(user_id: Optional[str], name: str, kind: str) -> bool:
     """The person is known and already has this date saved: a second reminder would only duplicate it (a different date
     is asked about, not added)."""
@@ -419,9 +437,19 @@ def add_key_dates(found: list, groups: list, user_id: Optional[str] = None) -> N
     for mention in found or []:
         for kind, (word, list_name) in _DATE_WORDS.items():
             day = mention.get(kind)
-            if not day or _already_saved(user_id, mention["name"], kind):
+            if not day:
                 continue
             first = name_key(mention["name"]).split()[0]
+            if _already_saved(user_id, mention["name"], kind):
+                # the date is on the person already (a different one is asked about): the model's own entry for it - a bare
+                # name on the Birthdays list, or a second "...'s birthday" - would only be a duplicate
+                for g in groups:
+                    g["follow_ups"] = [i for i in g.get("follow_ups") or [] if not (
+                        isinstance(i, dict) and appears(str(i.get("description")), first)
+                        and (re.search(word, str(i.get("description")), re.I)
+                             or (str(i.get("list") or "").strip().lower() == list_name.lower() and not i.get("repeat")
+                                 and not _words_besides(str(i.get("description")), first))))]
+                continue
             items = [i for g in groups for i in g.get("follow_ups") or [] if isinstance(i, dict)]
             if any(re.search(word, str(i.get("description")), re.I) and appears(str(i.get("description")), first)
                    for i in items):
@@ -472,8 +500,9 @@ def _fold_relatives(found: list, text: str) -> list:
     return kept
 
 
-def clean(found: list, text: str) -> list:
+def clean(found: list, text: str, known: Optional[list] = None) -> list:
     """The model's list, keeping only what the note itself supports."""
+    known_keys = {name_key(n) for p in known or [] for n in [p["name"], *(p.get("aliases") or [])]}
     out: dict = {}
     for item in found or []:
         if not isinstance(item, dict):
@@ -481,7 +510,7 @@ def clean(found: list, text: str) -> list:
         name = clean_name(item.get("name"))
         if not name:
             continue
-        if not appears(text, name):
+        if not appears(text, name) and not (name_key(name) in known_keys and typed_possessive(text, name)):
             first = name.split()[0]
             if len(name.split()) < 2 or not appears(text, first):
                 continue   # not in the note: made up
@@ -507,7 +536,7 @@ def find(user_id: str, text: str) -> list:
         known = db.get_people(user_id)
         if not might_mention_people(text, known):
             return []
-        found = clean(_read(text) or [], text)
+        found = clean(_read(text) or [], text, known)
         keys = {name_key(f["name"]) for f in found}
         firsts = {k.split()[0] for k in keys}
         # a person the user already has is linked even if the model overlooked them
