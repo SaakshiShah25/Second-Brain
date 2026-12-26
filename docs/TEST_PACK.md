@@ -298,6 +298,8 @@ Four kinds of fact (migration 54 run):
 | `Their wedding anniversary is 3 June` (about Priya) | "Anniversary: 3 June" and a yearly **Priya's anniversary** reminder |
 | `Where did Neha work before?` (after a job change) | Includes the old job with its dates; `Where does Neha work?` gives only the current one |
 
+Also check: on a person's page each remembered fact has an icon (briefcase for a job, pin for a city, cake for a birthday...) and no date beside it; tapping it opens details - when it was noted, a "True since" date you can change (not in the future), Edit and Forget.
+Also check: `Neha's birthday is on 5th October` gives one yearly reminder in the Birthdays list (no extra "Neha" entry), and it does not appear under Today > Upcoming until it is within 7 days.
 Also check: editing "Birthday: 12 March" to "Birthday: 20 April" moves its yearly reminder; "Birthday: soon" is refused.
 Also check: on a person's page, the pencil beside a remembered fact edits it ("Lives in Mumbai" to "Lives in Pune"); saving keeps it as a city, so a later "Neha moved to Delhi" still replaces it. Log "Neha lives in Mumbai", then "Neha has shifted to Bangalore now": Remembered shows only Bangalore.
 Also check: tapping a note source chip under an answer opens that space on its Notes part (not To-dos).

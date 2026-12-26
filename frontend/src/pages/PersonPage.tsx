@@ -1,11 +1,9 @@
-import { useState, type ReactNode } from 'react'
+import { useState, type ComponentType, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { CalendarHeart, ChevronRight, Pencil, X } from 'lucide-react'
+import { CalendarHeart, ChevronRight, FileText, History, ListTodo, Pencil, Sparkles, X, type LucideProps } from 'lucide-react'
 import {
   useAddFact,
-  useDeleteFact,
-  useEditFact,
   useMergePerson,
   usePeople,
   usePerson,
@@ -25,6 +23,7 @@ import Button from '../components/Button'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EmptyState from '../components/EmptyState'
 import InteractionCard from '../components/InteractionCard'
+import FactRow from '../components/people/FactRow'
 import PageHeader from '../components/PageHeader'
 import Sheet from '../components/Sheet'
 import { toast } from '../components/Toast'
@@ -32,16 +31,13 @@ import { Input, Label } from '../components/fields'
 
 // One person: what is remembered about them, their dates, what you owe each other and the notes they are in.
 
-// "since 2019" / "since Mar 2026" from the day a fact became true (the day is only a placeholder when the note gave a year)
-function factSince(iso: string) {
-  const d = new Date(`${iso.slice(0, 10)}T12:00:00`)
-  return iso.slice(5, 7) === '01' && iso.slice(8, 10) === '01' ? String(d.getFullYear()) : d.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, icon: Icon, children }: { title: string; icon?: ComponentType<LucideProps>; children: ReactNode }) {
   return (
     <section>
-      <h2 className="mb-2 text-[0.8125rem] font-semibold uppercase tracking-[0.06em] text-text-muted">{title}</h2>
+      <h2 className="mb-2 flex items-center gap-1.5 text-[0.8125rem] font-semibold uppercase tracking-[0.06em] text-text-muted">
+        {Icon && <Icon size={15} strokeWidth={2} />}
+        {title}
+      </h2>
       {children}
     </section>
   )
@@ -138,9 +134,6 @@ export default function PersonPage() {
   const navigate = useNavigate()
   const { data, isLoading, isError } = usePerson(id)
   const addFact = useAddFact()
-  const deleteFact = useDeleteFact()
-  const editFact = useEditFact()
-  const [editingFact, setEditingFact] = useState<{ id: number; text: string } | null>(null)
   const unlink = useUnlinkPerson()
   const remove = useRemovePerson()
   const setStatus = useUpdateTaskStatus()
@@ -183,39 +176,11 @@ export default function PersonPage() {
         }
       />
 
-      <Section title="Remembered">
+      <Section title="Remembered" icon={Sparkles}>
         {data.facts.length > 0 && (
-          <ul className="mb-2 divide-y divide-border rounded-2xl border border-border bg-bg-card">
+          <ul className="mb-2 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
             {data.facts.map((f) => (
-              <li key={f.id} className="flex items-center gap-2 py-1.5 pl-3.5 pr-1.5">
-                {editingFact?.id === f.id ? (
-                  <form
-                    className="flex min-w-0 flex-1 items-center gap-2"
-                    onSubmit={async (e) => {
-                      e.preventDefault()
-                      const text = editingFact.text.trim()
-                      if (!text || editFact.isPending) return
-                      if (text !== f.text) await editFact.mutateAsync({ id: f.id, text })
-                      setEditingFact(null)
-                    }}
-                  >
-                    <Input autoFocus value={editingFact.text} maxLength={200} aria-label="Edit what is remembered" onChange={(e) => setEditingFact({ id: f.id, text: e.target.value })} />
-                    <Button type="submit" disabled={!editingFact.text.trim() || editFact.isPending}>Save</Button>
-                    <button type="button" onClick={() => setEditingFact(null)} className="pressable flex-shrink-0 px-1 text-[0.8125rem] font-medium text-text-muted">Cancel</button>
-                  </form>
-                ) : (
-                  <>
-                    <span className="min-w-0 flex-1 py-1 text-[0.9375rem] leading-snug">
-                      {f.text}
-                      {f.since && <span className="ml-1.5 text-[0.75rem] text-text-faint">since {factSince(f.since)}</span>}
-                    </span>
-                    <button type="button" aria-label="Edit this" title="Edit this" onClick={() => setEditingFact({ id: f.id, text: f.text })} className="pressable flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-text-faint">
-                      <Pencil size={15} strokeWidth={2.2} />
-                    </button>
-                    <Remove label="Forget this" onClick={() => deleteFact.mutate(f.id)} />
-                  </>
-                )}
-              </li>
+              <FactRow key={f.id} fact={f} onOpenNote={setNoteId} />
             ))}
           </ul>
         )}
@@ -236,23 +201,17 @@ export default function PersonPage() {
       </Section>
 
       {data.history?.length > 0 && (
-        <Section title="Earlier">
-          <ul className="divide-y divide-border rounded-2xl border border-border bg-bg-card">
+        <Section title="Earlier" icon={History}>
+          <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
             {data.history.map((f) => (
-              <li key={f.id} className="flex items-center gap-2 py-1.5 pl-3.5 pr-1.5 text-text-muted">
-                <span className="min-w-0 flex-1 py-1 text-[0.9375rem] leading-snug">
-                  {f.text}
-                  {f.until && <span className="ml-1.5 text-[0.75rem] text-text-faint">until {friendlyDate(f.until)}</span>}
-                </span>
-                <Remove label="Forget this" onClick={() => deleteFact.mutate(f.id)} />
-              </li>
+              <FactRow key={f.id} fact={f} past onOpenNote={setNoteId} />
             ))}
           </ul>
         </Section>
       )}
 
       {reminders.length > 0 && (
-        <Section title="Dates">
+        <Section title="Dates" icon={CalendarHeart}>
           <ul className="divide-y divide-border rounded-2xl border border-border bg-bg-card">
             {reminders.map((d) => (
               <li key={d.task_id}>
@@ -268,7 +227,7 @@ export default function PersonPage() {
       )}
 
       {open.length > 0 && (
-        <Section title="Open to-dos">
+        <Section title="Open to-dos" icon={ListTodo}>
           <ul className="divide-y divide-border rounded-2xl border border-border bg-bg-card">
             {open.map((t) => (
               <li key={t.id} className="flex items-center gap-1 pl-1.5 pr-1.5">
@@ -293,7 +252,7 @@ export default function PersonPage() {
 
       {/* One line each: the note itself (key points and what was said) opens on top, so nothing is repeated here
           and closing it comes straight back to this person. */}
-      <Section title="Notes">
+      <Section title="Notes" icon={FileText}>
         {data.notes.length === 0 && <p className="text-[0.9375rem] text-text-muted">No notes involve {person.name} yet.</p>}
         {data.notes.length > 0 && (
           <ul className="divide-y divide-border rounded-2xl border border-border bg-bg-card">

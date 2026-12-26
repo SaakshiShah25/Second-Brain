@@ -426,6 +426,12 @@ def add_key_dates(found: list, groups: list, user_id: Optional[str] = None) -> N
             if any(re.search(word, str(i.get("description")), re.I) and appears(str(i.get("description")), first)
                    for i in items):
                 continue
+            # the model often files just the name as an entry of the Birthdays list ("Neha"): make that the reminder
+            bare = next((i for i in items if str(i.get("list") or "").strip().lower() == list_name.lower()
+                         and not i.get("repeat") and appears(str(i.get("description")), first)), None)
+            if bare:
+                bare.update({"description": f"{mention['name']}'s {word}", "due_date": next_birthday(day), "repeat": "yearly"})
+                continue
             said = [g for g in groups if re.search(word, str(g.get("summary") or ""), re.I)]
             group = (said or [g for g in groups if appears(str(g.get("summary") or ""), first)] or groups)[0]
             group["follow_ups"] = list(group.get("follow_ups") or []) + [{
@@ -545,13 +551,35 @@ def fact_text(fact: dict) -> str:
     return value
 
 
-def edit_fact(user_id: str, fact_id: int, text: str) -> Optional[dict]:
+def set_since(user_id: str, fact_id: int, since: str) -> bool:
+    """Changes the day a fact became true. Empty = back to the day it was noted. False when it isn't a real past date."""
+    fact = next((f for f in db.get_facts(user_id) if f["id"] == fact_id), None)
+    if not fact or not db.facts_v2_supported():
+        return False
+    since = (since or "").strip()
+    if since:
+        try:
+            if date.fromisoformat(since[:10]) > date.today():
+                return False
+        except ValueError:
+            return False
+    db.update_fact(user_id, fact_id, valid_from=since[:10] if since else fact.get("observed_on"))
+    return True
+
+
+def edit_fact(user_id: str, fact_id: int, text: Optional[str] = None, since: Optional[str] = None) -> Optional[dict]:
     """The user rewrote a remembered fact. It keeps its kind (job, city, family, birthday...) and its source, so a later
     "she moved to Pune" still replaces it; what they typed is read the way a note's wording is: "Lives in Pune" is the
     value "Pune", and a birthday must still be a day and a month."""
     fact = next((f for f in db.get_facts(user_id) if f["id"] == fact_id), None)
+    if fact and text is None:   # only "since when" is being changed
+        if since is None or not set_since(user_id, fact_id, since):
+            return None
+        return {"id": fact_id, "person_id": fact["person_id"], "text": fact_text(fact)}
     text = " ".join(str(text or "").split()).strip(" .")[:200]
     if not fact or not text:
+        return None
+    if since is not None and not set_since(user_id, fact_id, since):
         return None
     kind = fact["attribute"]
     if fact_rules.kind_of(kind) == fact_rules.TEMPORARY:

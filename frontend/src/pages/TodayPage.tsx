@@ -192,7 +192,9 @@ export default function TodayPage() {
     return isoLocal(d)
   })()
   const open = all.filter((t) => t.status === 'open' || (t.status === 'done' && justDone.has(t.id)))
-  const dated = open.filter((t) => t.due_date).sort(cmp)
+  // A yearly birthday or anniversary on a list stays on its list until it is close - months ahead it is only noise here.
+  const farKeyDate = (t: Task) => t.repeat === 'yearly' && !!t.list_id && !!t.due_date && t.due_date > horizon
+  const dated = open.filter((t) => t.due_date && !farKeyDate(t)).sort(cmp)
   // Overdue: the day has passed, or it is today and the time has passed. Earliest first, so the oldest is on top.
   const overdue = dated.filter((t) => isOverdue({ ...t, status: 'open' }, now)).sort(byDue) // (a one just ticked stays where it was)
   const overdueIds = new Set(overdue.map((t) => t.id))

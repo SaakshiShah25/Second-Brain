@@ -12,7 +12,7 @@ import db
 import people
 import search_index
 from api.auth import get_current_user_id
-from api.schemas import PendingAnswer, PersonCreate, PersonFactCreate, PersonMerge, PersonUnlink, PersonUpdate
+from api.schemas import PendingAnswer, PersonCreate, PersonFactCreate, PersonFactEdit, PersonMerge, PersonUnlink, PersonUpdate
 
 router = APIRouter()
 
@@ -77,11 +77,11 @@ def delete_fact(fact_id: int, user_id: str = Depends(get_current_user_id)):
 
 
 @router.patch("/facts/{fact_id}")
-def edit_fact(fact_id: int, body: PersonFactCreate, user_id: str = Depends(get_current_user_id)):
+def edit_fact(fact_id: int, body: PersonFactEdit, user_id: str = Depends(get_current_user_id)):
     _ready()
-    done = people.edit_fact(user_id, fact_id, body.text)
+    done = people.edit_fact(user_id, fact_id, body.text, body.since)
     if not done:
-        raise HTTPException(404, "That fact isn't there, or the text was empty.")
+        raise HTTPException(404, "That fact isn't there, or what was typed isn't valid (a date can't be in the future).")
     search_index.enqueue(user_id, "person", [done["person_id"]])
     return {"ok": True, "text": done["text"]}
 

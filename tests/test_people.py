@@ -720,3 +720,23 @@ def test_the_same_phrase_matches_across_wordings():
     import fact_rules as r
     assert r.same_item("Plays golf", "Golf") and r.same_item("Likes tea", "Doesn't like tea") and not r.same_item("Golf", "Chess")
     assert r.parse_day_month("12 March 1990") == (12, 3) and r.parse_day_month("March 3rd") == (3, 3) and r.parse_day_month("31 Feb") is None
+
+
+def test_a_bare_name_the_model_put_on_the_birthdays_list_becomes_the_reminder(world):
+    text = "Neha's birthday is on 5th October"
+    mention = {**person("Neha", "about"), "birthday": {"day": 5, "month": 10}}
+    capture(world, text, [mention], summary="- Neha's birthday is 5 October",
+            follow_ups=[{"description": "Neha", "list": "Birthdays", "owner": "me"}])
+    mine = [t for t in db.get_all_tasks_with_context(U) if "Neha" in t["description"]]
+    assert [(t["description"], t["repeat"]) for t in mine] == [("Neha's birthday", "yearly")]   # one entry, not two
+
+
+def test_the_day_a_fact_became_true_can_be_changed(world):
+    capture(world, "Met Neha, she works at IBM", [person("Neha", facts=[fact("IBM", "company")])], summary="- Met Neha")
+    (company,) = current("company")
+    assert people.edit_fact(U, company["id"], since="2099-01-01") is None                 # not in the future
+    assert people.edit_fact(U, company["id"], since="2021-04-01")
+    assert current("company")[0]["valid_from"] == "2021-04-01"
+    assert people.profile(U, company["person_id"])["facts"][0]["since"] == "2021-04-01"
+    people.edit_fact(U, company["id"], since="")                                           # back to the day it was noted
+    assert current("company")[0]["valid_from"] == company["observed_on"]
