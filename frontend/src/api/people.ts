@@ -62,6 +62,11 @@ export function useDeleteFact() {
   return useMutation({ mutationFn: (factId: number) => api.delete(`/api/people/facts/${factId}`), onSuccess: refresh })
 }
 
+export function useEditFact() {
+  const refresh = useRefresh()
+  return useMutation({ mutationFn: ({ id, text }: { id: number; text: string }) => api.patch(`/api/people/facts/${id}`, { text }), onSuccess: refresh })
+}
+
 // "That wasn't about them": the note or to-do stays, only the link goes (and anything learned from that note).
 export function useUnlinkPerson() {
   const refresh = useRefresh()

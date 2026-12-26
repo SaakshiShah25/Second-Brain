@@ -1236,6 +1236,11 @@ def add_fact(user_id: str, person_id: int, attribute: str, value: str, subject: 
     return get_client().table("person_fact").insert(_encrypt_fields("person_fact", row)).execute().data[0]["id"]
 
 
+def update_fact_value(user_id: str, fact_id: int, value: str) -> None:
+    get_client().table("person_fact").update(_encrypt_fields("person_fact", {"value": value})) \
+        .eq("id", fact_id).eq("user_id", user_id).execute()
+
+
 def supersede_fact(user_id: str, fact_id: int, by_id: int, on_date: str) -> None:
     get_client().table("person_fact").update({"valid_to": on_date, "superseded_by": by_id}) \
         .eq("id", fact_id).eq("user_id", user_id).execute()

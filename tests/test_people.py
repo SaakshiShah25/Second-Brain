@@ -553,3 +553,27 @@ def test_the_last_contact_question_needs_only_the_newest_note(world):
     two_people(world)
     pack = pack_for("When did I last speak to Priya?")
     assert pack["facts"] == [] and len(pack["notes"]) <= 1 and pack["person"]["last_noted"]
+
+
+# ---------------------------------------------------------------- editing and replacing what is remembered
+
+def test_editing_a_remembered_fact_keeps_its_kind(world):
+    capture(world, "Met Neha, she works at IBM and lives in Mumbai",
+            [person("Neha", facts=[fact("IBM", "company"), fact("Mumbai", "lives_in")])], summary="- Met Neha")
+    city = next(f for f in db.get_facts(U) if f["attribute"] == "lives_in")
+    job = next(f for f in db.get_facts(U) if f["attribute"] == "company")
+    assert people.edit_fact(U, city["id"], "Lives in Pune")["text"] == "Lives in Pune"
+    assert people.edit_fact(U, job["id"], "Works at Infosys")["text"] == "Works at Infosys"
+    now = {f["attribute"]: f["value"] for f in db.get_facts(U)}
+    assert now == {"lives_in": "Pune", "company": "Infosys"}                   # the kind is kept, the label is not stored
+    assert db.get_people(U)[0]["company"] == "Infosys"
+    assert people.edit_fact(U, city["id"], "   ") is None and people.edit_fact(U, 99999, "x") is None
+
+
+def test_a_new_city_replaces_the_old_one_and_keeps_it_as_history(world):
+    capture(world, "Met Neha, she lives in Mumbai", [person("Neha", facts=[fact("Mumbai", "lives_in")])], summary="- Met Neha")
+    capture(world, "Neha has shifted to Bangalore now", [person("Neha", "about", facts=[fact("Bangalore", "lives_in")])],
+            summary="- Neha shifted to Bangalore")
+    assert [f["value"] for f in db.get_facts(U) if f["attribute"] == "lives_in"] == ["Bangalore"]   # only the current one
+    history = [r for r in rows(world, "person_fact") if r["attribute"] == "lives_in"]
+    assert len(history) == 2 and sum(1 for r in history if r.get("valid_to")) == 1                  # Mumbai is closed, not deleted

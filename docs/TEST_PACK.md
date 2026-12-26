@@ -285,6 +285,8 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 How the answer is chosen is in `people_context.py` (the question's topic picks which facts, notes and to-dos are looked up; every
 part has a cap; the lines kept from a note are the ones that name the person).
 
+Also check: on a person's page, the pencil beside a remembered fact edits it ("Lives in Mumbai" to "Lives in Pune"); saving keeps it as a city, so a later "Neha moved to Delhi" still replaces it. Log "Neha lives in Mumbai", then "Neha has shifted to Bangalore now": Remembered shows only Bangalore.
+Also check: tapping a note source chip under an answer opens that space on its Notes part (not To-dos).
 Also check: edit that note's "two children" to "three" - **Remembered** changes too, and other facts stay.
 Also check: on a person's page each note is one line, tapping it opens the note and closing it returns to the person;
 ✕ beside a name removes the link but keeps the note; Undo removes someone that note had just added; on a

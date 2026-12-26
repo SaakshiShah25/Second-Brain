@@ -5,6 +5,7 @@ import { CalendarHeart, ChevronRight, Pencil, X } from 'lucide-react'
 import {
   useAddFact,
   useDeleteFact,
+  useEditFact,
   useMergePerson,
   usePeople,
   usePerson,
@@ -132,6 +133,8 @@ export default function PersonPage() {
   const { data, isLoading, isError } = usePerson(id)
   const addFact = useAddFact()
   const deleteFact = useDeleteFact()
+  const editFact = useEditFact()
+  const [editingFact, setEditingFact] = useState<{ id: number; text: string } | null>(null)
   const unlink = useUnlinkPerson()
   const remove = useRemovePerson()
   const setStatus = useUpdateTaskStatus()
@@ -176,8 +179,30 @@ export default function PersonPage() {
           <ul className="mb-2 divide-y divide-border rounded-2xl border border-border bg-bg-card">
             {data.facts.map((f) => (
               <li key={f.id} className="flex items-center gap-2 py-1.5 pl-3.5 pr-1.5">
-                <span className="min-w-0 flex-1 py-1 text-[0.9375rem] leading-snug">{f.text}</span>
-                <Remove label="Forget this" onClick={() => deleteFact.mutate(f.id)} />
+                {editingFact?.id === f.id ? (
+                  <form
+                    className="flex min-w-0 flex-1 items-center gap-2"
+                    onSubmit={async (e) => {
+                      e.preventDefault()
+                      const text = editingFact.text.trim()
+                      if (!text || editFact.isPending) return
+                      if (text !== f.text) await editFact.mutateAsync({ id: f.id, text })
+                      setEditingFact(null)
+                    }}
+                  >
+                    <Input autoFocus value={editingFact.text} maxLength={200} aria-label="Edit what is remembered" onChange={(e) => setEditingFact({ id: f.id, text: e.target.value })} />
+                    <Button type="submit" disabled={!editingFact.text.trim() || editFact.isPending}>Save</Button>
+                    <button type="button" onClick={() => setEditingFact(null)} className="pressable flex-shrink-0 px-1 text-[0.8125rem] font-medium text-text-muted">Cancel</button>
+                  </form>
+                ) : (
+                  <>
+                    <span className="min-w-0 flex-1 py-1 text-[0.9375rem] leading-snug">{f.text}</span>
+                    <button type="button" aria-label="Edit this" title="Edit this" onClick={() => setEditingFact({ id: f.id, text: f.text })} className="pressable flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-text-faint">
+                      <Pencil size={15} strokeWidth={2.2} />
+                    </button>
+                    <Remove label="Forget this" onClick={() => deleteFact.mutate(f.id)} />
+                  </>
+                )}
               </li>
             ))}
           </ul>

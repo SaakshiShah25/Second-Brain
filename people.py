@@ -467,6 +467,30 @@ def fact_text(fact: dict) -> str:
     return f"{who}{f' ({name})' if name else ''}: {value}"
 
 
+def edit_fact(user_id: str, fact_id: int, text: str) -> Optional[dict]:
+    """The user rewrote a remembered fact. It keeps its kind (job, city, family...) and its source, so a later "she moved to
+    Pune" still replaces it; what they typed is read the way a note's wording is: "Lives in Pune" is the value "Pune"."""
+    fact = next((f for f in db.get_facts(user_id) if f["id"] == fact_id), None)
+    text = " ".join(str(text or "").split()).strip(" .")[:200]
+    if not fact or not text:
+        return None
+    kind = fact["attribute"]
+    shown = fact_text(fact)
+    prefix = shown[: len(shown) - len(fact["value"])] if shown.endswith(fact["value"]) else ""
+    value = text[len(prefix):].strip() if prefix and text.lower().startswith(prefix.lower()) else text
+    if kind == "company":
+        value = re.sub(r"^(?:works?|working)\s+(?:at|for)\s+", "", value, flags=re.I)
+    if kind == "lives_in":
+        value = re.sub(r"^(?:lives?|living|based|moved)\s+(?:in|to)\s+", "", value, flags=re.I)
+    value = value[:1].upper() + value[1:]
+    if not value:
+        return None
+    db.update_fact_value(user_id, fact_id, value)
+    if kind in ("role", "company") and fact["subject"] == "self":
+        db.update_person(user_id, fact["person_id"], **{kind: value})
+    return {"id": fact_id, "person_id": fact["person_id"], "text": fact_text({**fact, "value": value})}
+
+
 def remember(user_id: str, person_id: int, facts: list, note_id: Optional[int], on_date: str) -> list:
     """Stores facts about a person, skipping ones already known; a new job or city replaces the old one (which is
     kept as history). Returns what was added: [{id, text}]."""

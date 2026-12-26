@@ -192,8 +192,10 @@ function Pages({ order, counts, panes }: { order: SpaceSection[]; counts: Record
   const [height, setHeight] = useState<number | undefined>(undefined)
 
   // A space opens on To-dos by default. Arriving from a chat receipt, open on the part that was tapped instead.
+  // The hint is read once, when this page is created: reading it inside the effect lost it in development, where React runs
+  // the effect twice and the second run found nothing and moved the page to To-dos.
+  const [wanted] = useState(() => takeSpaceSection())
   useLayoutEffect(() => {
-    const wanted = takeSpaceSection()
     const el = strip.current
     const i = order.indexOf(((wanted as SpaceSection | null) ?? 'todos') as SpaceSection)
     if (el && i > 0 && el.clientWidth > 0) el.scrollLeft = i * el.clientWidth

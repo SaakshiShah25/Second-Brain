@@ -79,7 +79,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'What does it remember about a person?',
-        a: 'Lasting things you said, such as their family, work, city or what they like. A birthday becomes a yearly reminder. Health, money, religion and politics are not turned into facts - they stay in your note only. Edit a note and what was learned from the changed lines is updated too. On a person’s page you can add a fact or remove any with ✕. The page lists the notes they are in, one line each - tap one to read it.',
+        a: 'Lasting things you said, such as their family, work, city or what they like. A birthday becomes a yearly reminder. Health, money, religion and politics are not turned into facts - they stay in your note only. Edit a note and what was learned from the changed lines is updated too. On a person’s page you can add a fact, edit any with the pencil, or remove any with ✕. When something changes (she moves city, he changes job), the new fact replaces the old one; the old one is kept out of sight as history. The page lists the notes they are in, one line each - tap one to read it.',
       },
       {
         q: 'It asked “Which Priya did you mean?”',

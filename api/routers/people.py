@@ -76,6 +76,16 @@ def delete_fact(fact_id: int, user_id: str = Depends(get_current_user_id)):
     return {"ok": True}
 
 
+@router.patch("/facts/{fact_id}")
+def edit_fact(fact_id: int, body: PersonFactCreate, user_id: str = Depends(get_current_user_id)):
+    _ready()
+    done = people.edit_fact(user_id, fact_id, body.text)
+    if not done:
+        raise HTTPException(404, "That fact isn't there, or the text was empty.")
+    search_index.enqueue(user_id, "person", [done["person_id"]])
+    return {"ok": True, "text": done["text"]}
+
+
 @router.get("/{person_id}")
 def get_person(person_id: int, user_id: str = Depends(get_current_user_id)):
     _person(user_id, person_id)
