@@ -7,9 +7,16 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import httpx  # noqa: E402
+import pytest  # noqa: E402
 from groq import RateLimitError  # noqa: E402
 
 import moderation as mod  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _every_model_up(monkeypatch):
+    """Which models have budget left is llm_chain's business (tests/test_llm_chain.py); here they are all open."""
+    monkeypatch.setattr(mod.llm_chain, "available", lambda rung: True)
 
 
 def rate_limit_error():
@@ -23,7 +30,7 @@ def run_with(script):
     calls = []
 
     def fake(cfg, text):
-        calls.append(cfg["model"])
+        calls.append(cfg.model)
         out = script[len(calls) - 1]
         if isinstance(out, Exception):
             raise out
@@ -66,9 +73,9 @@ def test_a_throttled_model_is_skipped_until_its_cooldown_ends():
     run_with([rate_limit_error(), {"safe": True}])
     mod.check("first")
     calls = []
-    mod._classify_with = lambda cfg, text: (calls.append(cfg["model"]), {"safe": True})[1]
+    mod._classify_with = lambda cfg, text: (calls.append(cfg.model), {"safe": True})[1]
     assert mod.check("second") == {"safe": True}
-    assert calls == [mod._CLASSIFIERS[1]["model"]]   # the rate-limited first model is not asked again
+    assert calls == [mod._CLASSIFIERS[1].model]   # the rate-limited first model is not asked again
 
 
 def test_blatant_injection_is_caught_locally_even_with_every_model_down():

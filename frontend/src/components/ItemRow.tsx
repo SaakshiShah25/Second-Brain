@@ -43,6 +43,7 @@ export default function ItemRow({
   swipe?: boolean
 }) {
   const [reminding, setReminding] = useState(false)
+  const [heard, setHeard] = useState(false)
   // Swiping the row away, or its bin in edit mode, asks "Are you sure?" first.
   const [confirmRemove, setConfirmRemove] = useState(false)
   const overdue = isOverdue(task)
@@ -92,21 +93,32 @@ export default function ItemRow({
 
   const row = (
     <div className="group flex items-start gap-3 px-4 py-3 lg:hover:bg-bg-hover">
-      {/* Generous invisible hit area around the visible 22px circle. */}
+      {/* Generous invisible hit area around the visible 22px circle (46px square). The press is kept away from the row's
+          drag handler: on Today a tap held a quarter of a second counts as "pick this up to move it", which swallowed the
+          click - the tick then needed several tries. Drag from the wording instead. */}
       <button
         type="button"
-        onClick={() => onToggle(task)}
+        onClick={() => {
+          onToggle(task)
+          // An item that repeats moves to its next date instead of closing, so show the tick for a moment: the tap was heard.
+          if (task.repeat && !done) {
+            setHeard(true)
+            window.setTimeout(() => setHeard(false), 900)
+          }
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
         disabled={toggling}
         aria-label={done ? 'Reopen' : task.repeat ? 'Done for now' : 'Mark done'}
-        className="-m-2 flex-shrink-0 p-2 disabled:cursor-not-allowed"
+        className="-m-3 flex-shrink-0 touch-manipulation p-3 disabled:cursor-not-allowed"
       >
         <span
           className={`flex h-[1.375rem] w-[1.375rem] items-center justify-center rounded-full border-2 transition-colors ${
-            done ? 'border-success bg-success text-white' : priorityColor ? '' : 'border-text-faint'
+            done || heard ? 'border-success bg-success text-white' : priorityColor ? '' : 'border-text-faint'
           }`}
-          style={!done && priorityColor ? { borderColor: priorityColor } : undefined}
+          style={!done && !heard && priorityColor ? { borderColor: priorityColor } : undefined}
         >
-          {done && <Check size={13} strokeWidth={3} />}
+          {(done || heard) && <Check size={13} strokeWidth={3} />}
         </span>
       </button>
       <button type="button" onClick={() => onOpen(task)} className="pressable min-w-0 flex-1 text-left">
@@ -144,6 +156,8 @@ export default function ItemRow({
         <button
           type="button"
           onClick={() => setReminding(true)}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
           aria-label={ringing ? `${bellLabel(task)}. Change reminder` : 'Remind me'}
           data-tip={bellLabel(task)}
           // Always shown, so every row ends the same way: grey when nothing is set, filled orange when a reminder is coming.

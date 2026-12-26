@@ -47,6 +47,8 @@ services:
         value: production
       # Invite-only: comma-separated emails, or "@domain.com" for a whole
       # domain. Everyone else gets a "not on the list yet" screen.
+      - key: SEAT_CAP          # free seats for new people; the first 25 get in, the rest join the waitlist. 0 = no limit.
+        value: "25"
       - key: ALLOWED_EMAILS
         sync: false
       # Error tracking (Sentry free plan) - leave unset to turn it off.

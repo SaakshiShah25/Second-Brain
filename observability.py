@@ -46,6 +46,9 @@ _pending: list = []
 _recent: deque = deque(maxlen=MEMORY_EVENTS)
 _table_ok = True
 _table_retry_at = 0.0
+_last_error = None       # why the last attempt to save events failed
+_last_ok_at = None       # when events were last saved
+_started_at = datetime.now(timezone.utc).isoformat()
 _worker_started = False
 
 _alert_lock = threading.Lock()
@@ -120,6 +123,13 @@ def persisted() -> bool:
     return _table_ok
 
 
+def health() -> dict:
+    """Is this server saving its events? The admin page shows it, so a page of zeros can be told from a quiet day."""
+    with _lock:
+        waiting = len(_pending)
+    return {"saving": _table_ok, "last_error": _last_error, "last_saved_at": _last_ok_at, "waiting": waiting, "server_started_at": _started_at}
+
+
 def _ensure_worker() -> None:
     global _worker_started
     if _worker_started:
@@ -147,7 +157,7 @@ def _save_active_days(batch: list) -> None:
     if time.time() < _active_retry_at:
         return
     new = {(e["user_id"], e["created_at"][:10]) for e in batch
-           if e.get("user_id") and e["kind"] in ("request", "usage", "llm")} - _active_seen
+           if e.get("user_id") and e["kind"] in ("request", "usage", "llm") and "/api/admin" not in e.get("name", "")} - _active_seen
     if not new:
         return
     try:
@@ -160,7 +170,7 @@ def _save_active_days(batch: list) -> None:
 
 
 def flush() -> None:
-    global _table_ok, _table_retry_at
+    global _table_ok, _table_retry_at, _last_error, _last_ok_at
     with _lock:
         batch, _pending[:] = list(_pending), []
     if not batch:
@@ -172,8 +182,11 @@ def flush() -> None:
 
         db.insert_app_events(batch)
         _table_ok = True
+        _last_error = None
+        _last_ok_at = datetime.now(timezone.utc).isoformat()
         _save_active_days(batch)
     except Exception as e:
+        _last_error = _clip(e, 200)
         if _table_ok:
             print(f"[warn] app_event not writable (run schema.sql section 35?): {_clip(e, 160)}")
         _table_ok = False
@@ -186,6 +199,19 @@ def new_error_id() -> str:
     return secrets.token_hex(3).upper()  # e.g. "4F1A9C" - short enough to read out
 
 
+def _code_location(exc):
+    """Where in this project's own code an exception was raised, e.g. "api/routers/notes.py:88 in update_note" - the
+    innermost frame that is ours (not a library), so the admin page can say where to look. None when there is no traceback."""
+    tb, found = getattr(exc, "__traceback__", None), None
+    root = os.path.dirname(os.path.abspath(__file__))
+    while tb is not None:
+        path = os.path.abspath(tb.tb_frame.f_code.co_filename)
+        if path.startswith(root + os.sep) and "site-packages" not in path and f"{os.sep}venv{os.sep}" not in path:
+            found = f"{os.path.relpath(path, root)}:{tb.tb_lineno} in {tb.tb_frame.f_code.co_name}"
+        tb = tb.tb_next
+    return found
+
+
 def error(where: str, exc=None, *, message=None, status=500, alert_admin=True, extra=None) -> str:
     """Records an error and (throttled) emails the admin. `where` is the
     place in the product, e.g. "chat: reading your note". Returns the
@@ -194,14 +220,15 @@ def error(where: str, exc=None, *, message=None, status=500, alert_admin=True, e
     kind = type(exc).__name__ if exc is not None else "Error"
     text = _clip(message if message is not None else exc)
     user_id = current_user()
+    at = _code_location(exc) if exc is not None else None
     record("error", where, status=status, error_id=error_id,
-           detail={"type": kind, "message": text, "feature": current_feature(), **(extra or {})})
+           detail={"type": kind, "message": text, "feature": current_feature(), **({"at": at} if at else {}), **(extra or {})})
     print(f"[error {error_id}] {where}: {kind}: {text}")
     if alert_admin:
         alert(
             f"error:{where}:{kind}",
             f"Error in {where} ({kind})",
-            f"Reference: {error_id}\nWhere: {where}\nError: {kind}: {text}\n"
+            f"Reference: {error_id}\nWhere: {where}\nError: {kind}: {text}\n" + (f"In the code: {at}\n" if at else "") +
             f"User: {_user_label(user_id)}\nStatus: {status}\n"
             f"Time: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
         )

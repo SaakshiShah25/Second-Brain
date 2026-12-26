@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useSearchParams } from 'react-router-dom'
 import { getAuthProviders, supabase } from '../lib/supabase'
+import { track } from '../lib/track'
 import { useAuth } from '../auth/AuthContext'
 import Button from '../components/Button'
 import ConfiaLogo from '../components/ConfiaLogo'
@@ -12,11 +13,15 @@ type Mode = 'signin' | 'signup' | 'forgot'
 
 export default function LoginPage() {
   const { session, loading: sessionLoading } = useAuth()
-  const [mode, setMode] = useState<Mode>('signin')
+  const [params] = useSearchParams()
+  const [mode, setMode] = useState<Mode>(params.get('mode') === 'signup' ? 'signup' : 'signin')
   const [googleEnabled, setGoogleEnabled] = useState(false)
   useEffect(() => {
     getAuthProviders().then((p) => setGoogleEnabled(!!p.google))
   }, [])
+  useEffect(() => {
+    if (!sessionLoading && !session) track('login')
+  }, [sessionLoading, session])
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
@@ -63,6 +68,7 @@ export default function LoginPage() {
   }
 
   async function handleGoogleSignIn() {
+    track('signup_start')
     setError(null)
     setGoogleSubmitting(true)
     const { error } = await supabase.auth.signInWithOAuth({
@@ -86,6 +92,7 @@ export default function LoginPage() {
         const { error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) throw error
       } else if (mode === 'signup') {
+        track('signup_start')
         // Without this, Supabase falls back to whatever "Site URL" is
         // configured in its dashboard - which can drift out of date (a
         // stale localhost:3000 from early development, in this app's
@@ -160,6 +167,21 @@ export default function LoginPage() {
                 { value: 'signup', label: 'Create account' },
               ]}
             />
+          )}
+
+          {mode !== 'forgot' && !signupDone && googleEnabled && (
+            <>
+              {/* The quickest way in: one tap, no password, no confirmation email. Email stays below for anyone who prefers it. */}
+              <Button type="button" variant="secondary" size="lg" block disabled={googleSubmitting} onClick={handleGoogleSignIn}>
+                <GoogleIcon size={18} />
+                {googleSubmitting ? 'Redirecting…' : 'Continue with Google'}
+              </Button>
+              <div className="my-5 flex items-center gap-3">
+                <div className="h-px flex-1 bg-border-strong" />
+                <span className="text-[0.8125rem] text-text-faint">or use your email</span>
+                <div className="h-px flex-1 bg-border-strong" />
+              </div>
+            </>
           )}
 
           {mode === 'forgot' && resetSent ? (
@@ -251,27 +273,6 @@ export default function LoginPage() {
             >
               Back to sign in
             </button>
-          )}
-
-          {mode !== 'forgot' && !signupDone && googleEnabled && (
-            <>
-              <div className="my-5 flex items-center gap-3">
-                <div className="h-px flex-1 bg-border-strong" />
-                <span className="text-[0.8125rem] text-text-faint">or</span>
-                <div className="h-px flex-1 bg-border-strong" />
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                size="lg"
-                block
-                disabled={googleSubmitting}
-                onClick={handleGoogleSignIn}
-              >
-                <GoogleIcon size={18} />
-                {googleSubmitting ? 'Redirecting…' : 'Continue with Google'}
-              </Button>
-            </>
           )}
         </div>
       </div>

@@ -316,6 +316,33 @@ def test_a_group_that_fits_no_initiative_is_offered_a_new_one_not_given_one():
     assert out["parts"][0]["initiative_id"] == 1 and out["parts"][0]["suggested_initiative"] is None
 
 
+def test_the_first_note_of_a_brand_new_account_gets_its_space_made_for_it():
+    # "Remind me to call mom tonight at 8" from someone with no spaces: the to-do is filed in a new "Family" space, not left in Others
+    cap, notes, tasks = _split_fakes(inits={})
+    out = cap._process_extracted("u", "Remind me to call mom tonight at 8", {"keep_note": False, "groups": [
+        {"initiative": None, "suggested_initiative": "Family", "follow_ups": [{"description": "Call mom", "due_date": "today", "due_time": "20:00"}]}]})
+    part = out["parts"][0]
+    assert part["initiative_name"] == "Family" and part["initiative_id"] is not None and part["space_created"] is True
+    assert part["suggested_initiative"] is None and part["tasks_created"][0]["due_time"] == "20:00"
+    # a second message does NOT make spaces behind their back any more: the usual offer applies
+    cap.db.get_initiatives = lambda u: [{"id": 1, "name": "Family"}]
+    out = cap._process_extracted("u", "Sell Jio shares", {"groups": [
+        {"initiative": None, "suggested_initiative": "Finance", "decisions": ["d"], "follow_ups": []}]})
+    assert out["parts"][0]["initiative_id"] is None and out["parts"][0]["suggested_initiative"] == "Finance"
+
+
+def test_the_first_note_never_makes_a_junk_space_and_makes_at_most_two():
+    cap, notes, tasks = _split_fakes(inits={})
+    out = cap._process_extracted("u", "stuff", {"keep_note": False, "groups": [
+        {"initiative": None, "suggested_initiative": "Others", "follow_ups": [{"description": "Do a thing"}]}]})
+    assert out["parts"][0]["initiative_id"] is None and not out["parts"][0].get("space_created")
+    cap, notes, tasks = _split_fakes(inits={})
+    out = cap._process_extracted("u", "a b c", {"keep_note": False, "groups": [
+        {"initiative": None, "suggested_initiative": n, "follow_ups": [{"description": n}]} for n in ("Family", "Work", "Health")]})
+    assert [bool(p.get("space_created")) for p in out["parts"]] == [True, True, False]
+    assert out["parts"][2]["initiative_id"] is None                      # the third stays in Others, as before
+
+
 def test_an_instruction_to_the_app_is_not_saved_as_a_task_decision_or_point():
     import extraction
     g = extraction.note_groups("x", {"groups": [{

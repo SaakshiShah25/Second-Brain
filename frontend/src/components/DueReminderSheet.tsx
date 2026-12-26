@@ -67,6 +67,10 @@ export default function DueReminderSheet({ task, onClose }: { task: Task; onClos
 
   const moment = reminderMoment(task)
   const passed = (d: Date) => d.getTime() <= Date.now()
+  const dayAt9 = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number)
+    return new Date(y, m - 1, d, 9, 0)
+  }
   const dueAt = (): Date | null => {
     if (!task.due_date) return null
     const [y, m, d] = task.due_date.split('-').map(Number)
@@ -217,7 +221,14 @@ export default function DueReminderSheet({ task, onClose }: { task: Task; onClos
                 ) : (
                   <>
                     <Choice selected={!hasBefore && !task.remind_on && !customOpen} label="No reminder" onClick={() => (setCustomOpen(false), save({ ...NONE }))} />
-                    <Choice selected={onTheDay && !customOpen} label="On the day, 9:00 AM" onClick={() => (setCustomOpen(false), save({ remind_before: null, remind_on: task.due_date, remind_time: null }))} />
+                    <Choice
+                      selected={onTheDay && !customOpen}
+                      label="On the day, 9:00 AM"
+                      // 9 AM on a day that is already here (or gone) cannot arrive any more, so it is not offered, as with "1 day before"
+                      disabled={!onTheDay && passed(dayAt9(task.due_date!))}
+                      hint={passed(dayAt9(task.due_date!)) && !onTheDay ? 'Already passed' : undefined}
+                      onClick={() => (setCustomOpen(false), save({ remind_before: null, remind_on: task.due_date, remind_time: null }))}
+                    />
                   </>
                 )}
                 {(!hasDue ? [] : timed ? PRESETS_TIMED : PRESETS_ALL_DAY).map((m) => {
@@ -233,7 +244,16 @@ export default function DueReminderSheet({ task, onClose }: { task: Task; onClos
                     />
                   )
                 })}
-                <Choice selected={isCustom || customOpen} label="At a date and time" hint={isCustom && !customOpen ? momentLabel(reminderMoment(task)!) : undefined} onClick={() => setCustomOpen((v) => !v)} />
+                <Choice selected={isCustom || customOpen} label="At a date and time" hint={isCustom && !customOpen ? momentLabel(reminderMoment(task)!) : undefined} onClick={() => {
+                  if (!customOpen && !isCustom) {
+                    // Opening it fresh: start from today, at the next whole hour that is still ahead (tomorrow 9 AM late at night).
+                    const now = new Date()
+                    const hour = now.getHours() + 1
+                    if (hour > 23) { setCustomDate(shiftDays(today, 1)); setCustomTime(DEFAULT_ALL_DAY_HOUR) }
+                    else { setCustomDate(today); setCustomTime(`${pad(hour)}:00`) }
+                  }
+                  setCustomOpen((v) => !v)
+                }} />
               </div>
               {(customOpen || isCustom) && (
                 <div className="mt-3">

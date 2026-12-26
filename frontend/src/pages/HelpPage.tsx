@@ -21,7 +21,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'What are Home, Today, Spaces and People?',
-        a: 'Home is where you log things and ask questions. Today is what needs you - overdue, due today, and anything marked high priority - plus Upcoming and Anytime (to-dos with no date). Spaces is everything you logged, grouped by area of your life (Work, Family, Health…), with its notes, to-dos and lists. People is who those notes and to-dos involve.',
+        a: 'Home is where you log things and ask questions (in a long conversation, a round down arrow above the box jumps you back to the bottom). Today is what needs you - overdue, due today, and anything marked high priority - plus Upcoming, Anytime (to-dos with no date) and All (every open to-do, grouped by space - pick a space chip at the bottom to see just that one). Spaces is everything you logged, grouped by area of your life (Work, Family, Health…), with its notes, to-dos and lists. People is who those notes and to-dos involve.',
       },
     ],
   },
@@ -30,7 +30,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'It put my note in the wrong space. How do I change it?',
-        a: 'Right under the reply, tap the pencil next to the space name and pick another - its to-dos move with it. You can also open a to-do and change its Category, or press and hold a to-do on Today and drag it onto a space chip. Before sending, the + button lets you choose the space yourself.',
+        a: 'Right under the reply, tap the pencil next to the space name and pick another - its to-dos move with it. You can also open a to-do and change its Category, or press and hold a to-do on Today and drag it onto a space chip. On Today, the box at the bottom adds to the space chip you have selected; type @ and a space name to use another for one note.',
       },
       {
         q: 'Can I take back a note I just logged?',
@@ -42,11 +42,11 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'Why did MyConfía send me a “Long time no see” notification?',
-        a: 'If you have notifications on and haven’t opened MyConfía for 3 days, you get one friendly nudge around midday saying how many to-dos are waiting and how many are overdue. After that, at most one a week, and none once you have been away for a month. Opening the app any time starts the count again. To stop them, switch off both the morning and evening summary in Settings → Notifications, or turn Task reminders off.',
+        a: 'If you have notifications on and haven’t opened MyConfía for 3 days, you get a friendly check-in around midday (by your first name, if you gave one) inviting you to take a quick look at your to-dos. If you are still away it comes again after three more quiet days, and stops once you have been away for a month. Opening the app any time starts the count again. To stop them, switch off both the morning and evening summary in Settings → Notifications, or turn Task reminders off.',
       },
       {
         q: 'Why is a to-do on the Today tab?',
-        a: 'At the top, Today says how many things are on your list and shows the one to do next - tap it to open it. In the lists, when each to-do is due is in a column on the right, earliest first (change the order with Sort). A date on a to-do is always its due date; the bell is its reminder - orange when one is coming, and you can point at it or tap it to see when. Today shows only three kinds: overdue, due today (or reminded today), and high priority. Anything dated tomorrow or later is under Upcoming; undated ones are under Anytime.',
+        a: 'Today lists what needs you, overdue first. In the lists, when each to-do is due is in a column on the right, earliest first (change the order with Sort). A date on a to-do is always its due date; the bell is its reminder - orange when one is coming, and you can point at it or tap it to see when. Today shows only three kinds: overdue, due today (or reminded today), and high priority. Anything dated tomorrow or later is under Upcoming; undated ones are under Anytime. Each to-do is counted on one tab only (a high-priority one sits under Today, not again under Anytime), so Today + Upcoming + Anytime adds up to All.',
       },
       {
         q: 'What is the box at the bottom of Today?',
@@ -54,7 +54,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'Can I create or delete a space by typing?',
-        a: 'Yes, on the Home tab. “Create a workspace called IBM and add this task: send the deck tomorrow” makes the space and files the task in it. “Delete the space Work” asks you to confirm first; its notes, to-dos and lists move to Others rather than being deleted. You can also manage spaces from the sliders button on Today and Spaces.',
+        a: 'Yes, on the Home tab. “Create a workspace called IBM and add this task: send the deck tomorrow” makes the space and files the task in it. “Delete the space Work” asks you to confirm first; its notes, to-dos and lists move to Others rather than being deleted. You can also manage spaces from the sliders button on Today and Spaces, or on the Spaces tab press and hold a space tile (then let go without moving it) to delete it - drag it instead to reorder.',
       },
       {
         q: 'What is different on a laptop or desktop?',
@@ -112,6 +112,10 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'The app runs on shared free AI allowances, and sometimes they run out for a while. Nothing was saved or answered, and your text is back in the box - send it again in a little while.',
       },
       {
+        q: 'It says I’ve used today’s free allowance.',
+        a: 'While MyConfía is in early access, each person gets a daily allowance for the things that use AI: 10 notes, 3 questions and 12 voice recordings a day. It starts over tomorrow morning. To-dos and list items you add by hand never count, so you can always keep adding those.',
+      },
+      {
         q: 'Are the answers always right?',
         a: 'No. They’re written by an AI from your notes and can be incomplete or wrong. Check the source chip under an answer, and double-check anything important against the original note.',
       },
@@ -134,7 +138,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'Who can read my notes?',
-        a: 'Only you. Notes are encrypted before they are stored. To work out what a note means and to answer questions, the text is sent to AI providers - Groq and Cohere, and NVIDIA when Groq is busy - for that processing only. It is never used to train AI models, sold, or used for advertising.',
+        a: 'Only you. Notes are encrypted before they are stored. To work out what a note means and to answer questions, the text is sent to AI providers - Groq and Cohere, and NVIDIA when Groq is busy - for that processing only. MyConfía never uses your notes to train AI models, never sells them and never uses them for advertising. Each provider handles the text under its own privacy terms (Groq, for one, states that it does not train on customer data), so check theirs if you want the detail.',
       },
       {
         q: 'What does app lock do?',

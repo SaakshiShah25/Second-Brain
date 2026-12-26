@@ -6,7 +6,7 @@ views/chat_view.py). No separate credentials needed - reuses the same
 shared Groq client and GROQ_API_KEY as extraction.py/retrieval.py.
 """
 
-from llm_client import get_client, WHISPER_MODEL_NAME
+from llm_client import get_client, WHISPER_MODEL_NAME, WHISPER_BACKUP_MODEL_NAME
 from text_utils import fix_transcript_casing, remove_fillers
 
 # Whisper imitates the style of this text: a tidy, filler-free, well-punctuated sample nudges it to
@@ -72,14 +72,24 @@ def transcribe_audio(audio_bytes: bytes, filename: str = "note.wav") -> str:
     hesitations ("uh", "umm"): they are not part of what the person meant, so they are removed.
     """
     client = get_client()
-    kwargs = dict(file=(filename, audio_bytes), model=WHISPER_MODEL_NAME, prompt=_STYLE_PROMPT, temperature=0,
-                  language="en")  # English only: left to guess, Whisper writes road noise as Polish, French...
-    try:
-        transcription = client.audio.transcriptions.create(response_format="verbose_json", **kwargs)
-    except Exception as e:  # noqa: BLE001 - a model that does not offer verbose_json: plain text, minus the stock-phrase check
-        if "response_format" not in str(e).lower() and "verbose" not in str(e).lower():
-            raise
-        transcription = client.audio.transcriptions.create(**kwargs)
+    # Two Whisper models, each with its own Groq budget: the fast one first, the full one if it is refused or down.
+    last = None
+    for model in (WHISPER_MODEL_NAME, WHISPER_BACKUP_MODEL_NAME):
+        kwargs = dict(file=(filename, audio_bytes), model=model, prompt=_STYLE_PROMPT, temperature=0,
+                      language="en")  # English only: left to guess, Whisper writes road noise as Polish, French...
+        try:
+            try:
+                transcription = client.audio.transcriptions.create(response_format="verbose_json", **kwargs)
+            except Exception as e:  # noqa: BLE001 - a model that does not offer verbose_json: plain text, minus the stock-phrase check
+                if "response_format" not in str(e).lower() and "verbose" not in str(e).lower():
+                    raise
+                transcription = client.audio.transcriptions.create(**kwargs)
+            break
+        except Exception as e:  # noqa: BLE001 - rate limit, outage, retired model: the other model gets a turn
+            last = e
+            print(f"[warn] voice: {model} failed ({type(e).__name__}) - trying the next model.")
+    else:
+        raise last
     text = _speech_only(transcription)
     if not text.strip():
         return ""

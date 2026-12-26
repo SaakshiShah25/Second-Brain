@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
 export const INVITE_ONLY_EVENT = 'confia:invite-only'
+export const WAITLIST_EVENT = 'confia:waitlist'   // every free seat is taken (api/auth.py answers 403 "waitlist")
 
 export class ApiError extends Error {
   status: number
@@ -107,6 +108,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     // An account that isn't on the invite list (api/auth.py) - RequireAuth
     // swaps the whole app for a "not invited yet" screen.
     if (res.status === 403 && detail === 'invite_only') window.dispatchEvent(new Event(INVITE_ONLY_EVENT))
+    if (res.status === 403 && detail === 'waitlist') window.dispatchEvent(new Event(WAITLIST_EVENT))
     throw new ApiError(res.status, detail, errorId)
   }
 
@@ -148,6 +150,7 @@ export async function postStream<T>(
       // response body wasn't JSON - fall back to statusText
     }
     if (res.status === 403 && detail === 'invite_only') window.dispatchEvent(new Event(INVITE_ONLY_EVENT))
+    if (res.status === 403 && detail === 'waitlist') window.dispatchEvent(new Event(WAITLIST_EVENT))
     throw new ApiError(res.status, detail, errorId)
   }
 

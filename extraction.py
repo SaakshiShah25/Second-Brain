@@ -13,11 +13,9 @@ from datetime import date
 from typing import Optional
 
 import gemini_client
-import nvidia_client
+import llm_chain
 import text_utils
-from groq import APIConnectionError, InternalServerError, RateLimitError
-import llm_budget
-from llm_client import MODEL_NAME
+from groq import RateLimitError
 
 
 # When the user has already said which space a note belongs to ("@Work ..."), the model has no filing to do: this
@@ -367,18 +365,14 @@ def quick_extract(raw_text: str, list_names: list = None) -> Optional[dict]:
     }
 
 
-# What one note costs Groq (system prompt ~5K tokens + the note + the answer): below this much budget left, don't try.
-EXTRACTION_TOKENS = 6000
-
-
-def _from_fallbacks(providers, system_prompt: str, user_content: str):
-    """The first provider that returns JSON text, or None. A fallback failing never hides the original problem."""
-    for provider in providers:
-        try:
-            return text_utils.normalize_text(provider.generate_json(system_prompt, user_content, temperature=0.2))
-        except Exception:  # noqa: BLE001 - try the next provider
-            continue
-    return None
+def _from_gemini(system_prompt: str, user_content: str):
+    """Gemini is off unless explicitly enabled (its free tier may train on content); the last thing tried."""
+    if not gemini_client.available():
+        return None
+    try:
+        return text_utils.normalize_text(gemini_client.generate_json(system_prompt, user_content, temperature=0.2))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def extract_info(raw_text: str, reference_date: date = None, initiative_names: list = None,
@@ -415,27 +409,24 @@ def extract_info(raw_text: str, reference_date: date = None, initiative_names: l
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_content},
     ]
-    # Groq's free budget for this model is shared by every user (8K tokens a minute, 200K a day), and one note
-    # takes ~5.5K - so a second person logging in the same minute is refused. When another provider is set up,
-    # use it straight away instead of waiting out the refusal (retries=0: no silent 20-40 s backoff), and go to
-    # it first while Groq's budget is known to be used up.
-    fallbacks = [f for f in (nvidia_client, gemini_client) if f.available()]
-    content = None
-    tried_fallbacks = False
-    if fallbacks and not llm_budget.can_spend(MODEL_NAME, EXTRACTION_TOKENS):
-        content, tried_fallbacks = _from_fallbacks(fallbacks, system_prompt, user_content), True
-    if content is None:
+    # Every model in llm_chain.EXTRACTION is tried in turn (Groq's biggest first, then NVIDIA, a second Groq model, ...),
+    # waiting up to 8 s if the only obstacle is Groq's per-minute window - so a note is refused only when every one of
+    # them is used up. Output that is not JSON counts as a failure, so the next model gets a turn.
+    def _is_json(resp):
         try:
-            response = llm_budget.chat(MODEL_NAME, retries=0 if fallbacks else 2, messages=messages, temperature=0.2,
-                                       response_format={"type": "json_object"})
-            content = text_utils.normalize_text(response.choices[0].message.content)
-        except (RateLimitError, APIConnectionError, InternalServerError):
-            # Out of budget, or Groq itself is down / timing out: either way another provider can take the note.
-            if not fallbacks or tried_fallbacks:
-                raise  # nothing else to try: the same message as before fallbacks existed
-            content = _from_fallbacks(fallbacks, system_prompt, user_content)
-            if content is None:
-                raise
+            json.loads(text_utils.normalize_text(resp.choices[0].message.content or ""))
+            return True
+        except (json.JSONDecodeError, TypeError):
+            return False
+
+    try:
+        response = llm_chain.complete("extraction", llm_chain.EXTRACTION, messages, temperature=0.2, json_mode=True,
+                                      timeout=30, max_wait=8, validate=_is_json)
+        content = text_utils.normalize_text(response.choices[0].message.content)
+    except RateLimitError:
+        content = _from_gemini(system_prompt, user_content)
+        if content is None:
+            raise
 
     try:
         return json.loads(content)

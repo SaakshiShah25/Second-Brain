@@ -44,15 +44,19 @@ export async function currentSubscription(): Promise<PushSubscription | null> {
   return (await registration()).pushManager.getSubscription()
 }
 
-// Whether the server has push set up at all (it has no VAPID keys until the owner adds them).
-export async function serverSupportsPush(): Promise<boolean> {
-  try {
-    await api.get<{ public_key: string }>('/api/push/key')
-    return true
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 404) return false
-    return true // a hiccup (network) isn't a "no" - let the person try
-  }
+// Whether the server has push set up at all (it has no VAPID keys until the owner adds them). Asked once per page load:
+// the prompt and Settings both want to know, and each extra ask was another "not set up" answer in the server's log.
+let serverAnswer: Promise<boolean> | null = null
+export function serverSupportsPush(): Promise<boolean> {
+  serverAnswer ??= api
+    .get<{ public_key: string }>('/api/push/key')
+    .then(() => true)
+    .catch((err) => {
+      if (err instanceof ApiError && err.status === 404) return false
+      serverAnswer = null // a hiccup (network) isn't a "no": let the person try, and ask again next time
+      return true
+    })
+  return serverAnswer
 }
 
 async function register(sub: PushSubscription): Promise<void> {

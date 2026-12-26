@@ -11,6 +11,7 @@ os.environ["RESEND_API_KEY"] = ""
 os.environ["SUPABASE_URL"] = "http://127.0.0.1:9"
 os.environ["SUPABASE_KEY"] = "test-key-not-real"
 os.environ["SUPABASE_SERVICE_KEY"] = "test-key-not-real"
+os.environ["SEAT_CAP"] = "0"  # the free-seat cap is off unless a test turns it on (tests/test_seats.py)
 
 
 @pytest.fixture(autouse=True)

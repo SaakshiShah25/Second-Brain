@@ -3,8 +3,8 @@ import { useSendFeedback } from '../api/feedback'
 import FeedbackSheet, { FACES } from './FeedbackSheet'
 
 // The small "How is MyConfía working for you?" card that appears in the chat after a successful save, once the
-// person has logged a few notes (api/routers/feedback.py decides when). A face opens the short form; "Not now"
-// is remembered for 30 days, account-wide.
+// person has saved a few notes (api/routers/feedback.py decides when). A face opens the short form; "Not now"
+// asks again after 5 more notes.
 export default function RatingCard() {
   const [open, setOpen] = useState<number | null>(null)
   const [hidden, setHidden] = useState(false)

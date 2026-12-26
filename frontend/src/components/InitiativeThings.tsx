@@ -12,6 +12,7 @@ import ItemRow from './ItemRow'
 import ItemSheet from './ItemSheet'
 import AddToSpace from './AddToSpace'
 import QuickAdd from './QuickAdd'
+import { toast } from './Toast'
 import { COLUMN, COLUMN_BODY, COLUMN_EMPTY, COLUMN_FLAT } from '../lib/spaceColumn'
 import { useIsDesktop } from '../lib/useIsDesktop'
 
@@ -130,6 +131,8 @@ function ListBlock({
           <input
             defaultValue={list.name}
             aria-label={`Rename ${list.name}`}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            enterKeyHint="done"
             onBlur={(e) => {
               const name = e.target.value.trim()
               if (!name || name === list.name) return (e.target.value = list.name)
@@ -199,6 +202,9 @@ function Pages({ order, counts, panes }: { order: SpaceSection[]; counts: Record
 
   const onScroll = useCallback(() => {
     const el = strip.current
+    // The strip only ever moves sideways. Something inside it asking to be scrolled into view (a box that just opened) can
+    // push it up even though it is overflow-hidden - which hides the top of the page - so it is put straight back.
+    if (el && el.scrollTop !== 0) el.scrollTop = 0
     if (el && el.clientWidth > 0) setActive(Math.max(0, Math.min(order.length - 1, Math.round(el.scrollLeft / el.clientWidth))))
   }, [order.length])
 
@@ -338,6 +344,17 @@ export default function InitiativeThings({
   const deleteList = useDeleteList()
   const [openId, setOpenId] = useState<number | null>(null)
   const [addingTodo, setAddingTodo] = useState(false)
+  // The to-do just added: it glows for a moment, is scrolled into view and named in a toast, so you can see where it went.
+  const [flashId, setFlashId] = useState<number | null>(null)
+  useEffect(() => {
+    if (flashId === null) return
+    const timer = window.setTimeout(() => setFlashId(null), 3000)
+    return () => window.clearTimeout(timer)
+  }, [flashId])
+  useEffect(() => {
+    if (flashId === null) return
+    document.querySelector(`[data-task-id="${flashId}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+  }, [flashId, items])
   const [editTodos, setEditTodos] = useState(false)
   const [editLists, setEditLists] = useState(false)
   // To-dos you just ticked stay where they were, struck through, until you swipe them away (or leave the page).
@@ -381,11 +398,22 @@ export default function InitiativeThings({
     />
     <div className={COLUMN_BODY}>
     {editTodos && !desktop && <p className={EDIT_HINT}>Tap a to-do to change it, or its bin to remove it. Tap ✓ when done.</p>}
-    {addingTodo && <QuickAdd listId={null} initiativeId={spaceId} placeholder="Add a to-do" autoFocus />}
+    {addingTodo && (
+      <QuickAdd
+        listId={null}
+        initiativeId={spaceId}
+        placeholder="Add a to-do"
+        autoFocus
+        onAdded={(id) => {
+          setFlashId(id)
+          toast(`Added to ${spaceName} · To-dos`)
+        }}
+      />
+    )}
     {todos.length > 0 ? (
       <div className={`divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card ${COLUMN_FLAT}`}>
         {todos.map((t) => (
-          <Draggable key={t.id} task={t}>
+          <Draggable key={t.id} task={t} flash={t.id === flashId}>
             <ItemRow task={t} compactDate onToggle={row.onToggle} onOpen={row.onOpen} onDelete={editTodos ? row.onDelete : undefined} onSwipeRemove={row.onSwipeRemove} swipe={false} />
           </Draggable>
         ))}

@@ -29,7 +29,7 @@ export function describeError(err: unknown): FriendlyError | null {
   if (err instanceof DOMException && err.name === 'AbortError') return null
   if (err instanceof ApiError) {
     const { status, message, errorId } = err
-    if (status === 401 || message === 'invite_only') return null
+    if (status === 401 || message === 'invite_only' || message === 'waitlist') return null
     // The backend appends "(reference 4F1A9C)" to server faults; the code is shown on its own line instead.
     const clean = message.replace(/\s*\(reference [0-9A-F]+\)\.?/i, '.').replace(/\.\.$/, '.')
     const code = errorId ?? /reference ([0-9A-F]+)/i.exec(message)?.[1]

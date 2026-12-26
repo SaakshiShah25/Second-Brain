@@ -26,6 +26,7 @@ real tier boundaries are decided (see the PR/commit that added this file
 for the open product-decision this was left at).
 """
 
+import os
 from datetime import date
 
 import db
@@ -44,16 +45,42 @@ FREE_LIMITS = {
 }
 
 
+# Daily fair-use caps for free accounts. These protect the shared free AI budget (Groq: 200k tokens a day per model; a capture
+# costs about 5.1k tokens and a question about 4.7k - see PRODUCTION_SETUP.md; notes that Groq can no longer take go to the
+# NVIDIA backup (extraction.py), questions have no backup, so questions get the smaller allowance), so only the actions that call an AI model are
+# capped. Adding a to-do or a list entry by hand never calls one and is never limited. The numbers can be changed on Render
+# without a deploy (DAILY_CAP_NOTES / DAILY_CAP_QUESTIONS / DAILY_CAP_VOICE; 0 or "off" removes that cap), e.g. once the
+# Groq plan is upgraded. A day is the server's (UTC) day, so it starts over at 5:30 AM India time.
+def _daily_cap(env: str, default: int):
+    raw = os.environ.get(env, "").strip().lower()
+    if raw in ("0", "off", "none", "unlimited"):
+        return None
+    try:
+        return int(raw) if raw else default
+    except ValueError:
+        return default
+
+
+def daily_limits() -> dict:
+    caps = {
+        "interactions_logged": _daily_cap("DAILY_CAP_NOTES", 10),         # notes captured by typing or voice (past Groq's budget the NVIDIA backup takes them)
+        "ai_questions_asked": _daily_cap("DAILY_CAP_QUESTIONS", 3),       # questions answered from your notes
+        "voice_transcriptions": _daily_cap("DAILY_CAP_VOICE", 12),        # voice recordings turned into text
+    }
+    return {k: v for k, v in caps.items() if v}
+
+
 class LimitExceeded(Exception):
     """Raised by check_and_increment() when a free-tier account has hit
     this month's cap for a metered resource. Callers (api/routers/*.py)
     should catch this and return a 402/403 with an upgrade prompt, not a
     generic 500."""
 
-    def __init__(self, resource: str, limit: int):
+    def __init__(self, resource: str, limit: int, window: str = "month"):
         self.resource = resource
         self.limit = limit
-        super().__init__(f"Free-tier monthly limit reached for '{resource}' ({limit}/month)")
+        self.window = window   # "day" or "month"
+        super().__init__(f"Free-tier {window}ly limit reached for '{resource}' ({limit}/{window})")
 
 
 def get_tier(user_id: str) -> str:
@@ -101,20 +128,30 @@ def check_and_increment(user_id: str, resource: str) -> None:
         if get_tier(user_id) == "premium":
             return
         limit = FREE_LIMITS.get(resource)
-        if limit is None:
+        day_limit = daily_limits().get(resource)
+        if limit is None and day_limit is None:
             return
         period = _current_period()
-        current = db.get_usage_count(user_id, resource, period)
-        if current >= limit:
-            observability.record("limit", "user_monthly_cap", user_id=user_id, detail={"resource": resource, "limit": limit})
-            observability.alert(
-                f"cap:{user_id}:{resource}:{period}",
-                f"A user hit their monthly {resource} cap",
-                f"User: {user_id}\nResource: {resource}\nCap: {limit}/month (entitlements.FREE_LIMITS)\n"
-                "They now see an upgrade/limit message for this action until next month.",
-            )
-            raise LimitExceeded(resource, limit)
-        db.increment_usage(user_id, resource, period)
+        today = date.today().isoformat()
+        if limit is not None:
+            current = db.get_usage_count(user_id, resource, period)
+            if current >= limit:
+                observability.record("limit", "user_monthly_cap", user_id=user_id, detail={"resource": resource, "limit": limit})
+                observability.alert(
+                    f"cap:{user_id}:{resource}:{period}",
+                    f"A user hit their monthly {resource} cap",
+                    f"User: {user_id}\nResource: {resource}\nCap: {limit}/month (entitlements.FREE_LIMITS)\n"
+                    "They now see an upgrade/limit message for this action until next month.",
+                )
+                raise LimitExceeded(resource, limit)
+        if day_limit is not None:
+            day_key = f"{resource}@day"   # its own counter row, so it never mixes with the monthly one
+            if db.get_usage_count(user_id, day_key, today) >= day_limit:
+                observability.record("limit", "user_daily_cap", user_id=user_id, detail={"resource": resource, "limit": day_limit})
+                raise LimitExceeded(resource, day_limit, "day")
+            db.increment_usage(user_id, day_key, today)
+        if limit is not None:
+            db.increment_usage(user_id, resource, period)
     except LimitExceeded:
         raise
     except Exception as e:

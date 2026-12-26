@@ -169,6 +169,8 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
             <input
               defaultValue={initiative.name}
               aria-label="Space name"
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            enterKeyHint="done"
               onBlur={(e) => {
                 const name = e.target.value.trim()
                 if (!name || name === initiative.name) return (e.target.value = initiative.name)

@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowUp, AtSign, Loader2, MapPin, Mic, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
 import CategoryBubbles from '../CategoryBubbles'
 import VoiceAlert from './VoiceAlert'
@@ -43,6 +43,10 @@ interface ChatInputProps {
   initiatives?: Initiative[]
   selectedInitiativeId?: number | null
   onSelectInitiative?: (id: number | null) => void
+  // A flatter box (Today's, where the screen is short): smaller buttons and padding.
+  compact?: boolean
+  // Hide the + button on a phone (the space chips under the box already choose the space); a laptop keeps it.
+  plusOnlyOnLaptop?: boolean
 }
 
 function formatElapsed(s: number) {
@@ -78,9 +82,12 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
     initiatives = [],
     selectedInitiativeId = null,
     onSelectInitiative,
+    compact = false,
+    plusOnlyOnLaptop = false,
   },
   ref,
 ) {
+  const btn = compact ? 'h-10 w-10' : 'h-11 w-11'
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const [elapsed, setElapsed] = useState(0)
   const [attachOpen, setAttachOpen] = useState(false)
@@ -98,14 +105,37 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
   // the bar visibly jumping one frame per keystroke. overflowY is only
   // switched to auto once content genuinely exceeds the cap, so a
   // single-line field never shows a reserved scrollbar track.
-  useLayoutEffect(() => {
+  const resize = useCallback(() => {
     const el = textareaRef.current
     if (!el) return
+    // Empty: one line, always. The placeholder must not be measured - while the page is still laying out (or the
+    // font is loading) it can wrap, which left the bar tall and its text misplaced until a refresh or a tap.
+    if (!el.value) {
+      el.style.height = 'auto'
+      el.style.overflowY = 'hidden'
+      return
+    }
     el.style.height = '0px'
     const overflowing = el.scrollHeight > MAX_HEIGHT
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`
     el.style.overflowY = overflowing ? 'auto' : 'hidden'
-  }, [value, isRecording])
+  }, [])
+  useLayoutEffect(resize, [resize, value, isRecording])
+  // Measure again whenever the box's width settles or the fonts arrive.
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    let width = el.clientWidth
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+      if (el.clientWidth !== width) { // only a change of width matters; our own height changes must not loop
+        width = el.clientWidth
+        resize()
+      }
+    }) : null
+    ro?.observe(el)
+    void document.fonts?.ready.then(resize)
+    return () => ro?.disconnect()
+  }, [resize, isRecording])
 
   // The clock only runs while actually recording: time spent paused isn't counted.
   const accumulatedMs = useRef(0)
@@ -156,6 +186,24 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
     })
   }
 
+  // The "@" button in the box: types an "@" at the cursor, which opens the list of spaces (same as typing it).
+  function insertAt() {
+    const el = textareaRef.current
+    if (!el || !onSelectInitiative) return
+    const at = el.selectionStart ?? value.length
+    const before = value.slice(0, at)
+    const lead = before && !/\s$/.test(before) ? ' ' : ''
+    onChange(`${before}${lead}@${value.slice(at)}`)
+    const pos = before.length + lead.length + 1
+    setPickerDismissed(false)
+    setHighlight(0)
+    requestAnimationFrame(() => {
+      el.focus()
+      el.setSelectionRange(pos, pos)
+      setCaret(pos)
+    })
+  }
+
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (pickerOpen) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -192,7 +240,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
         type="button"
         onClick={onStop}
         aria-label="Stop"
-        className="pressable flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-text text-bg"
+        className={`pressable flex ${btn} flex-shrink-0 items-center justify-center rounded-full bg-text text-bg`}
       >
         <Square size={15} strokeWidth={2} fill="currentColor" />
       </button>
@@ -203,7 +251,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
         type="button"
         onClick={onToggleRecord}
         aria-label="Finish recording"
-        className="pressable flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-danger text-white"
+        className={`pressable flex ${btn} flex-shrink-0 items-center justify-center rounded-full bg-danger text-white`}
       >
         <Square size={15} strokeWidth={2} fill="currentColor" />
       </button>
@@ -219,7 +267,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
         onClick={onSend}
         disabled={disabled}
         aria-label="Send"
-        className="pressable flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-accent text-accent-contrast disabled:opacity-40"
+        className={`pressable flex ${btn} flex-shrink-0 items-center justify-center rounded-full bg-accent text-accent-contrast disabled:opacity-40`}
       >
         <ArrowUp size={21} strokeWidth={2.4} />
       </button>
@@ -231,7 +279,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
         onClick={onToggleRecord}
         disabled={disabled}
         aria-label="Record a voice note"
-        className="pressable flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full border border-border-strong bg-bg-card text-accent disabled:opacity-40"
+        className={`pressable flex ${btn} flex-shrink-0 items-center justify-center rounded-full border border-border-strong bg-bg-card text-accent disabled:opacity-40`}
       >
         <Mic size={21} strokeWidth={2} />
       </button>
@@ -282,7 +330,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
             onClick={onCancelRecord}
             aria-label="Cancel recording"
             title="Cancel - discard this recording"
-            className="pressable flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full border border-border-strong bg-bg-card text-text-muted"
+            className={`pressable flex ${btn} flex-shrink-0 items-center justify-center rounded-full border border-border-strong bg-bg-card text-text-muted`}
           >
             <Trash2 size={19} strokeWidth={1.9} />
           </button>
@@ -293,7 +341,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
             onClick={() => setAttachOpen(true)}
             disabled={disabled}
             aria-label="Attach"
-            className={`pressable relative flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full border border-border-strong bg-bg-card text-text-muted disabled:opacity-40`}
+            className={`pressable relative ${plusOnlyOnLaptop ? 'hidden lg:flex' : 'flex'} ${btn} flex-shrink-0 items-center justify-center rounded-full border border-border-strong bg-bg-card text-text-muted disabled:opacity-40`}
           >
             <Plus size={22} strokeWidth={2} />
             {(locationAttached || selectedInitiativeId !== null) && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-accent" />}
@@ -301,7 +349,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
         )}
 
         <div
-          className={`flex min-h-11 min-w-0 flex-1 items-center rounded-[1.4rem] border bg-bg-card shadow-card ${
+          className={`flex ${compact ? 'min-h-10' : 'min-h-11'} min-w-0 flex-1 items-center rounded-[1.4rem] border bg-bg-card shadow-card ${
             isRecording ? 'border-danger/40' : 'border-border-strong'
           }`}
         >
@@ -359,8 +407,23 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
               placeholder={placeholder}
               enterKeyHint="enter"
               style={{ maxHeight: MAX_HEIGHT }}
-              className="block min-w-0 flex-1 resize-none overflow-hidden bg-transparent px-4 py-2.5 text-base leading-6 text-text placeholder:text-text-faint focus:outline-none disabled:opacity-50"
+              className={`block min-w-0 flex-1 resize-none overflow-hidden bg-transparent px-4 ${compact ? 'py-2' : 'py-2.5'} text-base leading-6 text-text placeholder:text-text-faint focus:outline-none disabled:opacity-50 ${value ? '' : 'whitespace-nowrap text-ellipsis'}`}
             />
+          )}
+          {!isRecording && onSelectInitiative && initiatives.length > 0 && (
+            <button
+              type="button"
+              // keeps the text box focused (and the keyboard open) while tapping
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={insertAt}
+              disabled={disabled}
+              aria-label="Choose a space for this note"
+              title="Choose a space"
+              className="pressable mr-1.5 flex h-8 w-8 flex-shrink-0 items-center justify-center self-end rounded-full text-text-faint disabled:opacity-40"
+              style={{ marginBottom: compact ? '4px' : '6px' }}
+            >
+              <AtSign size={18} strokeWidth={2} />
+            </button>
           )}
         </div>
 
@@ -368,7 +431,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
       </div>
 
       {attachOpen && (
-        <Sheet onClose={() => setAttachOpen(false)} title="Add to this note">
+        <Sheet onClose={() => setAttachOpen(false)} title="Add details to your note">
           <ListGroup>
             {onToggleLocation && (
               <ListRow
@@ -388,7 +451,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
           </ListGroup>
           {onSelectInitiative && (
             <section className="mb-2">
-              <h2 className="mb-2 px-1 text-[0.8125rem] font-medium uppercase tracking-wide text-text-faint">Space for this note</h2>
+              <h2 className="mb-2 px-1 text-[0.9375rem] font-medium text-text-muted">Select the space for this note</h2>
               <CategoryBubbles
                 initiatives={initiatives}
                 selectedId={selectedInitiativeId}
@@ -402,7 +465,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
               <p className="mt-2 px-1 text-[0.8125rem] leading-relaxed text-text-faint">
                 {initiatives.length === 0
                   ? 'No spaces yet - log a note and Confía will suggest one.'
-                  : 'Used for the next note only. “Auto” lets Confía pick from what you write.'}
+                  : 'Used for your next note only. Choose Auto to let Confía pick the space from what you write.'}
               </p>
             </section>
           )}

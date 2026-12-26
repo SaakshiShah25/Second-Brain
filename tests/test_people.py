@@ -378,13 +378,13 @@ def ask(world, monkeypatch, question, written):
     """The agent with a pretend writer (no planning round). Returns (result, the evidence the writer was given)."""
     seen = {}
 
-    def chat(*_a, **k):
-        seen["prompt"] = k["messages"][-1]["content"]
+    def complete(task, _rungs, messages, **_k):
+        seen["prompt"] = messages[-1]["content"]
         return _Reply(json.dumps(written))
 
     monkeypatch.setattr(db, "get_user_preference", lambda _u: {})
-    monkeypatch.setattr(agent.llm_budget, "can_spend", lambda model, _t: model != agent.FAST_MODEL_NAME)
-    monkeypatch.setattr(agent.llm_budget, "chat", chat)
+    monkeypatch.setattr(agent.llm_chain, "available", lambda _rung: False)   # no planning round: the obvious calls only
+    monkeypatch.setattr(agent.llm_chain, "complete", complete)
     return agent.run(U, question, []), seen["prompt"]
 
 

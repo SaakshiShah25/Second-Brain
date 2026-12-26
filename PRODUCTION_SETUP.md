@@ -24,13 +24,14 @@ Render dashboard → your service (`second-brain-api`) → **Environment** → a
 |---|---|---|
 | `RESEND_API_KEY` | your `re_…` key, the same as in `.env` | Sends alerts and the daily report |
 | `ALERT_EMAIL` | `sanket3shah@gmail.com` | Where every alert goes; also who can open the admin page |
+| `SEAT_CAP` | `25` | Free seats for new people. The first 25 new people to open the app get in; everyone who already had an account, the `ALLOWED_EMAILS` list and test accounts never take a seat. After that, newcomers see "All the free seats are taken", their email goes on the waitlist, and the landing page shows a waitlist form instead of "Try it free". `0` = no limit. Needs `scripts/migration_53_seats.sql` run once in the Supabase SQL editor **before** the launch; until then the cap is not applied. Admin page > Launch shows every seat and everyone waiting. |
 | `ALLOWED_EMAILS` | e.g. `sanket3shah@gmail.com, friend@x.com` (or `@company.com` for a whole domain) | Invite-only. Anyone not listed sees "You're not on the list yet". |
 | `APP_ENV` | `production` | Only your real frontend may call the API |
 | `MCP_TOKEN_SECRET` | optional - a long random string | "Connect to Claude" (`/mcp`) works without it (its key is derived from `ENCRYPTION_KEY`); set this only to use a separate secret |
 | `FRONTEND_URL` | your Vercel URL, e.g. `https://myconfia.vercel.app` | CORS (which websites may call the API) |
 | `CRON_SECRET` | a long random string (see below) | Protects the scheduled jobs; must match GitHub |
 | `GEMINI_FALLBACK` | `off` | Gemini's free tier may use data for training |
-| `NVIDIA_API_KEY` | your key from build.nvidia.com | When Groq's free budget for note extraction is used up (or two people log in the same minute), the note is extracted by NVIDIA's Nemotron models instead of failing. Set `NVIDIA_FALLBACK=off` to switch it off. Read NVIDIA's API terms on data use first. |
+| `NVIDIA_API_KEY` | your key from build.nvidia.com | Backup for EVERY AI step (safety check, note or question, reading a note, answers; see `docs/AI_BACKUPS.md`): when a Groq model's budget is used up, or two people log in the same minute, NVIDIA's Qwen / Nemotron / MiniMax models take over instead of failing. Set `NVIDIA_FALLBACK=off` to switch it off and `NVIDIA_MAX_RPM` (default 30) to change how many requests a minute the app sends there. Read NVIDIA's API terms on data use first. |
 
 Keep the variables that are already there (`GROQ_API_KEY`, `COHERE_API_KEY`, `SUPABASE_URL`, `SUPABASE_KEY`, `ENCRYPTION_KEY`, …).
 
@@ -125,7 +126,7 @@ Then redeploy.
 ## 8. After it's deployed: test once
 
 - [ ] Open the app with an email that is in `ALLOWED_EMAILS`, then with one that isn't. The second should see "You're not on the list yet", and you should get an email about it.
-- [ ] Settings → **Admin → Usage, limits & errors** (visible only to `ALERT_EMAIL`). It should show the AI budget and usage.
+- [ ] Settings → **Admin** (visible only to the admin emails). Four sections: **Overview** (people active, notes saved, what went wrong), **People**, **Feedback**, **System** (AI budget and backups).
 - [ ] GitHub → Actions → **Daily report** → *Run workflow*. You should get the report email.
 - [ ] GitHub → Actions → **Nightly backup** → *Run workflow*. The run should finish with an artifact.
 - [ ] Tell Claude the results, and it will check everything end to end.
@@ -156,6 +157,6 @@ The same alert is sent at most once an hour, and at most 40 alerts a day (Resend
 
 These are measured numbers. The admin page shows the live figures.
 
-- About **5.1k AI tokens per capture** and **4.7k per question**. Each model allows 200k tokens a day, so expect roughly **35–50 captures plus 25–40 questions a day** across everyone.
-- There is **no per-user cap** on captures, voice notes or questions (and no per-minute cap on them). To add one, put a line in `entitlements.py` (`FREE_LIMITS`).
+- About **5.1k AI tokens per capture** and **4.7k per question**. Each Groq model allows 200k tokens a day, **100 requests a day** and 8k tokens a minute (from its response headers), so on Groq alone expect roughly **35–50 captures plus 25–40 questions a day** across everyone. The backup chains (`docs/AI_BACKUPS.md`) add a second and third Groq model and NVIDIA's free models, which publish no daily limit: the admin page's Backup AI card shows how much they carry.
+- Each free account has a **daily allowance** for the actions that call an AI model: **10 notes, 3 questions and 12 voice recordings a day** (the day starts over at 5:30 AM India time). To-dos and list entries added by hand call no model and are never limited. Change the numbers on Render without a deploy: `DAILY_CAP_NOTES`, `DAILY_CAP_QUESTIONS`, `DAILY_CAP_VOICE` (`off` removes a cap). Every step now has a backup chain (`llm_chain.py`, table in `docs/AI_BACKUPS.md`), so a question or a note fails only when all of its models are used up. NVIDIA publishes no daily token figure for its free key (only a request rate, reported as about 40 a minute), so watch the admin page's Backup AI card and raise or lower the caps from what it shows.
 - Cohere's trial key allows **1,000 calls a month**. Search reranking is capped at 25 a day.

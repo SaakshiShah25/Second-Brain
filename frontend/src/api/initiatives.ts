@@ -18,6 +18,16 @@ export function useInitiatives() {
 // also on this device, so it works before schema.sql section 34 has run.
 const ORDER_KEY = 'confia.initiativeOrder'
 
+/** True once the person has put their spaces in an order of their own (dragged one on the Spaces page). */
+export function hasCustomSpaceOrder(): boolean {
+  try {
+    const order = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]')
+    return Array.isArray(order) && order.length > 0
+  } catch {
+    return false
+  }
+}
+
 function applyLocalOrder(list: Initiative[]): Initiative[] {
   let order: number[] = []
   try {

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 import { useCreateItem } from '../api/tasks'
 import { useInitiativeFilter, type FilterScope } from '../lib/initiativeFilter'
@@ -10,6 +10,7 @@ export default function QuickAdd({
   initiativeId,
   autoFocus = false,
   filterScope = 'spaces',
+  onAdded,
 }: {
   listId: number | null
   placeholder: string
@@ -18,8 +19,17 @@ export default function QuickAdd({
   autoFocus?: boolean
   // Which focus applies: the Today screen has its own (lib/initiativeFilter).
   filterScope?: FilterScope
+  // Told the new item's id once it is saved - so the page can show where it landed.
+  onAdded?: (id: number) => void
 }) {
   const [text, setText] = useState('')
+  // Focused in code, without letting the browser scroll anything: the box opens inside a strip with a fixed height (a space's
+  // pages on a phone), and the browser's own "scroll the focused box into view" was free to shift that strip while it was still
+  // growing - the box then sat out of reach and tapping it did nothing, until it was closed and opened again.
+  const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (autoFocus) input.current?.focus({ preventScroll: true })
+  }, [autoFocus])
   const createItem = useCreateItem()
   // With a space in focus (the chips at the foot of the screen), what you add belongs to it.
   const [focus] = useInitiativeFilter(filterScope)
@@ -34,7 +44,12 @@ export default function QuickAdd({
         list_id: listId,
         ...(initiativeId ? { initiative_id: initiativeId } : typeof focus === 'number' && focus > 0 ? { initiative_id: focus } : {}),
       },
-      { onSuccess: () => setText('') },
+      {
+        onSuccess: (res) => {
+          setText('')
+          if (res?.id) onAdded?.(res.id)
+        },
+      },
     )
   }
 
@@ -43,8 +58,8 @@ export default function QuickAdd({
       <div className="flex items-center gap-2 rounded-2xl border border-border bg-bg-card px-3 py-1.5 focus-within:border-accent">
         <Plus size={19} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
         <input
+          ref={input}
           value={text}
-          autoFocus={autoFocus}
           onChange={(e) => setText(e.target.value)}
           placeholder={placeholder}
           aria-label={placeholder}
