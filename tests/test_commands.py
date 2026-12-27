@@ -152,7 +152,7 @@ def test_the_task_added_with_a_new_workspace_is_filed_in_it(monkeypatch):
         return {"status": "saved", "parts": []}
 
     monkeypatch.setattr(chat.capture_router, "_capture_text_core", fake_capture)
-    body = types.SimpleNamespace(initiative_id=None, geo_lat=None, geo_lng=None, save_only=False)
+    body = types.SimpleNamespace(initiative_id=None, space_id=None, geo_lat=None, geo_lng=None, save_only=False)
     cmd = commands.parse("Create a workspace named IBM and add this task: Send the onboarding document tomorrow.")
     out = asyncio.run(chat._handle_command("u", body, None, cmd))
     assert made["spaces"] == ["IBM"]
@@ -163,7 +163,7 @@ def test_the_task_added_with_a_new_workspace_is_filed_in_it(monkeypatch):
 def test_the_today_box_does_not_offer_to_delete_a_space(monkeypatch):
     import asyncio
     chat, _ = _chat(monkeypatch, [{"id": 3, "name": "Work"}])
-    body = types.SimpleNamespace(initiative_id=None, geo_lat=None, geo_lng=None, save_only=True)
+    body = types.SimpleNamespace(initiative_id=None, space_id=None, geo_lat=None, geo_lng=None, save_only=True)
     out = asyncio.run(chat._handle_command("u", body, None, commands.parse("delete the space Work")))
     assert out["intent"] == "blocked" and "Home tab" in out["answer"] and "confirm" not in out
 

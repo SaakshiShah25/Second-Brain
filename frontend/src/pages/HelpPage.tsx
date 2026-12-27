@@ -20,8 +20,8 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'On the Home tab, ask in your own words - “what did I note about pricing?”, “what’s overdue?”. The answer comes from your own notes and tasks, and a chip under it shows which note it used (tap it to open that note).',
       },
       {
-        q: 'What are Home, Today, Spaces and People?',
-        a: 'Home is where you log things and ask questions (in a long conversation, a round down arrow above the box jumps you back to the bottom). Today is what needs you - overdue, due today, and anything marked high priority - plus Upcoming, Anytime (to-dos with no date) and All (every open to-do, grouped by space - pick a space chip at the bottom to see just that one). Spaces is everything you logged, grouped by area of your life (Work, Family, Health…), with its notes, to-dos and lists. People is who those notes and to-dos involve.',
+        q: 'What are Home, Spaces and You?',
+        a: 'Home is where you log things and ask questions. At the top it shows a few cards that need you now - something due, a birthday coming up, now and then an idea you had forgotten - each with the reason it is there. “All to-dos” under them opens the full page: today, upcoming, anytime and all. Spaces is everything you logged, grouped by area of your life (Work, Family, Health…). You holds what MyConfía remembers, your people and the settings.',
       },
     ],
   },
@@ -45,11 +45,11 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'If you have notifications on and haven’t opened MyConfía for 3 days, you get a friendly check-in around midday (by your first name, if you gave one) inviting you to take a quick look at your to-dos. If you are still away it comes again after three more quiet days, and stops once you have been away for a month. Opening the app any time starts the count again. To stop them, switch off both the morning and evening summary in Settings → Notifications, or turn Task reminders off.',
       },
       {
-        q: 'Why is a to-do on the Today tab?',
-        a: 'Today lists what needs you, overdue first. In the lists, when each to-do is due is in a column on the right, earliest first (change the order with Sort). A date on a to-do is always its due date; the bell is its reminder - orange when one is coming, and you can point at it or tap it to see when. Today shows only three kinds: overdue, due today (or reminded today), and high priority. Anything dated tomorrow or later is under Upcoming; undated ones are under Anytime. Each to-do is counted on one tab only (a high-priority one sits under Today, not again under Anytime), so Today + Upcoming + Anytime adds up to All.',
+        q: 'How are my to-dos sorted?',
+        a: 'Open “All to-dos” on Home. Today lists what needs you, overdue first: overdue, due today (or reminded today), and high priority. Anything dated tomorrow or later is under Upcoming; undated ones are under Anytime. Each to-do is counted once, so Today + Upcoming + Anytime adds up to All. A date on a to-do is always its due date; the bell is its reminder - orange when one is coming, and you can tap it to see when.',
       },
       {
-        q: 'What is the box at the bottom of Today?',
+        q: 'What is the box at the bottom of the to-dos page?',
         a: 'The same input as Home, but it only saves: whatever you type or say becomes to-dos and notes, and a card shows exactly what was filed (with Undo). It never answers questions - if you ask one, it points you to Home and keeps your text.',
       },
       {
@@ -58,15 +58,40 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'What is different on a laptop or desktop?',
-        a: 'It opens on Today, with a slim line of counts across the top (pick one to see only those to-dos), your to-dos below them, and what you added lately on the right. “Show” beside Sort narrows the page to one space. Press ⌘K (Ctrl+K on Windows) or use Search in the sidebar to find any space, list, to-do or note. Inside a space, Notes, To-dos and Lists sit side by side, and details open in a panel on the right. Press ? to see the keyboard shortcuts.',
+        a: 'Your spaces are listed in the sidebar, and a space’s board is four cards wide. The to-dos page has a slim line of counts across the top (pick one to see only those) and what you added lately on the right. Press ⌘K (Ctrl+K on Windows) or use Search in the sidebar to find any space, list, to-do or note. Details open in a panel on the right. Press ? to see the keyboard shortcuts.',
       },
       {
         q: 'What does “Clear chat” do?',
-        a: 'It empties the conversation on the Home screen of this device, after asking you to confirm. Your notes and to-dos are not touched - they stay in Today and Spaces. The button is the eraser at the top right. The chat shows the date wherever a new day starts; a few older messages may have none, if their date was never recorded.',
+        a: 'It empties the conversation on the Home screen of this device, after asking you to confirm. Your notes and to-dos are not touched - they stay in your spaces. The button is the eraser at the top right. The chat shows the date wherever a new day starts; a few older messages may have none, if their date was never recorded.',
       },
       {
         q: 'What are lists?',
         a: 'Things you collect rather than do - books, movies, places. Say “add Dune to my reading list” and it lands in the right list. “Create a reading list in Personal” makes one.',
+      },
+    ],
+  },
+  {
+    title: 'Boards',
+    items: [
+      {
+        q: 'What is the board in a space?',
+        a: 'Cards that show what the space holds: to-dos, a list, what is coming up, notes, people, birthdays. They only show what is already saved, so removing one never deletes a note or a to-do. “Notes, to-dos, lists” at the top switches to the full page. “Arrange” lets you move, widen or remove cards.',
+      },
+      {
+        q: 'How do I track something, like blood pressure or water?',
+        a: 'Open a space, tap “Add a card” and describe it: “a tracker for Dad’s BP”, “8 glasses of water a day”, “meditate every day”, “countdown to the trip on 14 February”. You see the card before it is added. Then tap it to log, or just say it anywhere: “Dad BP 130/85”. Tap the card to see earlier entries or remove a wrong one. Removing the card deletes its entries, and you are asked first.',
+      },
+      {
+        q: 'Does each space have its own chat?',
+        a: 'Yes: the box at the foot of a space. What you say there is saved in that space, and a question looks there first. If the answer is somewhere else, it says so.',
+      },
+      {
+        q: 'Why is this card on Home?',
+        a: 'Each card says why: “3 days overdue”, “In 6 days”. They are picked by simple rules, not by AI, five at most. “Later” hides one until tomorrow. A forgotten idea also has “Stop showing this”, and it never comes back.',
+      },
+      {
+        q: 'Where can I see everything it remembers?',
+        a: 'You → What I remember. Every fact is listed by person in plain words. Tap one to see the note it came from, change it, or forget it.',
       },
     ],
   },
@@ -83,7 +108,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'It asked “Which Priya did you mean?”',
-        a: 'You have more than one. Your note is already saved; pick who it was about, choose “Someone new”, or Skip. Unanswered questions wait at the top of the People tab.',
+        a: 'You have more than one. Your note is already saved; pick who it was about, choose “Someone new”, or Skip. Unanswered questions wait at the top of the People page (You → People).',
       },
       {
         q: 'It linked a note to the wrong person.',
@@ -95,7 +120,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'Where do I see my last conversation with someone?',
-        a: 'On the People tab, tap the speech icon at the right of their row. It shows the date of the newest note that has something about them and what it said about them, nothing more. “See everything” opens their page.',
+        a: 'On You → People, tap the speech icon at the right of their row. It shows the date of the newest note that has something about them and what it said about them, nothing more. “See everything” opens their page.',
       },
       {
         q: 'Can I ask about one person?',
@@ -141,7 +166,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'My question got “That looks like a question”.',
-        a: 'You asked it in the box on the Today tab, which only saves. Ask it on the Home tab instead.',
+        a: 'You asked it in the box on the to-dos page, which only saves. Ask it on the Home tab instead.',
       },
     ],
   },

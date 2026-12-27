@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { CalendarCheck, FileText, Home, Keyboard, LayoutGrid, Search, Settings as SettingsIcon, UsersRound, type LucideIcon } from 'lucide-react'
+import { FileText, Home, Keyboard, LayoutGrid, Mic, Search, Settings as SettingsIcon, UserRound, type LucideIcon } from 'lucide-react'
 import ConfiaLogo from './ConfiaLogo'
 import Toaster from './Toast'
 import ConnectionBanner from './ConnectionBanner'
@@ -26,19 +26,21 @@ const SEARCH_KEYS = IS_MAC ? '⌘ K' : 'Ctrl K'
 // Pages that use a laptop's width; the rest (the chat, Settings, Help) stay a readable column.
 const WIDE = [/^\/today$/, /^\/notes$/, /^\/admin$/]
 
+// Three places only: new features arrive as cards or inside these, never as a tab. `also`: the pages that belong to a tab.
 // Each tab has its own hue (index.css --sb-fun-*), shown when it's the
 // active tab - full class strings so Tailwind can see them.
-const tabs: { to: string; label: string; icon: LucideIcon; end: boolean; pill: string; text: string }[] = [
-  { to: '/today', label: 'Today', icon: CalendarCheck, end: false, pill: 'bg-fun-pink/15 text-fun-pink', text: 'text-fun-pink' },
-  { to: '/', label: 'Home', icon: Home, end: true, pill: 'bg-fun-orange/15 text-fun-orange', text: 'text-fun-orange' },
-  { to: '/notes', label: 'Spaces', icon: LayoutGrid, end: false, pill: 'bg-fun-sky/15 text-fun-sky', text: 'text-fun-sky' },
-  { to: '/people', label: 'People', icon: UsersRound, end: false, pill: 'bg-fun-teal/15 text-fun-teal', text: 'text-fun-teal' },
+const tabs: { to: string; label: string; icon: LucideIcon; end: boolean; also: RegExp; pill: string; text: string }[] = [
+  { to: '/', label: 'Home', icon: Home, end: true, also: /^\/today/, pill: 'bg-fun-orange/15 text-fun-orange', text: 'text-fun-orange' },
+  { to: '/notes', label: 'Spaces', icon: LayoutGrid, end: false, also: /^\/spaces\//, pill: 'bg-fun-sky/15 text-fun-sky', text: 'text-fun-sky' },
+  { to: '/you', label: 'You', icon: UserRound, end: false, also: /^\/(people|settings|help)/, pill: 'bg-fun-teal/15 text-fun-teal', text: 'text-fun-teal' },
 ]
 
 // Screens pushed on top of a tab (Settings) hide the tab bar, like a
 // native navigation stack - they have their own back button instead
 // (PageHeader's backTo).
-const TABLESS = [/^\/settings$/, /^\/admin$/]
+const TABLESS = [/^\/settings$/, /^\/admin$/, /^\/spaces\//]
+// Where a round mic floats above the tab bar: the screens without a box of their own.
+const FLOATING_MIC = [/^\/you/, /^\/people$/, /^\/notes$/]
 
 // While the on-screen keyboard is up, the tab bar would ride on top of
 // it and eat a chunk of the little space left - native apps hide it, so
@@ -118,12 +120,13 @@ function useHoverLabels() {
 }
 
 // Keyboard shortcuts for a laptop (ignored while typing in a field, and on a phone-sized window):
-//   g then t / h / s / p   go to Today / Home / Spaces / People      / or n   jump to the add / search box      ?   this list
+//   g then h / s / y / t / p   go to Home / Spaces / You / all to-dos / People      / or n   jump to the add / search box      ?   this list
 const SHORTCUTS: { keys: string; does: string }[] = [
   { keys: SEARCH_KEYS, does: 'Search everything' },
-  { keys: 'g  then  t', does: 'Go to Today' },
+  { keys: 'g  then  t', does: 'Go to all to-dos' },
   { keys: 'g  then  h', does: 'Go to Home' },
   { keys: 'g  then  s', does: 'Go to Spaces' },
+  { keys: 'g  then  y', does: 'Go to You' },
   { keys: 'g  then  p', does: 'Go to People' },
   { keys: '/   or   n', does: 'Jump to the add / search box' },
   { keys: 'Esc', does: 'Close a pop-up' },
@@ -144,7 +147,7 @@ function useShortcuts(onHelp: () => void) {
       if (waitingForSecondKey) {
         waitingForSecondKey = false
         window.clearTimeout(timer)
-        const to = { t: '/today', h: '/', s: '/notes', p: '/people' }[e.key.toLowerCase()]
+        const to = { t: '/today', h: '/', s: '/notes', y: '/you', p: '/people' }[e.key.toLowerCase()]
         if (to) {
           e.preventDefault()
           navigate(to)
@@ -214,7 +217,7 @@ function SidebarSpaces() {
   )
 }
 
-// Beside "Today" in the sidebar: how many are on the Today view (the same count the page shows).
+// Beside "Home" in the sidebar: how many to-dos need you today (the same count the to-do page shows).
 function TodayBadge() {
   const { data } = useTasks('all')
   const n = openOnToday(data?.tasks ?? [])
@@ -246,10 +249,7 @@ export default function Layout() {
   // bare tab address is sent Home; a link that opens something specific (a notification, ?open=<id>) is left alone.
   useEffect(() => {
     setInitiativeFilter(null, 'spaces')
-    // A laptop opens on Today, its overview of everything; a phone opens on Home, ready to type or talk.
-    if (isDesktopNow()) {
-      if ((pathname === '/' || pathname === '/notes') && !search) navigate('/today', { replace: true })
-    } else if ((pathname === '/today' || pathname === '/notes') && !search) navigate('/', { replace: true })
+    if ((pathname === '/today' || pathname === '/notes' || pathname === '/you') && !search) navigate('/', { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   // If task reminders are on, tell the server this device's current time zone each time the app opens.
@@ -257,6 +257,9 @@ export default function Layout() {
     syncReminders()
   }, [])
   const keyboardOpen = useKeyboardOpen()
+  const [space] = useInitiativeFilter()
+  // A space has its own "Ask or add" box with a mic.
+  const showMic = !keyboardOpen && FLOATING_MIC.some((re) => re.test(pathname)) && !(pathname === '/notes' && space !== null)
   const showTabs = !TABLESS.some((re) => re.test(pathname)) && !keyboardOpen
 
   return (
@@ -295,12 +298,12 @@ export default function Layout() {
                 data-tour-nav={tab.to}
                 onClick={() => tab.to === '/notes' && setInitiativeFilter(null, 'spaces')}
                 className={({ isActive }) =>
-                  `pressable flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] ${isActive ? 'bg-accent-soft font-semibold text-accent' : 'text-text-muted hover:bg-bg-hover'}`
+                  `pressable flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] ${isActive || tab.also.test(pathname) ? 'bg-accent-soft font-semibold text-accent' : 'text-text-muted hover:bg-bg-hover'}`
                 }
               >
                 <tab.icon size={20} strokeWidth={1.9} />
                 {tab.label}
-                {tab.to === '/today' && <TodayBadge />}
+                {tab.to === '/' && <TodayBadge />}
               </NavLink>
               {tab.to === '/notes' && <SidebarSpaces />}
             </div>
@@ -335,6 +338,16 @@ export default function Layout() {
           </div>
         </main>
 
+        {showMic && (
+          <button
+            type="button"
+            onClick={() => navigate('/?mic=1')}
+            aria-label="Talk"
+            className={`pressable absolute right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-accent-contrast shadow-card lg:right-8 lg:bottom-8 ${pathname === '/notes' ? 'bottom-40' : 'bottom-24'}`}
+          >
+            <Mic size={24} strokeWidth={2.1} />
+          </button>
+        )}
         {searching && desktop && <SearchPalette onClose={() => setSearching(false)} />}
         <Toaster />
         <NotificationPrompt />
@@ -366,7 +379,9 @@ export default function Layout() {
                   onClick={() => tab.to === '/notes' && setInitiativeFilter(null, 'spaces')}
                   className="pressable flex flex-1 flex-col items-center justify-center gap-1"
                 >
-                  {({ isActive }) => (
+                  {({ isActive: exact }) => {
+                    const isActive = exact || tab.also.test(pathname)
+                    return (
                     <>
                       <span
                         className={`flex h-8 w-12 items-center justify-center rounded-full transition-colors ${
@@ -379,7 +394,8 @@ export default function Layout() {
                         {tab.label}
                       </span>
                     </>
-                  )}
+                    )
+                  }}
                 </NavLink>
               ))}
             </div>

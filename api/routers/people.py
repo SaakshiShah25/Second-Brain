@@ -93,6 +93,12 @@ def edit_fact(fact_id: int, body: PersonFactEdit, user_id: str = Depends(get_cur
     return {"ok": True, "text": done["text"]}
 
 
+@router.get("/memory")
+def memory(user_id: str = Depends(get_current_user_id)):
+    """You -> What I remember: every fact that is true now, by person."""
+    return people.memory(user_id) if db.people_supported() else []
+
+
 @router.get("/{person_id}")
 def get_person(person_id: int, user_id: str = Depends(get_current_user_id)):
     _person(user_id, person_id)

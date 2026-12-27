@@ -1,0 +1,173 @@
+"""
+now_cards.py - the few cards on Home: what needs you now, and at most one forgotten thing a day. Rules only, no AI.
+
+Every card says why it is there. "Later" hides it for a while and "Stop showing this" for good (table `surfaced`).
+"""
+
+import re
+from datetime import date, datetime, timedelta
+from typing import Optional
+
+import db
+import fact_rules
+import wording
+from date_utils import next_occurrence
+
+MAX_CARDS = 5
+SOON_MINUTES = 120
+BIRTHDAY_DAYS = 7
+OLD_NOTE_DAYS = 30        # younger than this a note isn't forgotten
+RECENT_DAYS = 3           # "something related came up": in what was saved in the last days
+OLD_TODO_DAYS = 14
+FOREVER = "9999-12-31"
+
+
+def _minutes(value) -> Optional[int]:
+    m = re.match(r"(\d\d):(\d\d)", str(value or ""))
+    return int(m[1]) * 60 + int(m[2]) if m else None
+
+
+def _clock(minutes: int) -> str:
+    return f"{(minutes // 60) % 12 or 12}:{minutes % 60:02d} {'am' if minutes < 720 else 'pm'}"
+
+
+def _ago(day: str, today: date) -> str:
+    d = date.fromisoformat(day[:10])
+    n = (today - d).days
+    return f"{n} days ago" if n < 60 else f"in {d.strftime('%B')}" + (f" {d.year}" if d.year != today.year else "")
+
+
+def _card(kind: str, entity_id: int, title: str, why: str, **more) -> dict:
+    return {"kind": kind, "id": entity_id, "title": title, "why": why, **more}
+
+
+def _due(tasks: list, today: date, now: int) -> list:
+    out = []
+    for t in tasks:
+        due, at = t.get("due_date"), _minutes(t.get("due_time"))
+        if not due or t.get("repeat") == "yearly" or t.get("priority") == "low" and due >= today.isoformat() and at is None:
+            continue
+        if due == today.isoformat() and at is not None:
+            if at - now > SOON_MINUTES:
+                continue
+            why, order = (f"Due at {_clock(at)}" if at >= now else f"Was due at {_clock(at)}"), (0, abs(at - now))
+        elif due < today.isoformat():
+            late = (today - date.fromisoformat(due)).days
+            why, order = ("Was due yesterday" if late == 1 else f"{late} days overdue"), (2 if t.get("priority") != "high" else 1, late)
+        elif due == today.isoformat():
+            why, order = "Due today", (1 if t.get("priority") == "high" else 3, 0)
+        else:
+            continue
+        out.append((order, _card("todo", t["id"], t["description"], why, task_id=t["id"])))
+    return [c for _o, c in sorted(out, key=lambda x: x[0])]
+
+
+def _birthdays(user_id: str, tasks: list, today: date) -> list:
+    found = {}
+    if db.people_supported():
+        names = {p["id"]: p["name"] for p in db.get_people(user_id)}
+        for f in db.get_facts(user_id):
+            if f["attribute"] in ("birthday", "anniversary") and (f.get("subject") or "self") == "self" and f["person_id"] in names:
+                if dm := fact_rules.parse_day_month(f["value"]):
+                    try:
+                        day = next_occurrence(date(2000, dm[1], dm[0]).isoformat(), "yearly", today - timedelta(days=1))
+                    except ValueError:
+                        continue
+                    who = names[f["person_id"]]
+                    found[who.lower().split()[0]] = (day, _card("person_date", f["person_id"], f"{who}'s {f['attribute']}", "", person_id=f["person_id"]))
+    for t in tasks:
+        if t.get("repeat") == "yearly" and t.get("due_date"):
+            first = (re.findall(r"\w+", t["description"].lower()) or [""])[0]
+            if first not in found:
+                found[f"t{t['id']}"] = (t["due_date"], _card("todo_date", t["id"], t["description"], "", task_id=t["id"]))
+    out = []
+    for day, card in found.values():
+        away = (date.fromisoformat(day[:10]) - today).days
+        if 0 <= away <= BIRTHDAY_DAYS:
+            out.append((away, {**card, "why": "Today" if away == 0 else "Tomorrow" if away == 1 else f"In {away} days"}))
+    return [c for _a, c in sorted(out, key=lambda x: x[0])]
+
+
+def _said(note: dict) -> str:
+    return f"{note.get('summary') or ''}\n{note.get('raw_text') or ''}"
+
+
+def _forgotten_note(notes: list, today: date, hidden) -> Optional[dict]:
+    """An old note that shares something unusual with what was just saved: "Goa" in March, and Goa again today."""
+    day = lambda n: str(n.get("date") or n.get("created_at") or "")[:10]            # noqa: E731
+    recent = [n for n in notes if day(n) and day(n) >= (today - timedelta(days=RECENT_DAYS)).isoformat()]
+    old = [n for n in notes if day(n) and day(n) <= (today - timedelta(days=OLD_NOTE_DAYS)).isoformat() and not hidden("note", n["id"])]
+    if not recent or not old:
+        return None
+    words = {n["id"]: {w for w in wording.words(_said(n)) if len(w) > 2 and not w.isdigit()} for n in notes}
+    seen: dict = {}
+    for ws in words.values():
+        for w in ws:
+            seen[w] = seen.get(w, 0) + 1
+    names = {w.lower() for n in recent for w in re.findall(r"(?<=[a-z,;] )[A-Z][a-z]{2,}", _said(n))}     # a name inside a sentence
+    now = set().union(*(words[n["id"]] for n in recent))
+    best = None
+    for n in old:
+        rare = {w for w in words[n["id"]] & now if seen[w] <= max(3, len(notes) // 50)}
+        named = rare & names
+        if named or len(rare) >= 3:
+            score = (len(named), len(rare), day(n))
+            if best is None or score > best[0]:
+                about = sorted(named or rare, key=lambda w: (seen[w], w))[0]
+                best = (score, n, about.title() if named else about)
+    if not best:
+        return None
+    _s, n, about = best
+    line = next((x.strip("- ").strip() for x in _said(n).split("\n") if x.strip("- ").strip()), "A note")
+    return _card("note", n["id"], line[:140], f"You noted this {_ago(day(n), today)}. You mentioned {about} again just now.",
+                 note_id=n["id"], forgotten=True)
+
+
+def _old_todo(user_id: str, tasks: list, today: date, hidden) -> Optional[dict]:
+    """A to-do without a date that has waited long enough, and why now: someone it is about is coming up, or it is simply old."""
+    limit = (today - timedelta(days=OLD_TODO_DAYS)).isoformat()
+    waiting = [t for t in tasks if not t.get("due_date") and not t.get("list_id") and str(t.get("created_at"))[:10] <= limit and not hidden("old_todo", t["id"])]
+    if not waiting:
+        return None
+    if db.people_supported():
+        who = {}
+        for task_id, person_id in db.get_task_links(user_id):
+            who.setdefault(person_id, set()).add(task_id)
+        week = (today + timedelta(days=7)).isoformat()
+        due = {t["id"]: t for t in tasks if t.get("due_date") and today.isoformat() <= t["due_date"] <= week}
+        names = {p["id"]: p["name"] for p in db.get_people(user_id)} if who else {}
+        for t in waiting:
+            for person_id, ids in who.items():
+                other = next((due[i] for i in ids if i in due), None)
+                if t["id"] in ids and other and person_id in names:
+                    return _card("old_todo", t["id"], t["description"], f"It is about {names[person_id]}, and “{other['description'][:50]}” is coming up.",
+                                 task_id=t["id"], forgotten=True)
+    oldest = min(waiting, key=lambda t: (str(t["created_at"]), t["id"]))
+    return _card("old_todo", oldest["id"], oldest["description"], f"You added this {_ago(str(oldest['created_at']), today)} and it has no date.",
+                 task_id=oldest["id"], forgotten=True)
+
+
+def cards(user_id: str, now: Optional[datetime] = None) -> list:
+    """At most five, what is due first. `now` is the person's own clock, not the server's."""
+    now = now or datetime.now()
+    today = now.date()
+    put_away = {(r["kind"], r["entity_id"]): r.get("hidden_until") or FOREVER for r in db.get_surfaced(user_id)} if db.boards_supported() else {}
+
+    def hidden(kind: str, entity_id: int) -> bool:
+        return put_away.get((kind, entity_id), "") > today.isoformat()
+
+    tasks = db.get_all_tasks_with_context(user_id, "open")
+    due = [c for c in _due(tasks, today, now.hour * 60 + now.minute) if not hidden("todo", c["id"])]
+    dates = [c for c in _birthdays(user_id, tasks, today) if not hidden(c["kind"], c["id"])]
+    # One forgotten thing a day: a note that fits what you are doing now, or else (on alternate days) a to-do left lying.
+    old = _forgotten_note(db.get_all_interactions(user_id), today, hidden)
+    if not old and today.toordinal() % 2 == 0:
+        old = _old_todo(user_id, tasks, today, hidden)
+    room = MAX_CARDS - (1 if old else 0) - min(len(dates), 2)
+    return due[:max(1, min(room, 3))] + dates[:2] + ([old] if old else [])
+
+
+def put_away(user_id: str, kind: str, entity_id: int, action: str, today: Optional[date] = None) -> None:
+    today = today or date.today()
+    days = 1 if kind == "todo" else 7
+    db.set_surfaced(user_id, kind, entity_id, None if action == "stop" else (today + timedelta(days=days)).isoformat())

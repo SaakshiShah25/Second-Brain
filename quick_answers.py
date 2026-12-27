@@ -223,7 +223,7 @@ def _line(t: dict, today: date) -> str:
     return f"- {t['description']}{due}"
 
 
-def _todos(user_id: str, question: str) -> Optional[dict]:
+def _todos(user_id: str, question: str, space_id: Optional[int] = None) -> Optional[dict]:
     overdue = bool(_OVERDUE.search(question))
     if not overdue and not _WANTS_TODOS.search(question):
         return None
@@ -231,7 +231,8 @@ def _todos(user_id: str, question: str) -> Optional[dict]:
     if _left_over(question, _TODO_WORDS, *[p for p, _a, _b in _WHEN.values()]):
         return None                # "for work", "with Priya": narrower than this knows how to be
     today = date.today()
-    rows = [t for t in db.get_all_tasks_with_context(user_id, "open") if not t.get("list_id") and t.get("repeat") != "yearly"]
+    rows = [t for t in db.get_all_tasks_with_context(user_id, "open") if not t.get("list_id") and t.get("repeat") != "yearly"
+            and (space_id is None or space_id == t.get("initiative_id"))]
     late = [t for t in rows if t.get("due_date") and t["due_date"] < today.isoformat()]
     if overdue:
         picked, title, none = late, "Overdue", "Nothing is overdue."
@@ -274,12 +275,12 @@ def _a_list(user_id: str, question: str) -> Optional[dict]:
     return None
 
 
-def answer(user_id: str, question: str, known: Optional[list] = None) -> Optional[dict]:
-    """{"answer", "sources", "why"} without any AI, or None."""
+def answer(user_id: str, question: str, known: Optional[list] = None, space_id: Optional[int] = None) -> Optional[dict]:
+    """{"answer", "sources", "why"} without any AI, or None. `space_id`: asked inside a space, so "what's overdue?" is about it."""
     question = " ".join((question or "").split())
     if not question or len(question) > 160:
         return None
-    for attempt in (lambda: _about_person(_Reader(user_id, known), question), lambda: _todos(user_id, question),
+    for attempt in (lambda: _about_person(_Reader(user_id, known), question), lambda: _todos(user_id, question, space_id),
                     lambda: _a_list(user_id, question)):
         try:
             found = attempt()

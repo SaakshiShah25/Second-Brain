@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, CalendarDays, Eraser, ListTodo, MapPin, MessageCircleQuestion, Mic, X } from 'lucide-react'
+import { ArrowDown, CalendarDays, ChevronLeft, Eraser, ListTodo, MapPin, MessageCircleQuestion, Mic, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { useChat } from '../api/chat'
 import { useRatingPrompt } from '../api/feedback'
 import { api, ApiError } from '../api/client'
@@ -11,6 +12,8 @@ import ConfiaLogo from '../components/ConfiaLogo'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { ProfileButton } from '../components/PageHeader'
 import Greeting from '../components/Greeting'
+import NowCards from '../components/NowCards'
+import Sheet from '../components/Sheet'
 import ChatBubble from '../components/chat/ChatBubble'
 import TypingIndicator from '../components/chat/TypingIndicator'
 import ChatInput, { type ChatInputHandle } from '../components/chat/ChatInput'
@@ -27,6 +30,8 @@ import { useUsageMode } from '../lib/usageMode'
 import { groupChatByDay } from '../lib/chatDays'
 import { useTasks } from '../api/tasks'
 import { useNotes } from '../api/notes'
+import { useNow } from '../api/boards'
+import { useOpenSpace } from '../lib/useOpenSpace'
 
 // One shared soft tint for every Home starter tile - the tiles are
 // equal-weight shortcuts, so a different hue on each only added noise.
@@ -85,13 +90,20 @@ function formatSavedMessage(result: CaptureSavedResult): string {
   return lines.filter(Boolean).join('\n\n') || 'Saved.'
 }
 
-export default function ChatPage() {
-  const { messages, setMessages } = useChatSession()
+// Home's conversation, and - with `spaceId` - a space's own (0 = Others): saved there, and answered from there first.
+export default function ChatPage({ spaceId = null }: { spaceId?: number | null }) {
+  const { messages, setMessages } = useChatSession(spaceId)
+  const openSpace = useOpenSpace()
+  const [params, setParams] = useSearchParams()
+  const { data: now } = useNow()
+  const nowCount = spaceId === null ? now?.cards.length ?? 0 : 0
+  const [showNow, setShowNow] = useState(false)
   const [inputText, setInputText] = useState('')
   const [isBusy, setIsBusy] = useState(false)
   const [stage, setStage] = useState<string | null>(null)
   const [selectedInitiativeId, setSelectedInitiativeId] = useState<number | null>(null)
   const { data: initiativeList = [] } = useInitiatives()
+  const spaceName = spaceId === null ? null : spaceId === 0 ? 'Others' : initiativeList.find((i) => i.id === spaceId)?.name ?? 'this space'
   const selectedInitiative = initiativeList.find((i) => i.id === selectedInitiativeId) ?? null
   const [pendingLocation, setPendingLocation] = useState<{ lat: number; lng: number } | null>(null)
   const [locationLoading, setLocationLoading] = useState(false)
@@ -232,7 +244,7 @@ export default function ChatPage() {
     }
   }
 
-  async function submitText(text: string, asNote = false, spaceId: number | null = null) {
+  async function submitText(text: string, asNote = false, toSpace: number | null = null) {
     if (!text.trim() || isBusy) return
     const historyForRequest = messages.map(({ role, content }) => ({ role, content }))
     if (!asNote) appendMessage('user', text) // "save it as a note" re-sends text that is already on screen
@@ -246,7 +258,8 @@ export default function ChatPage() {
           history: historyForRequest,
           geoLat: pendingLocation?.lat,
           geoLng: pendingLocation?.lng,
-          initiativeId: spaceId ?? selectedInitiativeId,
+          initiativeId: toSpace ?? selectedInitiativeId,
+          spaceId: spaceId || null,
           asNote,
         },
         signal: controller.signal,
@@ -274,6 +287,19 @@ export default function ChatPage() {
       abortControllerRef.current = null
     }
   }
+
+  // Opened by a mic button elsewhere (?mic=1) or by a card that asks something (?ask=...): do it once, then clean the address.
+  const arrived = useRef(false)
+  useEffect(() => {
+    if (arrived.current) return
+    const ask = params.get('ask')
+    if (!ask && params.get('mic') !== '1') return
+    arrived.current = true
+    setParams({}, { replace: true })
+    if (ask) submitText(ask)
+    else voice.start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function stopRequest() {
     abortControllerRef.current?.abort()
@@ -312,11 +338,25 @@ export default function ChatPage() {
     <div className="flex w-full flex-1 flex-col ">
       {/* Sticky: after a long conversation the profile button must still be in reach without scrolling back up. */}
       <header className="sticky top-0 z-20 -mx-4 -mt-2 flex h-[3.25rem] items-center gap-2 bg-bg px-4 pt-2">
-        <span className="flex h-8 w-8 items-center justify-center text-text lg:hidden">
-          <ConfiaLogo size={24} />
-        </span>
-        <span className="text-[1.0625rem] font-semibold tracking-[-0.02em] lg:hidden">MyConfía</span>
+        {spaceName !== null ? (
+          <button type="button" onClick={() => openSpace(spaceId || null)} className="pressable -ml-2 flex h-9 min-w-0 items-center gap-0.5 pr-2 text-[1.0625rem] font-semibold tracking-[-0.02em]">
+            <ChevronLeft size={24} strokeWidth={2} className="flex-shrink-0 text-accent" />
+            <span className="truncate">{spaceName}</span>
+          </button>
+        ) : (
+          <>
+            <span className="flex h-8 w-8 items-center justify-center text-text lg:hidden">
+              <ConfiaLogo size={24} />
+            </span>
+            <span className="text-[1.0625rem] font-semibold tracking-[-0.02em] lg:hidden">MyConfía</span>
+          </>
+        )}
         <span className="flex-1" />
+        {messages.length > 0 && nowCount > 0 && (
+          <button type="button" onClick={() => setShowNow(true)} className="pressable h-8 flex-shrink-0 rounded-full bg-accent-soft px-3 text-[0.8125rem] font-semibold text-accent">
+            {nowCount} now
+          </button>
+        )}
         {messages.length > 0 && (
           <button
             type="button"
@@ -329,13 +369,19 @@ export default function ChatPage() {
             <Eraser size={19} strokeWidth={1.9} />
           </button>
         )}
-        <ProfileButton />
+        {spaceName === null && <ProfileButton />}
       </header>
 
       {/* On a laptop the chat starts inside the header's row, so its first date sits level with "Clear chat" instead of
           leaving that row empty. */}
-      <div className={`flex flex-1 flex-col gap-5 pt-4 pb-4 ${messages.length > 0 ? 'lg:-mt-[3.25rem]' : ''}`}>
-        {isEmpty && (
+      <div className={`flex flex-1 flex-col gap-5 pt-4 pb-4 ${messages.length > 0 && spaceName === null && nowCount === 0 ? 'lg:-mt-[3.25rem]' : ''}`}>
+        {isEmpty && spaceName !== null && (
+          <div className="flex flex-1 flex-col justify-end pb-4 lg:justify-center">
+            <p className="text-xl font-semibold tracking-tight">Ask or add in {spaceName}</p>
+            <p className="mt-1.5 max-w-sm text-[0.9375rem] leading-relaxed text-text-muted">What you say here is saved in {spaceName}. Questions look here first, and it tells you if the answer came from elsewhere.</p>
+          </div>
+        )}
+        {isEmpty && spaceName === null && (
           <div className="flex flex-1 flex-col justify-end pb-2 lg:justify-center lg:pb-16">
             <Greeting />
             <p className="mt-2 mb-6 max-w-xs text-[0.9375rem] leading-relaxed text-text-muted lg:max-w-xl lg:text-base">
@@ -343,7 +389,8 @@ export default function ChatPage() {
                 ? 'Jot down anything, or ask about what you’ve noted.'
                 : 'Jot down a note or a task, or ask about what you’ve logged.'}
             </p>
-            <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-3 lg:gap-4">
+            {nowCount > 0 && <NowCards />}
+            <div className={`flex-col gap-2.5 lg:grid-cols-3 lg:gap-4 ${nowCount > 0 ? 'hidden' : 'flex lg:grid'}`}>
               {starters.map(({ icon: Icon, title, body, onClick }) => (
                 <button
                   key={title}
@@ -474,7 +521,9 @@ export default function ChatPage() {
               setInputText('')
             }}
             placeholder={
-              messages.length
+              spaceName !== null
+                ? `Ask or add in ${spaceName}`
+                : messages.length
                 ? 'Reply, log or ask'
                 : usage.mode === 'work'
                   ? 'Log a meeting or ask'
@@ -493,14 +542,20 @@ export default function ChatPage() {
             onCancelRecord={voice.cancel}
             voiceProblem={voice.problem}
             onDismissVoiceProblem={voice.clearProblem}
-            initiatives={initiativeList}
+            initiatives={spaceName === null ? initiativeList : undefined}
             selectedInitiativeId={selectedInitiativeId}
-            onSelectInitiative={setSelectedInitiativeId}
+            onSelectInitiative={spaceName === null ? setSelectedInitiativeId : undefined}
             locationAttached={pendingLocation !== null}
             locationLoading={locationLoading}
             onToggleLocation={toggleLocation}
           />
         </div>
+      )}
+
+      {showNow && (
+        <Sheet onClose={() => setShowNow(false)} title="Now">
+          <NowCards />
+        </Sheet>
       )}
 
       {reporting && <ReportSheet about={reporting.about} reply={reporting.reply} initialTag={reporting.tag} onClose={() => setReporting(null)} />}

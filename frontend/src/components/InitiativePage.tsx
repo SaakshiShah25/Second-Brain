@@ -4,6 +4,7 @@ import { useUpdateInitiative } from '../api/initiatives'
 import type { Interaction, ItemList as ListLabel, Task } from '../api/types'
 import { getInitiativeStyle, initiativeBadgeStyle } from '../lib/initiativeStyle'
 import AddToSpace from './AddToSpace'
+import BoardView from './board/BoardView'
 import ExportInitiativeButton from './ExportInitiativeButton'
 import Segmented from './Segmented'
 import InteractionCard from './InteractionCard'
@@ -57,6 +58,12 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
   // The Notes part has two views: the extracted key points, and the notes exactly as written (open one to change or delete it).
   const [noteView, setNoteView] = useState<'points' | 'source'>('points')
   const updateInitiative = useUpdateInitiative()
+  // The board of cards, or everything as it was: notes, to-dos and lists side by side. Remembered on this device.
+  const [view, setViewState] = useState<'board' | 'all'>(() => (localStorage.getItem('confia.space-view') === 'all' ? 'all' : 'board'))
+  const setView = (v: 'board' | 'all') => {
+    localStorage.setItem('confia.space-view', v)
+    setViewState(v)
+  }
   // Tapping a key point opens the note it came from.
   const [openNoteId, setOpenNoteId] = useState<number | null>(null)
   const openNote = notes.find((n) => n.id === openNoteId) ?? null
@@ -188,7 +195,10 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
             <ExportInitiativeButton name={spaceName} notes={notes} />
             <button
               type="button"
-              onClick={() => setEditingSpace((v) => !v)}
+              onClick={() => {
+                if (!editingSpace) setViewState('all') // the parts being moved are on that side
+                setEditingSpace((v) => !v)
+              }}
               aria-label={editingSpace ? 'Done editing the space' : 'Edit this space'}
               aria-pressed={editingSpace}
               className={`pressable flex h-9 w-9 items-center justify-center rounded-full ${editingSpace ? 'bg-accent-soft text-accent' : 'text-text-muted'}`}
@@ -203,8 +213,19 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
       </div>
 
 
+      <Segmented
+        className="mb-4 lg:max-w-sm"
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'board', label: 'Board' },
+          { value: 'all', label: 'Notes, to-dos, lists' },
+        ]}
+      />
+      {view === 'board' && <BoardView space={{ spaceId: initiative?.id ?? 0, spaceName, notes, items, lists: labels }} onShowNotes={() => setViewState('all')} />}
+
       {/* Notes, To-dos and Lists - each its own part, with its own + and pencil, in the order chosen while editing the space. */}
-      <InitiativeThings
+      {view === 'all' && <InitiativeThings
         items={items}
         labels={labels}
         spaceId={initiative?.id ?? null}
@@ -213,7 +234,7 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
         onMove={editingSpace ? move : undefined}
         notesSection={notesSection}
         notesCount={notes.length}
-      />
+      />}
 
       {openNote && (
         // The note's sheet floats above the page, so the card itself stays out of sight.

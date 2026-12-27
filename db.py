@@ -94,9 +94,12 @@ _ENCRYPTED_TEXT_FIELDS = {
     "search_chunk": ["title", "text"],
     "person_fact": ["value", "subject_name"],
     "person_pending": ["name", "payload"],
+    "widget": ["title"],
 }
 _ENCRYPTED_JSON_FIELDS = {
     "interaction": ["sentiment", "topics", "extracted_facts", "decisions", "concerns"],
+    "widget": ["settings"],
+    "item_log": ["value"],
 }
 
 
@@ -901,6 +904,71 @@ def get_jobs(kind: str) -> list:
 def delete_jobs(user_id: str, job_ids: list) -> None:
     for n in range(0, len(job_ids), 150):
         get_client().table("job").delete().eq("user_id", user_id).in_("id", job_ids[n:n + 150]).execute()
+
+
+# ---------- Boards: cards, what was logged on them, and what was put away on Home (schema.sql section 56) ----------
+
+_boards_seen = {"ok": False, "asked": 0.0}
+
+
+def boards_supported() -> bool:
+    """True once scripts/migration_56_boards.sql has run (asked like jobs_supported)."""
+    if _boards_seen["ok"] or time.time() - _boards_seen["asked"] < 600:
+        return _boards_seen["ok"]
+    try:
+        get_client().table("surfaced").select("id").limit(1).execute()
+        _boards_seen["ok"] = True
+    except Exception:
+        _boards_seen["asked"] = time.time()
+    return _boards_seen["ok"]
+
+
+def get_widgets(user_id: str, initiative_id: int = None, everywhere: bool = False) -> list:
+    def query():
+        q = get_client().table("widget").select("*").eq("user_id", user_id)
+        return q if everywhere else q.is_("initiative_id", "null") if initiative_id is None else q.eq("initiative_id", initiative_id)
+    return _decrypt_rows("widget", _every(query, order=("position", "id")))
+
+
+def get_widget(user_id: str, widget_id: int) -> Optional[dict]:
+    rows = get_client().table("widget").select("*").eq("user_id", user_id).eq("id", widget_id).execute().data
+    return _decrypt_row("widget", rows[0]) if rows else None
+
+
+def add_widgets(user_id: str, initiative_id: Optional[int], cards: list) -> list:
+    rows = [_encrypt_fields("widget", {**c, "user_id": user_id, "initiative_id": initiative_id}) for c in cards]
+    return _decrypt_rows("widget", get_client().table("widget").insert(rows).execute().data) if rows else []
+
+
+def update_widget(user_id: str, widget_id: int, **fields) -> None:
+    get_client().table("widget").update(_encrypt_fields("widget", fields)).eq("user_id", user_id).eq("id", widget_id).execute()
+
+
+def delete_widget(user_id: str, widget_id: int) -> None:
+    get_client().table("widget").delete().eq("user_id", user_id).eq("id", widget_id).execute()
+
+
+def get_item_logs(user_id: str, widget_ids: list, since: str) -> list:
+    return _decrypt_rows("item_log", _every(lambda: get_client().table("item_log").select("id, widget_id, value, logged_on, created_at")
+                                            .eq("user_id", user_id).in_("widget_id", widget_ids).gte("logged_on", since)))
+
+
+def add_item_log(user_id: str, widget_id: int, value: list, logged_on: str) -> dict:
+    row = _encrypt_fields("item_log", {"user_id": user_id, "widget_id": widget_id, "value": value, "logged_on": logged_on})
+    return _decrypt_row("item_log", get_client().table("item_log").insert(row).execute().data[0])
+
+
+def delete_item_log(user_id: str, log_id: int) -> None:
+    get_client().table("item_log").delete().eq("user_id", user_id).eq("id", log_id).execute()
+
+
+def get_surfaced(user_id: str) -> list:
+    return _every(lambda: get_client().table("surfaced").select("kind, entity_id, hidden_until").eq("user_id", user_id))
+
+
+def set_surfaced(user_id: str, kind: str, entity_id: int, hidden_until: Optional[str]) -> None:
+    get_client().table("surfaced").upsert({"user_id": user_id, "kind": kind, "entity_id": entity_id, "hidden_until": hidden_until},
+                                          on_conflict="user_id,kind,entity_id").execute()
 
 
 # ---------- Web Push subscriptions (schema.sql section 36, push_notify.py) ----------

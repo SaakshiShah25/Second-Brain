@@ -201,6 +201,19 @@ Log "Rekha is my mom's sister" and "Rekha's birthday is 4 March", then ask (each
 - "What gift should I get for my maasi?" -> not a look-up: answered by the AI from what is saved, or says it isn't saved.
 - "Renew car insurance before 18 May" -> one to-do due the next 18 May, no note kept.
 
+### Boards, Home cards and You (needs `scripts/migration_56_boards.sql`)
+
+1. **Menu:** three places, Home, Spaces, You. No Today or People tab; `/today` still opens from "All to-dos" on Home, People from You.
+2. **Home cards:** with an overdue to-do, a card says "3 days overdue". **Done** ticks it, **Later** hides it until tomorrow. With a conversation on screen, "2 now" at the top opens the same cards.
+3. **Board:** open Family: cards for to-dos, birthdays, people, coming up, notes. Before migration 56 there is no "Add a card" or "Arrange".
+4. **Add a card:** type "a tracker for Dad's BP" -> preview -> Add. Tap it, log 130 and 85 twice: a line appears. Say "Dad BP 128/84" on Home: "Logged **Dad's BP**: 128/84 mmHg." and the card shows it. "What was Dad's BP?" must not log anything.
+5. **Water:** "8 glasses of water a day" -> + adds one; the bar fills. **Habit:** the tick counts today once only.
+6. **Arrange:** arrows move a card, the size button widens it, X removes it. Removing a card with entries asks first. Notes and to-dos are never deleted.
+7. **Space chat:** the box at the foot of Family opens Family's own conversation. "Buy a cake on Friday" lands in Family. Ask about something saved only in Work: it says it was found elsewhere. Home's conversation is untouched.
+8. **You -> What I remember:** facts by person; search; tap one -> Edit, Forget, or the note it came from.
+9. **A to-do under an answer** ("what's overdue?") can be ticked in the reply.
+10. **Round mic** on Spaces, You and People: opens Home already recording.
+
 ## 4. Screens and buttons to check
 
 - **Tasks tab:** one block per **initiative** (Work, Personal, Learning, Health, then Others) — never Overdue / Today / Next 7 days; nearest deadline first inside each, undated last; overdue dates in red; the initiative chips at the top focus one initiative; **I owe / Others owe** switch; tick a task → it moves to **Completed**. Tap a task → the **From a note** card, **Edit wording or deadline** (date and time), **Mark done**, **Actually, someone else owes this**. There is **no** morning brief and **no** calendar.

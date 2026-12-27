@@ -1,0 +1,97 @@
+"""
+scripts/demo_server.py - the app with a made-up account, to look at the screens. Everything is in memory and gone when it stops:
+no real database, no sign-in, no AI keys. Only for this computer (it listens on localhost and lets anyone in as the demo person).
+
+    python scripts/demo_server.py                                   # the backend, on port 8010
+    cd frontend && VITE_API_URL=http://localhost:8010 VITE_SUPABASE_URL=http://localhost:8010 VITE_SUPABASE_ANON_KEY=demo \
+        npx vite --port 5180                                        # the app
+    open http://localhost:8010/demo                                 # signs in as the demo person and opens it
+"""
+import base64
+import json
+import os
+import sys
+import time
+from datetime import date, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT)]
+import dotenv  # noqa: E402
+
+dotenv.load_dotenv = lambda *a, **k: False      # never the real .env, whatever is lying next to this
+for name in ("GROQ_API_KEY", "COHERE_API_KEY", "NVIDIA_API_KEY", "SENTRY_DSN", "ALLOWED_EMAILS"):
+    os.environ.pop(name, None)
+os.environ["SEAT_CAP"] = "0"
+
+from evals import world  # noqa: E402  (removes the database settings too)
+
+import crypto_utils  # noqa: E402
+import db  # noqa: E402
+from api.auth import get_current_user_id  # noqa: E402
+from api.main import app  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import HTMLResponse  # noqa: E402
+
+APP = os.environ.get("DEMO_APP", "http://localhost:5180")
+PERSON = {"id": world.USER, "aud": "authenticated", "role": "authenticated", "email": "demo@example.test", "app_metadata": {}, "user_metadata": {"full_name": "Asha"},
+          "created_at": "2026-01-01T00:00:00Z"}
+
+
+def _seed() -> None:
+    world.build()
+    for seen in ("_jobs_seen", "_boards_seen"):
+        getattr(db, seen)["ok"] = True
+    family = db.get_initiative_by_name(world.USER, "Family")["id"]
+    db.get_client().table("user_preference").update({"theme": "light", "font_size": "default", "terms_accepted_at": "2026-01-01T00:00:00Z",
+                                                     "tour_completed_at": "2026-01-01T00:00:00Z"}).eq("user_id", world.USER).execute()
+    spaces = {i["name"]: i["id"] for i in db.get_initiatives(world.USER)}
+    for words, name in (("contract", "Work"), ("pricing deck", "Work"), ("supplier", "Work"), ("GST", "Work"), ("passport", "Family"), ("balcony", "Home")):
+        for t in db.get_client().tables["task"]:
+            if words in crypto_utils.decrypt(t["description"]):
+                t["initiative_id"] = spaces[name]
+    db.create_task(world.USER, None, "Mom's birthday", due_date=(date.today() + timedelta(days=6)).isoformat(), repeat="yearly", initiative_id=family)
+    import boards
+
+    card = boards.add(world.USER, family, boards.from_rules("a tracker for Dad's BP readings"))
+    for n, value in ((9, [142, 92]), (6, [138, 90]), (3, [134, 86]), (0, [130, 85])):
+        db.add_item_log(world.USER, card["id"], value, (date.today() - timedelta(days=n)).isoformat())
+    boards.add(world.USER, family, boards.clean(boards._WATER))
+    walk = boards.add(world.USER, family, {"kind": "habit", "title": "Evening walk"})
+    for n in (1, 2, 3, 5):
+        db.add_item_log(world.USER, walk["id"], [1], (date.today() - timedelta(days=n)).isoformat())
+
+
+def _token() -> str:
+    part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")      # noqa: E731
+    return f"{part({'alg': 'none', 'typ': 'JWT'})}.{part({'sub': world.USER, 'exp': int(time.time()) + 86400, 'aud': 'authenticated'})}.ZGVtbw"
+
+
+def _session() -> dict:
+    return {"access_token": _token(), "refresh_token": "demo", "token_type": "bearer", "expires_in": 86400, "expires_at": int(time.time()) + 86400, "user": PERSON}
+
+
+@app.get("/auth/v1/user")
+def _user():
+    return PERSON
+
+
+@app.post("/auth/v1/token")
+def _refresh():
+    return _session()
+
+
+@app.get("/demo", response_class=HTMLResponse)
+def _demo():
+    s = _session()
+    return HTMLResponse(f"<script>location.href={json.dumps(APP)}+'/#access_token={s['access_token']}&refresh_token=demo&expires_in=86400&expires_at={s['expires_at']}&token_type=bearer&type=magiclink'</script>")
+
+
+app.dependency_overrides[get_current_user_id] = lambda: world.USER
+app.add_middleware(CORSMiddleware, allow_origins=[APP], allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
+
+if __name__ == "__main__":
+    import uvicorn
+
+    _seed()
+    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "8010")), log_level="warning")

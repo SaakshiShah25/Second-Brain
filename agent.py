@@ -116,6 +116,7 @@ class _Run:
         self.question = question
         self.known = known or []      # the user's people
         self.sources: dict = {}       # ref -> {kind, id, title, date}
+        self.space_id = None          # asked inside a space: look only there (run() widens it when that finds nothing)
 
     def resolve_initiative(self, name: Optional[str]):
         return db.get_initiative_by_name(self.user_id, name.strip()) if name else None
@@ -136,7 +137,7 @@ class _Run:
         ini = self.resolve_initiative(initiative)
         who = self.person_ids(person) if person else []
         hits = search_index.search(self.user_id, query, kinds=_normalise_kinds(kinds) or None,
-                                   initiative_id=ini["id"] if ini else None, date_from=date_from, date_to=date_to,
+                                   initiative_id=ini["id"] if ini else self.space_id, date_from=date_from, date_to=date_to,
                                    k=min(int(limit or 8), 10), **({"person_id": who[0]} if len(who) == 1 else {}))
         out = []
         for h in hits:
@@ -204,6 +205,8 @@ class _Run:
             ids = set(self.person_ids(person))
             theirs = {task_id for task_id, who in db.get_task_links(self.user_id) if who in ids}
             rows = [t for t in rows if t["id"] in theirs]
+        if self.space_id:
+            rows = [t for t in rows if (t.get("initiative_id") or ((t.get("interaction") or {}).get("initiative") or {}).get("id")) == self.space_id]
         spaces = {i["id"]: i["name"] for i in db.get_initiatives(self.user_id)}
         out = []
         for t in rows:
@@ -472,13 +475,29 @@ def _write(rt: "_Run", question: str, convo: str, pack: str, looked_up_tasks: bo
     return done
 
 
-def run(user_id: str, question: str, history: list, on_stage: Optional[Callable[[str], None]] = None) -> dict:
+def _in_space(rt: "_Run", space_id: int, question: str, convo: str, calls: list, stage: Callable[[str], None]) -> Optional[dict]:
+    """The answer from one space alone, or None when it isn't there."""
+    rt.space_id = space_id
+    try:
+        found = [(name, rt.call(name, args)) for name, args in calls if name in ("search", "list_tasks")]
+        found = [(name, r) for name, r in found if r.get("results") or r.get("tasks")]
+        if not found:
+            return None
+        stage("writing")
+        return _write(rt, question, convo, "\n\n".join(_brief(n, r) for n, r in found)[:BRIEF_CHARS], any(n == "list_tasks" for n, _r in found))
+    finally:
+        rt.space_id = None
+
+
+def run(user_id: str, question: str, history: list, on_stage: Optional[Callable[[str], None]] = None, space_id: Optional[int] = None) -> dict:
     """Answers `question` the cheapest way that works. Returns the chat result dict: {"status": "answered", "answer", "sources"}.
 
       1. No AI: a saved fact, the to-dos, a list (quick_answers.py).
       2. One AI call: plain rules pick the lookups (who is named or meant, a search, the to-dos) and the writer answers.
       3. Only when that didn't answer it, or it needs a plan ("compare my last three vendors"): the planner looks further
-         with the tools, up to MAX_ROUNDS, and the writer tries again."""
+         with the tools, up to MAX_ROUNDS, and the writer tries again.
+
+    Asked inside a space (`space_id`), that space is searched first; an answer from anywhere else says so."""
     import time as _time
 
     t0 = _time.perf_counter()
@@ -493,13 +512,23 @@ def run(user_id: str, question: str, history: list, on_stage: Optional[Callable[
     except Exception as e:
         print(f"[warn] agent couldn't read people: {e}")
         known = []
-    quick = quick_answers.answer(user_id, question, known)
+    quick = quick_answers.answer(user_id, question, known, space_id)
     if quick:
         return {"status": "answered", **quick}
     rt = _Run(user_id, known, question)
     tools = _tools(bool(known))
     pref = db.get_user_preference(user_id)
     convo = "\n".join(f"{m.get('role')}: {str(m.get('content'))[:400]}" for m in (history or [])[-6:])
+    calls = _obvious_calls(question, known, _meant(user_id, question, known))
+    if space_id:
+        stage("searching")
+        if done := _in_space(rt, space_id, question, convo, calls, stage):
+            return {"status": "answered", **done}
+        name = next((i["name"] for i in db.get_initiatives(user_id) if i["id"] == space_id), "this space")
+        wide = run(user_id, question, history, on_stage)
+        if wide["sources"]:
+            wide["answer"] = f"_Not in {name}, but elsewhere in your notes:_\n\n{wide['answer']}"
+        return wide
     messages = [
         {"role": "system", "content": _planner_prompt(pref.get("usage_mode") or "work and personal life", bool(known))},
         {"role": "user", "content": (f"Recent conversation (for resolving 'it', 'that note'...):\n{convo}\n\n" if convo else "")
@@ -511,7 +540,7 @@ def run(user_id: str, question: str, history: list, on_stage: Optional[Callable[
     # the wording asks about to-dos. Usually that's enough, and the planner
     # is never asked.
     seen: set = set()
-    for name, args in _obvious_calls(question, known, _meant(user_id, question, known)):
+    for name, args in calls:
         seen.add((name, json.dumps(args, sort_keys=True)))
         stage(_STAGES.get(name, "searching"))
         result = rt.call(name, args)

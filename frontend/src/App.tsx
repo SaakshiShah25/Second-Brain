@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import ConnectClaudePage from './pages/ConnectClaudePage'
 import RequireAuth from './auth/RequireAuth'
 import Layout from './components/Layout'
@@ -10,6 +10,8 @@ import NotesPage from './pages/NotesPage'
 import PeoplePage from './pages/PeoplePage'
 import PersonPage from './pages/PersonPage'
 import SettingsPage from './pages/SettingsPage'
+import YouPage from './pages/YouPage'
+import MemoryPage from './pages/MemoryPage'
 import HelpPage from './pages/HelpPage'
 import AdminPage from './pages/AdminPage'
 import AccountDeletionInfoPage from './pages/AccountDeletionInfoPage'
@@ -24,6 +26,12 @@ import TourGate from './components/TourGate'
 function RedirectToToday() {
   const { search } = useLocation()
   return <Navigate to={`/today${search}`} replace />
+}
+
+// Each space has its own conversation; the key starts the page afresh when you go from one to another.
+function SpaceChat() {
+  const { spaceId } = useParams()
+  return <ChatPage key={spaceId} spaceId={Number(spaceId) || 0} />
 }
 
 export default function App() {
@@ -60,6 +68,9 @@ export default function App() {
         >
           <Route path="/" element={<ChatPage />} />
           <Route path="/notes" element={<NotesPage />} />
+          <Route path="/spaces/:spaceId/chat" element={<SpaceChat />} />
+          <Route path="/you" element={<YouPage />} />
+          <Route path="/you/memory" element={<MemoryPage />} />
           <Route path="/people" element={<PeoplePage />} />
           <Route path="/people/:personId" element={<PersonPage />} />
           <Route path="/today" element={<TodayPage />} />

@@ -1166,6 +1166,15 @@ def profile(user_id: str, person_id: int) -> Optional[dict]:
     }
 
 
+def memory(user_id: str) -> list:
+    """Everything remembered, by person: [{"id", "name", "relation", "facts"}]. People nothing is remembered about are left out."""
+    by_person: dict = {}
+    for f in db.get_facts(user_id):
+        by_person.setdefault(f["person_id"], []).append(_fact_row(f))
+    return [{"id": p["id"], "name": p["name"], "relation": p.get("relation") or "", "facts": by_person[p["id"]]}
+            for p in sorted(db.get_people(user_id), key=lambda p: p["name"].lower()) if p["id"] in by_person]
+
+
 def named_in_question(question: str, known: list, limit: int = 3) -> list:
     """The known people a question names - both of them when a first name is shared."""
     out = []

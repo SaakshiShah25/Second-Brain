@@ -332,7 +332,7 @@ export interface ChatCommandResult {
   intent: 'command'
   status: 'answered'
   answer: string
-  changed: ('lists' | 'initiatives')[]
+  changed: ('lists' | 'initiatives' | 'boards')[]
   capture?: CaptureSavedResult
   confirm?: ConfirmDelete
 }

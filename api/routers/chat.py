@@ -29,6 +29,7 @@ from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 import agent
+import boards
 import commands
 import db
 import intent
@@ -92,11 +93,26 @@ def _quick_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
     classify or count towards the day's questions. None when it isn't that plain (quick_answers.py)."""
     if body.as_note or body.save_only:
         return None
-    found = quick_answers.answer(user_id, body.text)
+    found = quick_answers.answer(user_id, body.text, space_id=body.space_id)
     if not found:
         return None
     observability.record("usage", "question_no_ai")
     return {"intent": "ask", "status": "answered", **found}
+
+
+def _log_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """"Dad's BP 130/85" goes straight onto that card (boards.read_log): no AI, no note."""
+    if body.as_note:
+        return None
+    try:
+        done = boards.log_from_text(user_id, body.text, body.space_id)
+    except Exception as e:  # noqa: BLE001 - then it is an ordinary message
+        print(f"[warn] couldn't read as a log: {type(e).__name__}")
+        return None
+    if not done:
+        return None
+    return {"intent": "command", "status": "answered", "changed": ["boards"], "space_id": done["card"].get("initiative_id"), "list_name": None,
+            "answer": done["text"], "logged": {"log_id": done["log_id"], "card": done["card"]["title"]}}
 
 
 def _smalltalk_reply(text: str) -> dict:
@@ -208,7 +224,7 @@ def _run_command(user_id: str, cmd: dict, picked_space_id) -> dict:
 async def _handle_command(user_id: str, body: ChatRequest, request: Request, cmd: dict, on_stage=None) -> dict:
     """Runs a command, then - for "create a reading list in Personal and add Dune" - captures the rest of the message
     as usual, into the list that was just made (and its space)."""
-    result = await run_in_threadpool(_run_command, user_id, cmd, body.initiative_id)
+    result = await run_in_threadpool(_run_command, user_id, cmd, body.initiative_id or body.space_id)
     if body.save_only and result.get("confirm"):
         # The Today box only saves: the confirmation for deleting a space lives in the Home chat.
         return {"intent": "blocked", "status": "answered", "reason": "out_of_scope",
@@ -235,7 +251,7 @@ async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_c
     # A greeting is not a note ("Hi ssup" used to be saved under Others): answered at once, nothing saved, no model called.
     if not body.as_note and (hello := intent.smalltalk_reply(body.text)):
         return _smalltalk_reply(hello)
-    if quick := await run_in_threadpool(_quick_reply, user_id, body):
+    if quick := await run_in_threadpool(_quick_reply, user_id, body) or await run_in_threadpool(_log_reply, user_id, body):
         return quick
     with step("moderation"):
         moderation_result = await run_in_threadpool(moderation.check, body.text)
@@ -272,7 +288,7 @@ async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_c
         # bool kwarg on the route function instead.
         with step("capture_total"):
             result = await capture_router._capture_text_core(user_id, body.text, body.geo_lat, body.geo_lng, request,
-                                                             initiative_id=body.initiative_id)
+                                                             initiative_id=body.initiative_id or body.space_id)
         print(f"[timing] chat_total: {time.perf_counter() - t_start:.2f}s")
         return {"intent": "capture", **result}
 
@@ -293,7 +309,7 @@ def _answer_question(user_id: str, body: ChatRequest, on_stage=None) -> dict:
     ask_router._enforce(user_id, "ai_questions_asked")
     try:
         with step("agent"):
-            return agent.run(user_id, body.text, body.history, on_stage)
+            return agent.run(user_id, body.text, body.history, on_stage, body.space_id)
     except HTTPException:
         raise
     except Exception as e:
@@ -324,7 +340,7 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
         if not body.as_note and (hello := intent.smalltalk_reply(body.text)):
             await queue.put(("result", _smalltalk_reply(hello)))
             return
-        if quick := await run_in_threadpool(_quick_reply, user_id, body):
+        if quick := await run_in_threadpool(_quick_reply, user_id, body) or await run_in_threadpool(_log_reply, user_id, body):
             await queue.put(("result", quick))
             return
         await push_stage("moderating")
@@ -362,7 +378,7 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
 
             result = await capture_router._capture_text_core(
                 user_id, body.text, body.geo_lat, body.geo_lng, request, on_stage=on_stage,
-                initiative_id=body.initiative_id,
+                initiative_id=body.initiative_id or body.space_id,
             )
             await queue.put(("result", {"intent": "capture", **result}))
             return

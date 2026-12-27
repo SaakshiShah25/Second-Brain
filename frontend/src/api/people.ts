@@ -1,11 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
-import type { CapturedPerson, LastConversation, PeopleResponse, PersonAnswer, PersonBrief, PersonProfile, PersonRow } from './types'
+import type { CapturedPerson, LastConversation, PeopleResponse, PersonAnswer, PersonBrief, PersonFact, PersonProfile, PersonRow } from './types'
 
 // People: who notes and to-dos involve (api/routers/people.py).
 
 export function usePeople() {
   return useQuery({ queryKey: ['people'], queryFn: () => api.get<PeopleResponse>('/api/people') })
+}
+
+// You -> What I remember: every current fact, by person.
+export function useMemory() {
+  return useQuery({
+    queryKey: ['people', 'memory'],
+    queryFn: () => api.get<{ id: number; name: string; relation: string; facts: PersonFact[] }[]>('/api/people/memory'),
+  })
 }
 
 export function usePerson(id: number) {

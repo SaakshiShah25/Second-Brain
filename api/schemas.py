@@ -48,6 +48,8 @@ class ChatRequest(BaseModel):
     # The category the user picked for THIS note in the input bar. When set it is
     # used as-is instead of the model's guess; null/absent means "decide for me".
     initiative_id: Optional[int] = None
+    # Asked or said inside a space (its own chat): what is saved goes there, and a question looks there first.
+    space_id: Optional[int] = None
     # "Save it as a note instead" after the app mistook a to-do for a request to the assistant:
     # skips intent classification and logs the text as a note (moderation still applies).
     as_note: bool = False

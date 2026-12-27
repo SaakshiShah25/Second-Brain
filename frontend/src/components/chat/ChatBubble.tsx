@@ -2,7 +2,8 @@ import { useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useNavigate } from 'react-router-dom'
-import { Flag, ListChecks, NotebookText, UserRound } from 'lucide-react'
+import { Check, Flag, ListChecks, NotebookText, UserRound } from 'lucide-react'
+import { useTasks, useUpdateTaskStatus } from '../../api/tasks'
 import type { AnswerSource, CaptureSavedResult, ChatMessage } from '../../api/types'
 import { friendlyDate } from '../../lib/dates'
 import CopyButton from '../CopyButton'
@@ -24,11 +25,37 @@ export function Sources({ sources }: { sources: AnswerSource[] }) {
     if (s.space_id !== undefined) return openSpace(s.space_id ?? null, 'notes')
     navigate('/notes')
   }
+  // A to-do in an answer can be ticked right here, without leaving the conversation.
+  const { data } = useTasks('all')
+  const setStatus = useUpdateTaskStatus()
+  const todo = (s: AnswerSource) => (s.kind === 'task' && !s.in_list ? data?.tasks.find((t) => t.id === s.id) : undefined)
   return (
     <div className="no-scrollbar -mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4">
       {sources.map((s) => {
         const Icon = SOURCE_ICON[s.kind] ?? NotebookText
         const label = s.kind === 'task' ? s.title.replace(/^Task · /, '') : s.title.replace(/^(Note|Follow-up) · /, '')
+        const task = todo(s)
+        if (task) {
+          const done = task.status === 'done'
+          return (
+            <span key={s.ref} className="flex h-9 max-w-72 flex-shrink-0 items-center rounded-full border border-border bg-bg-card pr-3 text-xs">
+              <button
+                type="button"
+                aria-label={done ? `${label}: done, tap to reopen` : `Mark ${label} done`}
+                disabled={setStatus.isPending}
+                onClick={() => setStatus.mutate({ taskId: task.id, status: done ? 'open' : 'done', repeats: !!task.repeat })}
+                className="pressable flex h-9 w-9 flex-shrink-0 items-center justify-center"
+              >
+                <span className={`flex h-[1.125rem] w-[1.125rem] items-center justify-center rounded-full border-[1.5px] ${done ? 'border-accent bg-accent text-accent-contrast' : 'border-text-faint'}`}>
+                  {done && <Check size={11} strokeWidth={3} />}
+                </span>
+              </button>
+              <button type="button" onClick={() => go(s)} className={`pressable min-w-0 truncate py-2 ${done ? 'text-text-faint line-through' : 'text-text-muted'}`}>
+                {label}
+              </button>
+            </span>
+          )
+        }
         return (
           <button
             key={s.ref}
