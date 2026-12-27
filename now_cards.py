@@ -98,6 +98,32 @@ def _papers(user_id: str, today: date, hidden) -> tuple:
     return cards, {d.get("renew_task_id") for _days, d in soon[:1]}
 
 
+_MEETING = re.compile(r"\b(?:meet(?:ing)?|call|coffee|lunch|dinner|catch[- ]?up|sync|visit|interview|appointment)\b", re.I)
+
+
+def _meetings(user_id: str, due: list, tasks: list, today: date, hidden) -> list:
+    """A page that is ready to be checked; and on what is coming up with somebody, what was said the last time."""
+    import meetings
+
+    if not db.meetings_supported():
+        return []
+    past = db.get_meetings(user_id)
+    out = []
+    for m in past:
+        if not m["checked"] and m["status"] in ("ready", "failed") and m["local_date"] >= (today - timedelta(days=3)).isoformat() and not hidden("meeting", m["id"]):
+            why = "The summary is ready. Check who it was with." if m["status"] == "ready" else "The summary couldn't be written. Tap to try again."
+            out.append(_card("meeting", m["id"], m.get("title") or "Your meeting", why, meeting_id=m["id"]))
+    soon = [c for c in due if _MEETING.search(c["title"])]
+    if soon and past:
+        with_whom: dict = {}
+        for task_id, person_id in db.get_task_links(user_id, item_ids=[c["id"] for c in soon]):
+            with_whom.setdefault(task_id, set()).add(person_id)
+        for c in soon:
+            if last := meetings.last_time(user_id, with_whom.get(c["id"], set()), past, {t["id"] for t in tasks}):
+                c["why"] = f"{c['why']}. {last[1]}"
+    return out[:1]
+
+
 def _said(note: dict) -> str:
     return f"{note.get('summary') or ''}\n{note.get('raw_text') or ''}"
 
@@ -170,7 +196,7 @@ def cards(user_id: str, now: Optional[datetime] = None) -> list:
     due = [c for c in _due(tasks, today, now.hour * 60 + now.minute) if not hidden("todo", c["id"])]
     papers, renewals = _papers(user_id, today, hidden)
     due = [c for c in due if c["id"] not in renewals]
-    dates = papers + [c for c in _birthdays(user_id, tasks, today) if not hidden(c["kind"], c["id"])]
+    dates = _meetings(user_id, due, tasks, today, hidden) + papers + [c for c in _birthdays(user_id, tasks, today) if not hidden(c["kind"], c["id"])]
     # One forgotten thing a day: a note that fits what you are doing now, or else (on alternate days) a to-do left lying.
     old = _forgotten_note(db.get_all_interactions(user_id), today, hidden)
     if not old and today.toordinal() % 2 == 0:

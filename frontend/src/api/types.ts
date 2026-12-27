@@ -250,6 +250,7 @@ export interface PersonAnswer {
 export interface PersonProfile {
   person: PersonRow
   upcoming: PersonUpcoming[]
+  meetings: { id: number; title: string; date: string; place: string | null; summary: string }[]
   facts: PersonFact[]
   history: PersonFact[] // what was true before: a job that was replaced, something that ended
   dates: { task_id: number | null; from_fact?: boolean; description: string; date: string | null }[]

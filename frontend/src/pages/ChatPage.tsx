@@ -6,7 +6,9 @@ import { useChat } from '../api/chat'
 import { useRatingPrompt } from '../api/feedback'
 import { api, ApiError } from '../api/client'
 import { useInitiatives } from '../api/initiatives'
+import StartMeetingSheet from '../components/meetings/StartMeetingSheet'
 import { showError } from '../lib/errorDialog'
+import { canRecordMeetings } from '../lib/meetingRecorder'
 import { upgradeShown, whenUpgraded } from '../lib/upgrade'
 import type { CapturePart, CaptureSavedResult, ChatMessage, ChatResult } from '../api/types'
 import ConfiaLogo from '../components/ConfiaLogo'
@@ -103,6 +105,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
   const { state: handed } = useLocation() as { state: { draft?: string } | null }
   const [inputText, setInputText] = useState(handed?.draft ?? '') // words shared from another app (SharePage)
   const [uploading, setUploading] = useState(false)
+  const [meeting, setMeeting] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
   const [stage, setStage] = useState<string | null>(null)
   const [selectedInitiativeId, setSelectedInitiativeId] = useState<number | null>(null)
@@ -568,6 +571,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
             locationLoading={locationLoading}
             onToggleLocation={toggleLocation}
             onAddDocument={() => setUploading(true)}
+            onRecordMeeting={canRecordMeetings() ? () => setMeeting(true) : undefined}
           />
         </div>
       )}
@@ -577,6 +581,8 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
           <NowCards />
         </Sheet>
       )}
+
+      {meeting && <StartMeetingSheet spaceId={spaceId || null} onClose={() => setMeeting(false)} />}
 
       {uploading && <UploadSheet spaceId={spaceId} onClose={() => setUploading(false)} />}
 

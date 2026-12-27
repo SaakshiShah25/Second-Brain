@@ -1,4 +1,4 @@
-import { Brain, Gauge, CircleHelp, FolderLock, Settings as SettingsIcon, ShieldCheck, UsersRound } from 'lucide-react'
+import { AudioLines, Brain, Gauge, CircleHelp, FolderLock, Settings as SettingsIcon, ShieldCheck, UsersRound } from 'lucide-react'
 import { planLine, usePlan } from '../api/billing'
 import { useAuth } from '../auth/AuthContext'
 import { ListGroup, ListRow } from '../components/ListGroup'
@@ -18,6 +18,7 @@ export default function YouPage() {
       <ListGroup title="Your memory">
         <ListRow icon={Brain} label="What I remember" detail="Everything known about you and your people. Change or forget any of it" to="/you/memory" />
         <ListRow icon={UsersRound} label="People" detail="Who your notes and to-dos are about" to="/people" />
+        <ListRow icon={AudioLines} label="Meetings" detail="Record one, and get a page of what was said and promised" to="/meetings" />
         <ListRow icon={FolderLock} label="Documents" detail="IDs, insurance and papers, locked and easy to pull up" to="/documents" />
       </ListGroup>
       <ListGroup title="The app">

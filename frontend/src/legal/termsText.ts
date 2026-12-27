@@ -5,7 +5,7 @@
 // point, not a substitute for a lawyer's review before any real public
 // or commercial launch.
 
-export const TERMS_LAST_UPDATED = 'December 9, 2026'
+export const TERMS_LAST_UPDATED = 'December 28, 2026'
 
 export const TERMS_TEXT = `
 _Last updated: ${TERMS_LAST_UPDATED}_
@@ -32,7 +32,8 @@ You grant us a limited license to process, store, and transmit Your Content sole
 
 The App relies on the following third parties to function. Using the App means Your Content (or parts of it) will be sent to them for processing:
 
-- **Groq** - processes your notes and questions to extract structured information and generate answers.
+- **Groq** - turns your voice into text, and processes your notes and questions to extract structured information and generate answers.
+- **Razorpay** - takes payments for paid plans. It sees your payment details; we never do.
 - **Cohere** - generates semantic embeddings of your notes to power search.
 - **Supabase** - hosts the database and authentication that stores your account and content.
 
@@ -47,6 +48,8 @@ When a note mentions someone in your life, the App keeps a page for them: their 
 **Please don't log anything you wouldn't want shared with our AI providers.** As described in Section 5, the content you enter is sent to Groq and Cohere to extract information, answer your questions, and power search - this is necessary for the App to work, and applies to everything you log, not just what you mark as sensitive. Avoid typing into notes or questions things like government ID numbers, passwords, financial account details, or other highly sensitive information you wouldn't want processed by a third-party AI service.
 
 **Documents are different.** Files you add under Documents are encrypted before they are stored and can be opened only from your account. For each file you choose. "Just keep it locked" means the file, its name and its details are never sent to any AI provider. "Read and file it" means the file's contents may be sent to an AI provider (Groq, or Google Gemini on a paid plan) once, to name it and find its dates, and its name and a short summary with ID numbers masked can then be used to answer your questions.
+
+**Recorded meetings.** When you record a meeting, the sound is sent to Groq in short pieces to be turned into words, and is not stored on our server; your phone keeps each piece only until that is done. The words are stored encrypted, and sent to an AI provider once to write the summary. You can delete the transcript, or the whole meeting, at any time. **You are responsible for getting the agreement of everyone being recorded**, wherever the law asks for it.
 
 When you save a link, our server opens that page to read its title and picture. The site sees our server, not you.
 

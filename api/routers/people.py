@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException
 import agent
 import db
 import llm_budget
+import meetings
 import moderation
 import people
 import people_brief
@@ -103,7 +104,7 @@ def memory(user_id: str = Depends(get_current_user_id)):
 def get_person(person_id: int, user_id: str = Depends(get_current_user_id)):
     _person(user_id, person_id)
     profile = people.profile(user_id, person_id)
-    return {**profile, "upcoming": people_brief.upcoming(profile)}
+    return {**profile, "upcoming": people_brief.upcoming(profile), "meetings": meetings.with_person(user_id, person_id)}
 
 
 @router.get("/{person_id}/last-conversation")

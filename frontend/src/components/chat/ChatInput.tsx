@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, AtSign, FilePlus2, Loader2, MapPin, Mic, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
+import { ArrowUp, AtSign, AudioLines, FilePlus2, Loader2, MapPin, Mic, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
 import CategoryBubbles from '../CategoryBubbles'
 import VoiceAlert from './VoiceAlert'
 import type { VoiceProblem } from '../../lib/useVoiceInput'
@@ -41,6 +41,8 @@ interface ChatInputProps {
   onToggleLocation?: () => void
   // "Add a document or photo" in the + menu.
   onAddDocument?: () => void
+  // "Record a meeting" in the + menu.
+  onRecordMeeting?: () => void
   // Space (initiative) for the next note: undefined `onSelectInitiative` hides the option.
   initiatives?: Initiative[]
   selectedInitiativeId?: number | null
@@ -82,6 +84,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
     locationLoading = false,
     onToggleLocation,
     onAddDocument,
+    onRecordMeeting,
     initiatives = [],
     selectedInitiativeId = null,
     onSelectInitiative,
@@ -445,6 +448,19 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
                 onClick={() => {
                   setAttachOpen(false)
                   onAddDocument()
+                }}
+              />
+            )}
+            {onRecordMeeting && (
+              <ListRow
+                icon={AudioLines}
+                iconColor="#dc2626"
+                label="Record a meeting"
+                detail="Talk; you get a page with what was decided and promised."
+                chevron
+                onClick={() => {
+                  setAttachOpen(false)
+                  onRecordMeeting()
                 }}
               />
             )}

@@ -229,6 +229,8 @@ class FakeSupabase:
             self.remove("task", ids_where("task", "interaction_id"))
             self.remove("interaction", ids_where("interaction", "source_id"))
             self.remove("interaction_person", ids_where("interaction_person", "interaction_id"))
+        if table == "meeting":
+            self.remove("meeting_piece", ids_where("meeting_piece", "meeting_id"))
         if table == "widget":
             self.remove("item_log", ids_where("item_log", "widget_id"))
         if table == "initiative":

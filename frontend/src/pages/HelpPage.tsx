@@ -171,6 +171,27 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     ],
   },
   {
+    title: 'Meetings',
+    items: [
+      {
+        q: 'How do I record a meeting?',
+        a: 'Home → + → Record a meeting (or You → Meetings). Say who is there and where if you like, ask everyone if it is all right, and start. A red bar with a timer stays on top while it runs, on every page. Press Stop and you get one page: a summary, what was decided, what you promised (already in your to-dos), what they promised, and what you learned about them.',
+      },
+      {
+        q: 'Can I lock my phone while it records?',
+        a: 'Not yet. Browsers stop the microphone when the screen goes off, so the app keeps the screen on. If the app closes or the connection drops, what was recorded is safe on your phone: open the app again and choose “Make the summary”.',
+      },
+      {
+        q: 'Why does it ask “Who promised this?”',
+        a: 'The recording doesn’t say who is speaking, so “I’ll send it” could be you or them. When it isn’t clear, you decide with one tap instead of us guessing. Names can be heard wrong too: check “Was this with…?”, and the meeting is added to those people’s pages.',
+      },
+      {
+        q: 'What happens to the sound?',
+        a: 'It is turned into words in pieces of about a minute and never stored on our server; your phone deletes each piece once that is done. The words are kept, encrypted, until you delete them.',
+      },
+    ],
+  },
+  {
     title: 'Plans and paying',
     items: [
       {

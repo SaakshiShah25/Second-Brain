@@ -52,7 +52,7 @@ class LogIn(BaseModel):
 
 
 class PutAway(BaseModel):
-    kind: Literal["todo", "note", "old_todo", "person_date", "todo_date", "document"]
+    kind: Literal["todo", "note", "old_todo", "person_date", "todo_date", "document", "meeting"]
     id: int
     action: Literal["later", "stop"]
 

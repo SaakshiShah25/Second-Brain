@@ -40,7 +40,7 @@ PERSON = {"id": world.USER, "aud": "authenticated", "role": "authenticated", "em
 
 def _seed() -> None:
     world.build()
-    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen"):
+    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen", "_meetings_seen"):
         getattr(db, seen)["ok"] = True
     family = db.get_initiative_by_name(world.USER, "Family")["id"]
     db.get_client().table("user_preference").update({"theme": "light", "font_size": "default", "terms_accepted_at": "2026-01-01T00:00:00Z",
@@ -116,6 +116,32 @@ def _demo():
     return HTMLResponse(f"<script>location.href={json.dumps(APP)}+'/#access_token={s['access_token']}&refresh_token=demo&expires_in=86400&expires_at={s['expires_at']}&token_type=bearer&type=magiclink'</script>")
 
 
+def _pretend_meetings() -> None:
+    """There is no transcriber or writer here, so every recording is "heard" as the same made-up conversation."""
+    from types import SimpleNamespace
+
+    import llm_chain
+    import voice
+
+    words = ("So Priya, how was Coorg? It was lovely, my daughter loved it. About the quote, the price worries me a little. I, Asha, will send you a revised "
+             "quote by Friday. Rohan will book the hall. Then we agreed to start in March. Fine. I will check the contract too.")
+    page = {"title": "Quote and start date", "summary": "You and Priya went over the quote. The price is a worry, so a revised one is coming, and work starts in March.",
+            "decisions": ["Work starts in March"], "promises": [
+                {"what": "Send a revised quote", "by": "Asha", "words": "I, Asha, will send you a revised quote by Friday", "due": "friday"},
+                {"what": "book the hall", "by": "Rohan", "words": "Rohan will book the hall", "due": None},
+                {"what": "check the contract", "by": None, "words": "I will check the contract too", "due": None}],
+            "learned": [{"who": "Priya", "what": "worried about the price; was in Coorg with her daughter"}], "present": ["Priya", "Rohan"]}
+    voice.transcribe_audio = lambda audio, *a: words
+    real = llm_chain.complete
+
+    def complete(task, *a, **k):
+        if task != "meeting":
+            return real(task, *a, **k)
+        time.sleep(3)
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(page)))])
+    llm_chain.complete = complete
+
+
 def _pretend_payments() -> None:
     """DEMO_PLANS=1: plans are on, the month's AI is nearly used up, and a payment "arrives" a few seconds after Pay (nothing real)."""
     import threading
@@ -125,7 +151,6 @@ def _pretend_payments() -> None:
 
     os.environ.update({"PLANS_ON": "1", "RAZORPAY_KEY_ID": "demo", "RAZORPAY_KEY_SECRET": "demo", "RAZORPAY_WEBHOOK_SECRET": "demo"},
                       **{f"RAZORPAY_PLAN_{p}_{t}": f"plan_{p}_{t}" for p in ("PRO", "MAX") for t in ("MONTH", "YEAR")})
-    db.get_user_email = lambda uid: PERSON["email"]
     db.add_usage(world.USER, "ai_units", date.today().replace(day=1).isoformat(), int(os.environ.get("DEMO_USED", "170")))
     subs = {}
 
@@ -159,6 +184,9 @@ if __name__ == "__main__":
     import uvicorn
 
     _seed()
+    db.get_user_email = lambda uid: PERSON["email"]
+    db.get_first_name = lambda uid: "Asha"
+    _pretend_meetings()
     if os.environ.get("DEMO_PLANS"):
         _pretend_payments()
     uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "8010")), log_level="warning")

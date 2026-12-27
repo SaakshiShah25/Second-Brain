@@ -34,6 +34,7 @@ type Section = 'launch' | 'overview' | 'people' | 'feedback' | 'monthly' | 'syst
 // What each AI step does, in plain words (the names are the code's own).
 const FEATURE_LABEL: Record<string, string> = {
   extraction: 'reading notes',
+  meeting: 'writing up a meeting',
   moderation: 'safety check',
   intent: 'note or question?',
   agent: 'answering questions',

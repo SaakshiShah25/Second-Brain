@@ -475,3 +475,13 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 9. Admin → Plans: give an email free access, with and without a last day: that account shows "Free access" within a minute and never sees the sheet.
 10. Delete an account with an active plan (test account only): the subscription is cancelled in Razorpay first.
 11. Signed out: `/pricing`, `/refunds` and `/contact` open.
+
+### Meetings (needs migrations 58 and 59)
+1. Home → + → Record a meeting: add Priya, type "Third Wave", Start. A red bar with a timer is on top of every page. Pause stops the timer; Go on continues it.
+2. Talk for more than two minutes, saying one clear promise of yours ("I, Asha, will send Priya the quote by Friday"), one of hers, and one that could be anybody's. Stop: "Saving…", then the page opens and fills in.
+3. The page: summary, Decided, You promised (each is a to-do with its date), They promised (Remind me to ask makes a to-do), Who promised this? (Me / Them), Learned. "Was this with …?" → Yes: the meeting shows on that person's page.
+4. While recording, close the tab and open the app again: "Your recording … was cut off" → Make the summary: at most the last few seconds are missing.
+5. Turn on flight mode while recording: it goes on, and says it is waiting. Turn it off: it sends by itself, once.
+6. Add a to-do "Call with Priya" for today, within two hours: its card on Home says when you last met and what you promised.
+7. Read the transcript → Delete transcript: the page stays. Delete meeting: its note and to-dos stay.
+8. Real phone: 45 minutes with the screen on; check the battery, and what happens when a call comes in (it stops, and the page is made from what was heard).

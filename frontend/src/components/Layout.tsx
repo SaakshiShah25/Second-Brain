@@ -4,6 +4,7 @@ import { FileText, Home, Keyboard, LayoutGrid, Mic, Search, Settings as Settings
 import ConfiaLogo from './ConfiaLogo'
 import Toaster from './Toast'
 import UpgradeGate from './UpgradeGate'
+import MeetingBar from './meetings/MeetingBar'
 import ConnectionBanner from './ConnectionBanner'
 import { syncReminders } from '../lib/push'
 import NotificationPrompt from './NotificationPrompt'
@@ -33,7 +34,7 @@ const WIDE = [/^\/today$/, /^\/notes$/, /^\/admin$/]
 const tabs: { to: string; label: string; icon: LucideIcon; end: boolean; also: RegExp; pill: string; text: string }[] = [
   { to: '/', label: 'Home', icon: Home, end: true, also: /^\/today/, pill: 'bg-fun-orange/15 text-fun-orange', text: 'text-fun-orange' },
   { to: '/notes', label: 'Spaces', icon: LayoutGrid, end: false, also: /^\/spaces\//, pill: 'bg-fun-sky/15 text-fun-sky', text: 'text-fun-sky' },
-  { to: '/you', label: 'You', icon: UserRound, end: false, also: /^\/(people|settings|help)/, pill: 'bg-fun-teal/15 text-fun-teal', text: 'text-fun-teal' },
+  { to: '/you', label: 'You', icon: UserRound, end: false, also: /^\/(people|settings|help|meetings|documents)/, pill: 'bg-fun-teal/15 text-fun-teal', text: 'text-fun-teal' },
 ]
 
 // Screens pushed on top of a tab (Settings) hide the tab bar, like a
@@ -333,6 +334,7 @@ export default function Layout() {
       </aside>
       <div className="pt-safe relative mx-auto flex h-dvh max-w-[480px] flex-col bg-bg min-[481px]:border-x min-[481px]:border-border lg:max-w-none lg:min-w-0 lg:flex-1 lg:border-x-0">
         <ConnectionBanner />
+        <MeetingBar />
         <main id="app-scroll" className="flex-1 overflow-y-auto overscroll-contain">
           <div className={`mx-auto flex min-h-full w-full flex-col px-4 pt-2 pb-6 lg:pt-6 ${WIDE.some((re) => re.test(pathname)) ? 'lg:max-w-7xl lg:px-8' : 'lg:max-w-3xl'}`}>
             <Outlet />

@@ -1,7 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { CalendarHeart, ChevronRight, FileText, History, ListTodo, MessageSquareText, Pencil, Sparkles, X, type LucideProps } from 'lucide-react'
+import { AudioLines, CalendarHeart, ChevronRight, FileText, History, ListTodo, MessageSquareText, Pencil, Sparkles, X, type LucideProps } from 'lucide-react'
 import {
   useAddFact,
   useMergePerson,
@@ -183,6 +183,22 @@ export default function PersonPage() {
       <Section title={`Ask about ${person.name.split(' ')[0]}`} icon={MessageSquareText}>
         <AskAboutPerson key={person.id} person={person} />
       </Section>
+
+      {data.meetings?.length > 0 && (
+        <Section title="Meetings" icon={AudioLines}>
+          <ul className="divide-y divide-border rounded-2xl border border-border bg-bg-card">
+            {data.meetings.map((m) => (
+              <li key={m.id}>
+                <button type="button" onClick={() => navigate(`/meetings/${m.id}`)} className="pressable block w-full px-3.5 py-2.5 text-left">
+                  <span className="block text-[0.9375rem] font-medium">{m.title}</span>
+                  <span className="block text-[0.8125rem] text-text-muted">{friendlyDate(m.date)}{m.place ? ` · ${m.place}` : ''}</span>
+                  <span className="mt-0.5 line-clamp-2 text-[0.875rem] text-text-muted">{m.summary}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       <Section title="Remembered" icon={Sparkles}>
         {data.facts.length > 0 && (

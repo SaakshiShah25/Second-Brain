@@ -1231,6 +1231,11 @@ def merge(user_id: str, from_id: int, into_id: int) -> dict:
         if not target.get(key) and source.get(key):
             changes[key] = source[key]
     db.update_person(user_id, into_id, **changes)
+    if db.meetings_supported():
+        for m in db.get_meetings(user_id):
+            who = m.get("who") or {}
+            if from_id in (who.get("ids") or []):
+                db.update_meeting(user_id, m["id"], who={**who, "ids": list(dict.fromkeys(into_id if i == from_id else i for i in who["ids"]))})
     db.delete_person(user_id, from_id)
     _reindex(user_id, [into_id], note_ids, task_ids)
     search_index.enqueue(user_id, "person", [], prune_after=True)

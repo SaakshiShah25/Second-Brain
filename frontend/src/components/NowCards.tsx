@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Cake, Check, ChevronRight, Clock, FileClock, Lightbulb, ListTodo } from 'lucide-react'
+import { AudioLines, Cake, Check, ChevronRight, Clock, FileClock, Lightbulb, ListTodo } from 'lucide-react'
 import { useNow, usePutAway, type NowCard } from '../api/boards'
 import { useTasks, useUpdateTaskStatus } from '../api/tasks'
 import ItemSheet from './ItemSheet'
 
-const ICON = { todo: ListTodo, old_todo: Lightbulb, note: Lightbulb, person_date: Cake, todo_date: Cake, document: FileClock }
+const ICON = { todo: ListTodo, old_todo: Lightbulb, note: Lightbulb, person_date: Cake, todo_date: Cake, document: FileClock, meeting: AudioLines }
 
 // The few things on Home that need you now, and at most one forgotten one. Each says why it is there; the server picks them
 // by rules (now_cards.py). Tapping one opens it.
@@ -23,7 +23,8 @@ export default function NowCards({ limit = 5 }: { limit?: number }) {
   const openTask = tasks.find((t) => t.id === openId)
 
   function open(c: NowCard) {
-    if (c.document_id) navigate(`/documents?open=${c.document_id}`)
+    if (c.meeting_id) navigate(`/meetings/${c.meeting_id}`)
+    else if (c.document_id) navigate(`/documents?open=${c.document_id}`)
     else if (c.task_id) setOpenId(c.task_id)
     else if (c.note_id) navigate(`/notes?open=${c.note_id}`)
     else if (c.person_id) navigate(`/people/${c.person_id}`)

@@ -42,6 +42,7 @@ export default function UpgradeGate() {
 
   if (!message || !mine) return null
   const full = /storage/i.test(message)
+  const minutes = /meeting time/i.test(message)
   const close = () => {
     forgetWaiting()
     setMessage(null)
@@ -63,7 +64,7 @@ export default function UpgradeGate() {
     }
   }
   return (
-    <Sheet onClose={close} title={full ? 'Your storage is full' : 'You’ve used this month’s AI'} tall>
+    <Sheet onClose={close} title={full ? 'Your storage is full' : minutes ? 'You’ve used this month’s meeting time' : 'You’ve used this month’s AI'} tall>
       <p className="mb-4 text-[0.9375rem] leading-relaxed text-text-muted">{message}</p>
       <PlanPicker
         mine={mine}
@@ -73,7 +74,7 @@ export default function UpgradeGate() {
           carryOn()
         }}
       />
-      {!full && (
+      {!full && !minutes && (
         <Button variant="secondary" block className="mt-3" disabled={keeping} onClick={keep}>
           {keeping ? 'Saving…' : 'Keep it as a plain note'}
         </Button>

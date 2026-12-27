@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 import billing
 import db
 import documents
+import meetings
 import people
 from api.auth import get_current_user_id
 from api.schemas import UserPreferenceUpdate
@@ -81,6 +82,8 @@ def export_data(user_id: str = Depends(get_current_user_id)):
         "tasks": clean(tasks),
         "people": people.export(user_id),
         "documents": [documents.public(d) for d in db.get_documents(user_id)] if db.documents_supported() else [],
+        "meetings": [{**meetings.public(user_id, m), "transcript": "\n\n".join(p["text"] or "" for p in db.get_meeting_pieces(user_id, m["id"]))}
+                     for m in db.get_meetings(user_id)] if db.meetings_supported() else [],
         "settings": {k: v for k, v in db.get_user_preference(user_id).items() if k not in drop},
     }
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")

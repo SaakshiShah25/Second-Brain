@@ -97,6 +97,8 @@ _ENCRYPTED_TEXT_FIELDS = {
     "widget": ["title"],
     "document": ["title", "description", "owner", "file_name", "extracted_text", "doc_type"],
     "bundle": ["title"],
+    "meeting": ["title", "place"],
+    "meeting_piece": ["text"],
 }
 _ENCRYPTED_JSON_FIELDS = {
     "interaction": ["sentiment", "topics", "extracted_facts", "decisions", "concerns"],
@@ -105,6 +107,7 @@ _ENCRYPTED_JSON_FIELDS = {
     "document": ["tags"],
     "bundle": ["items"],
     "task": ["link"],
+    "meeting": ["who", "card"],
 }
 
 
@@ -892,6 +895,86 @@ def set_plan_grant(email: str, until: Optional[str], note: str, granted_by: str)
 
 def delete_plan_grant(grant_id: int) -> None:
     get_client().table("plan_grant").delete().eq("id", grant_id).execute()
+
+
+# ---------- Meetings (schema.sql section 59, meetings.py) ----------
+
+_meetings_seen = {"ok": False, "asked": 0.0}
+
+
+def meetings_supported() -> bool:
+    return billing_supported() and _supported(_meetings_seen, "meeting", "card")
+
+
+def create_meeting(user_id: str, **fields) -> dict:
+    row = _encrypt_fields("meeting", {"user_id": user_id, "status": "recording", "seconds": 0, "checked": False, **fields})
+    try:
+        return _decrypt_row("meeting", get_client().table("meeting").insert(row).execute().data[0])
+    except Exception:  # noqa: BLE001 - two pieces at once: the other one made it
+        if have := get_meeting_by_client(user_id, fields["client_id"]):
+            return have
+        raise
+
+
+def _meetings(user_id: str, **match) -> list:
+    query = get_client().table("meeting").select("*").eq("user_id", user_id)
+    for key, value in match.items():
+        query = query.eq(key, value)
+    return _decrypt_rows("meeting", query.order("started_at", desc=True).limit(500).execute().data)
+
+
+def get_meetings(user_id: str) -> list:
+    """Newest first."""
+    return _meetings(user_id)
+
+
+def get_meeting(user_id: str, meeting_id: int) -> Optional[dict]:
+    return next(iter(_meetings(user_id, id=meeting_id)), None)
+
+
+def get_meeting_by_client(user_id: str, client_id: str) -> Optional[dict]:
+    return next(iter(_meetings(user_id, client_id=client_id)), None)
+
+
+def get_meetings_being_written() -> list:
+    return get_client().table("meeting").select("id, user_id").eq("status", "working").execute().data
+
+
+def update_meeting(user_id: str, meeting_id: int, **fields) -> None:
+    get_client().table("meeting").update(_encrypt_fields("meeting", fields)).eq("user_id", user_id).eq("id", meeting_id).execute()
+
+
+def delete_meeting(user_id: str, meeting_id: int) -> None:
+    get_client().table("meeting").delete().eq("user_id", user_id).eq("id", meeting_id).execute()
+
+
+def get_piece_numbers(user_id: str, meeting_id: int) -> dict:
+    """{number: seconds} of the pieces that are written down."""
+    rows = get_client().table("meeting_piece").select("seq, seconds").eq("user_id", user_id).eq("meeting_id", meeting_id).execute().data
+    return {r["seq"]: r["seconds"] for r in rows}
+
+
+def get_meeting_pieces(user_id: str, meeting_id: int) -> list:
+    rows = get_client().table("meeting_piece").select("*").eq("user_id", user_id).eq("meeting_id", meeting_id).order("seq").execute().data
+    return _decrypt_rows("meeting_piece", rows)
+
+
+def add_meeting_piece(user_id: str, meeting_id: int, seq: int, seconds: int, text: str) -> bool:
+    """False when it was there already (sent twice)."""
+    if seq in get_piece_numbers(user_id, meeting_id):
+        return False
+    row = _encrypt_fields("meeting_piece", {"user_id": user_id, "meeting_id": meeting_id, "seq": seq, "seconds": seconds, "text": text})
+    try:
+        get_client().table("meeting_piece").insert(row).execute()
+        return True
+    except Exception:  # noqa: BLE001 - the other copy won
+        if seq in get_piece_numbers(user_id, meeting_id):
+            return False
+        raise
+
+
+def delete_meeting_pieces(user_id: str, meeting_id: int) -> None:
+    get_client().table("meeting_piece").delete().eq("user_id", user_id).eq("meeting_id", meeting_id).execute()
 
 
 # ---------- Unified search index (schema.sql section 28, search_index.py) ----------
