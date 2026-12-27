@@ -28,6 +28,7 @@ from groq import RateLimitError
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+import access
 import agent
 import boards
 import commands
@@ -39,6 +40,7 @@ import llm_budget
 import observability
 import moderation
 import people
+import privacy
 import quick_answers
 import text_utils
 from timing import step
@@ -146,11 +148,41 @@ def _link_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
 
 
 def _without_ai(user_id: str, body: ChatRequest) -> Optional[dict]:
-    """What rules can do on their own, before any model is asked anything."""
+    """What rules can do on their own, before any model is asked anything. `private` marks a reply that shows something out of a
+    private space: the app leaves it out of the conversation it sends along with the next question."""
+    closed = db.get_private_spaces(user_id)
     for attempt in (_link_reply, _document_reply, _quick_reply, _log_reply):
         if done := attempt(user_id, body):
-            return done
-    return None
+            return {**done, "private": True} if closed and _shows_private(user_id, body, attempt, done, closed) else done
+    return _private_reply(user_id, body) if closed else None
+
+
+def _shows_private(user_id: str, body: ChatRequest, attempt, done: dict, closed) -> bool:
+    if done["intent"] == "command":            # a link or a reading was saved: where?
+        return done.get("space_id") in closed
+    with privacy.for_ai(user_id):
+        open_ = attempt(user_id, body)
+    return open_ is None or open_.get("answer") != done["answer"] or open_.get("documents") != done.get("documents")
+
+
+def _private_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """A message for a private space: saved, carried out or looked up here, by rules. No AI is asked anything."""
+    space_id = privacy.space_for(user_id, body.text, body.initiative_id or body.space_id)
+    if space_id is None:
+        return None
+    with access.no_ai():
+        if not body.as_note:
+            cmd = commands.parse(body.text)
+            if cmd and not (done := _run_command(user_id, cmd, space_id)).get("fallthrough"):
+                if then := cmd.get("then"):
+                    done["capture"] = capture_router.save_by_rules(user_id, then, space_id)
+                return {**done, "private": True}
+            if privacy.is_question(body.text):
+                if body.save_only:
+                    return _question_here_reply()
+                found = privacy.look_up(user_id, space_id, body.text)
+                return {"intent": "ask", "status": "answered", "answer": found["answer"], "sources": [], "private": True}
+        return {"intent": "capture", **capture_router.save_by_rules(user_id, body.text, space_id), "private": True}
 
 
 def _smalltalk_reply(text: str) -> dict:
@@ -201,6 +233,10 @@ def _run_command(user_id: str, cmd: dict, picked_space_id) -> dict:
                 return reply
             names = ", ".join(f"**{s['name']}**" for s in spaces) or "none yet"
             reply["answer"] = f"I don't have a space called “{cmd['name']}”. Your spaces: {names}."
+            return reply
+        if privacy.is_private(user_id, space["id"]):
+            reply["answer"] = (f"**{space['name']}** is Private. Delete it on the Spaces page: there you choose whether what is in it is deleted too, "
+                               "or moved to Others, where AI may read it.")
             return reply
         # Never deleted from a sentence: the person is asked, and the app deletes only when they say yes.
         reply.update(
@@ -346,16 +382,26 @@ def _answer_question(user_id: str, body: ChatRequest, on_stage=None) -> dict:
     fixed pipeline answers instead - a question always gets an answer.
     _ask_core, not the ask() route: moderation already ran on this text."""
     ask_router._enforce(user_id, "ai_questions_asked")
-    try:
-        with step("agent"):
-            return agent.run(user_id, body.text, body.history, on_stage, body.space_id)
-    except HTTPException:
-        raise
-    except Exception as e:
-        print(f"[warn] retrieval agent failed, using fixed pipeline: {e}")
-        if on_stage:
-            on_stage("thinking")
-        return ask_router._ask_core(user_id, AskRequest(query=body.text, history=body.history), enforce=False)
+    with privacy.for_ai(user_id) as seen:
+        try:
+            with step("agent"):
+                out = agent.run(user_id, body.text, body.history, on_stage, body.space_id)
+        except HTTPException:
+            raise
+        except Exception as e:
+            print(f"[warn] retrieval agent failed, using fixed pipeline: {e}")
+            if on_stage:
+                on_stage("thinking")
+            out = ask_router._ask_core(user_id, AskRequest(query=body.text, history=body.history), enforce=False)
+    return {**out, **_private_matches(user_id, body.text, seen)}
+
+
+def _private_matches(user_id: str, question: str, seen: access.Pass) -> dict:
+    """What the private spaces have with those words. The AI never saw it: the app shows it under the answer, as it was written. A
+    connected app is not told (its own limits leave the private spaces out altogether)."""
+    closed = db.get_private_spaces(user_id) if not access.limited() and seen.limited else ()
+    found = privacy.find(user_id, question, closed, k=3) if closed else []
+    return {"private_matches": found} if found else {}
 
 
 def _sse(event: str, data) -> str:

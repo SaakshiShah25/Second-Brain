@@ -135,6 +135,8 @@ class _Query:
                     new = {"used_at": None, "used_by": None, **new}
                 if self.table == "task":
                     new.setdefault("status", "open")
+                if self.table == "initiative":
+                    new.setdefault("privacy", "smart")
                 if self.table == "person_fact":
                     new.setdefault("valid_to", None)
                 rows.append(new)

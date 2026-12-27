@@ -54,6 +54,7 @@ def _as_user(monkeypatch):
     """The person who is signed in on the MyConfía site (the consent page's own login)."""
     app.dependency_overrides[auth_module.get_current_user_id] = lambda: "user-1"
     monkeypatch.setattr(mcp_router.db, "get_connection", _before_migration_60)    # tests/test_access.py has the limits
+    monkeypatch.setattr(mcp_router.db, "get_private_spaces", lambda uid: frozenset())
     yield
     app.dependency_overrides.clear()
 

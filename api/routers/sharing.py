@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 import date_utils
 import db
 import moderation
+import privacy
 import sharing
 from api.auth import get_current_user_id
 from api.rate_limit import limiter
@@ -227,7 +228,9 @@ def file_of(space_id: int, document_id: int, user_id: str = Depends(get_current_
 @limiter.limit("20/minute")
 def ask(request: Request, space_id: int, body: Question, user_id: str = Depends(get_current_user_id)):
     question = _said(body.query)
-    _do(sharing.enter, user_id, space_id)                       # before anything is counted
+    room = _do(sharing.enter, user_id, space_id)                # before anything is counted
+    if privacy.is_private(room.owner, space_id):
+        return _do(sharing.ask, user_id, space_id, question)    # looked up by words: no AI, nothing counted
     checked = moderation.check(question)
     if not checked["safe"]:
         raise HTTPException(503, moderation.UNAVAILABLE_MESSAGE) if checked.get("unavailable") else HTTPException(400, "I can't help with that request.")

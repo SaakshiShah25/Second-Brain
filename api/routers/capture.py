@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from groq import RateLimitError
 from starlette.concurrency import run_in_threadpool
 
+import access
 import commands
 import db
 import observability
@@ -25,6 +26,7 @@ import google_maps
 import llm_budget
 import moderation
 import people
+import privacy
 import search_index
 import text_utils
 import voice
@@ -361,6 +363,24 @@ def _list_names(user_id: str) -> list:
         return []
 
 
+def _names_for_ai(user_id: str) -> tuple:
+    """The spaces and lists the model may choose from: not even the name of a private one is sent."""
+    with privacy.for_ai(user_id):
+        return db.get_initiatives(user_id), _list_names(user_id)
+
+
+def save_by_rules(user_id: str, raw_text: str, space_id: int) -> dict:
+    """A message for a private space (privacy.py): list entries, to-dos and notes as the rules read them. No AI, so it isn't counted."""
+    with access.no_ai():
+        lists = db.get_lists(user_id)
+        extracted = privacy.read(raw_text, [r["name"] for r in lists if r.get("initiative_id") in (space_id, None)])
+        done = _process_extracted(user_id, raw_text, extracted, forced_initiative_id=space_id)
+        for part in done["parts"]:
+            people.link_known(user_id, raw_text, note_ids=[part["interaction_id"]] if part["interaction_id"] else [], task_ids=[t["id"] for t in part["tasks_created"]])
+    _record_outcome(user_id, True)
+    return done
+
+
 def _process_extracted(user_id: str, raw_text: str, extracted: dict,
                         geo_lat: Optional[float] = None, geo_lng: Optional[float] = None,
                         forced_initiative_id: Optional[int] = None, found_people: Optional[list] = None) -> dict:
@@ -520,8 +540,7 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
     distinguishing to the user. The plain (non-streaming) capture_text route
     below never passes on_stage, so this is a no-op for every other caller."""
     with step("get_initiatives"):
-        initiatives = await run_in_threadpool(db.get_initiatives, user_id)
-        list_names = await run_in_threadpool(_list_names, user_id)
+        initiatives, list_names = await run_in_threadpool(_names_for_ai, user_id)
     initiative_names = [i["name"] for i in initiatives]
     # "@Work ..." - the space is already known, so the model is not asked to pick one (a shorter prompt).
     forced = next((i["name"] for i in initiatives if initiative_id is not None and i["id"] == initiative_id), None)
@@ -566,6 +585,8 @@ async def capture_text(body: CaptureRequest, request: Request, user_id: str = De
     # (which calls _capture_text_core directly, above) - this is this
     # route's one and only moderation check, not a second one layered on
     # top of chat.py's.
+    if space_id := await run_in_threadpool(privacy.space_for, user_id, body.raw_text, None):
+        return await run_in_threadpool(save_by_rules, user_id, body.raw_text, space_id)
     await run_in_threadpool(stop_if_used_up, user_id, body.raw_text)
     await run_in_threadpool(_reject_if_unsafe, body.raw_text)
     return await _capture_text_core(user_id, body.raw_text, body.geo_lat, body.geo_lng, request)
@@ -598,10 +619,9 @@ async def capture_voice(
     # from Whisper), same as a typed capture would be.
     _enforce(user_id, "interactions_logged")
     try:
-        initiatives = db.get_initiatives(user_id)
+        initiatives, list_names = _names_for_ai(user_id)
         initiative_names = [i["name"] for i in initiatives]
         try:
-            list_names = _list_names(user_id)
             extracted = extraction.quick_extract(text, list_names)
             found_people = []
             if not extracted:

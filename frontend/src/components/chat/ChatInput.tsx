@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, AtSign, AudioLines, FilePlus2, Loader2, MapPin, Mic, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
+import { ArrowUp, AtSign, AudioLines, FilePlus2, Loader2, MapPin, Mic, MicOff, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
 import CategoryBubbles from '../CategoryBubbles'
 import VoiceAlert from './VoiceAlert'
 import type { VoiceProblem } from '../../lib/useVoiceInput'
@@ -27,6 +27,8 @@ interface ChatInputProps {
   onStop?: () => void
   isRecording: boolean
   onToggleRecord: () => void
+  // What is written goes to a Private space: a voice note would be turned into words by an AI, so there is no mic.
+  micOff?: boolean
   // While recording: pause/resume, and cancel (throw the recording away).
   isPaused?: boolean
   onPauseRecord?: () => void
@@ -74,6 +76,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
     onStop,
     isRecording,
     onToggleRecord,
+    micOff = false,
     isPaused = false,
     onPauseRecord,
     onResumeRecord,
@@ -279,7 +282,11 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
       </button>
     )
   } else {
-    trailing = (
+    trailing = micOff ? (
+      <span role="img" aria-label="No voice notes here: an AI would have to listen" title="No voice notes here: an AI would have to listen" className={`flex ${btn} flex-shrink-0 items-center justify-center rounded-full text-text-faint`}>
+        <MicOff size={19} strokeWidth={2} />
+      </span>
+    ) : (
       <button
         type="button"
         onClick={onToggleRecord}

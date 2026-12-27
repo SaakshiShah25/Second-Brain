@@ -765,6 +765,36 @@ def get_initiatives(user_id: str) -> list:
     return resp.data
 
 
+def get_private_spaces(user_id: str) -> frozenset:
+    """The ids of the spaces no AI may read (privacy.py). None before migration 63; any other trouble is raised, because "I couldn't
+    ask" must never be taken for "none are private"."""
+    if not _private_seen["ok"] and time.time() - _private_seen["asked"] < 600:
+        return frozenset()
+    try:
+        rows = get_client().table("initiative").select("id").eq("user_id", user_id).eq("privacy", "private").execute().data
+    except Exception as e:
+        if getattr(e, "code", None) != "42703":        # "no such column"
+            raise
+        _private_seen["asked"] = time.time()
+        return frozenset()
+    _private_seen["ok"] = True
+    return frozenset(r["id"] for r in rows)
+
+
+def forget_vectors(user_id: str, initiative_id: int) -> None:
+    _db().table("search_chunk").update({"embedding": None}).eq("user_id", user_id).eq("initiative_id", initiative_id).execute()
+
+
+def delete_everything_in(user_id: str, initiative_id: int) -> None:
+    """The notes, to-dos, lists, cards and meetings of one space, for good. (Documents have files too: documents.remove.)"""
+    for table in ("task", "interaction", "item_list", *(["widget"] if boards_supported() else []), *(["meeting"] if meetings_supported() else [])):
+        _db().table(table).delete().eq("user_id", user_id).eq("initiative_id", initiative_id).execute()
+
+
+def privacy_supported() -> bool:
+    return _supported(_private_seen, "initiative", "privacy")
+
+
 def reorder_initiatives(user_id: str, ids: list) -> bool:
     """Saves the user's order (ids first to last). False when the
     `position` column isn't there yet (schema.sql section 34)."""
@@ -1403,6 +1433,7 @@ def set_surfaced(user_id: str, kind: str, entity_id: int, hidden_until: Optional
 
 _documents_seen = {"ok": False, "asked": 0.0}
 _links_seen = {"ok": False, "asked": 0.0}
+_private_seen = {"ok": False, "asked": 0.0}
 
 
 def _supported(seen: dict, table: str, column: str) -> bool:

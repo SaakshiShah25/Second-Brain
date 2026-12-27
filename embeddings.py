@@ -29,6 +29,8 @@ import time
 
 import requests
 
+import access
+
 EMBED_URL = "https://api.cohere.com/v2/embed"
 MODEL_NAME = "embed-english-v3.0"
 
@@ -91,6 +93,8 @@ def _compute_embedding(text: str, input_type: str = "search_document"):
     type for each side measurably improves retrieval quality; passing the
     wrong one still works, just less accurately.
     """
+    if access.ai_closed():
+        return None                            # private text: found by its words only
     api_key = os.environ.get("COHERE_API_KEY")
     if not api_key:
         print("[warn] COHERE_API_KEY not set. Continuing without semantic embeddings.")
@@ -129,7 +133,7 @@ def compute_embeddings(texts: list, input_type: str = "search_document") -> list
     with `texts`; entries are None where embedding failed."""
     api_key = os.environ.get("COHERE_API_KEY")
     out = [None] * len(texts)
-    if not api_key:
+    if not api_key or access.ai_closed():      # private text: found by its words only
         return out
     for start in range(0, len(texts), 96):
         batch = texts[start:start + 96]
@@ -157,7 +161,7 @@ def rerank(query: str, documents: list, top_n: int) -> list:
     actually answers the question" - search_index.search() uses it as the
     final ordering step over hybrid (vector + keyword) candidates."""
     api_key = os.environ.get("COHERE_API_KEY")
-    if not api_key or len(documents) <= 3:
+    if not api_key or len(documents) <= 3 or access.ai_closed():
         return []  # nothing to gain from reordering three or fewer candidates
     from datetime import date
 

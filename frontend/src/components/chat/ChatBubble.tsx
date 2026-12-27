@@ -11,6 +11,7 @@ import DocumentPicks from '../documents/DocumentPicks'
 import LinkCard from '../LinkCard'
 import { useOpenSpace } from '../../lib/useOpenSpace'
 import CaptureReply from './CaptureReply'
+import PrivateMatches from './PrivateMatches'
 
 const SOURCE_ICON = { note: NotebookText, task: ListChecks, person: UserRound, document: FileText }
 
@@ -166,6 +167,7 @@ export default function ChatBubble({
       {message.documents && message.documents.groups.length > 0 && <DocumentPicks groups={message.documents.groups} />}
       {message.link && <LinkCard link={message.link} askWhy={!message.link.known} />}
       {message.sources && message.sources.length > 0 && <Sources sources={message.sources} />}
+      {message.privateMatches && message.privateMatches.length > 0 && <PrivateMatches found={message.privateMatches} />}
       {!message.status && (
         <div className="-ml-1.5 mt-1 flex items-center gap-1">
           <CopyButton text={message.content} source={bodyRef} />

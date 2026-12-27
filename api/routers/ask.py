@@ -15,6 +15,7 @@ import entitlements
 import moderation
 import people
 import people_context
+import privacy
 import retrieval
 import search_index
 from api.auth import get_current_user_id
@@ -81,7 +82,8 @@ def _ask_core(user_id: str, body: AskRequest, enforce: bool = True) -> dict:
     if enforce:  # chat.py's agent path already counted this question
         _enforce(user_id, "ai_questions_asked")
     try:
-        answer = _answer(user_id, body.query)
+        with privacy.for_ai(user_id):
+            answer = _answer(user_id, body.query)
     except Exception as e:
         raise HTTPException(500, f"Something went wrong while looking that up: {e}")
     return {"status": "answered", "answer": answer}

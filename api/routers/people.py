@@ -15,6 +15,7 @@ import meetings
 import moderation
 import people
 import people_brief
+import privacy
 import search_index
 from groq import RateLimitError
 from api.auth import get_current_user_id
@@ -129,7 +130,8 @@ def brief(person_id: int, user_id: str = Depends(get_current_user_id)):
     asking again while nothing has changed, or for someone with nothing saved, costs none."""
     _person(user_id, person_id)
     try:
-        return people_brief.brief(user_id, person_id, before_model=_charge(user_id))
+        with privacy.for_ai(user_id):
+            return people_brief.brief(user_id, person_id, before_model=_charge(user_id))
     except RateLimitError:
         raise _busy()
     except ValueError:
@@ -148,7 +150,8 @@ def ask_about(person_id: int, body: PersonAsk, user_id: str = Depends(get_curren
         return {"answered": False, "answer": moderation.refusal(checked), "sources": []}
     _charge(user_id)()
     try:
-        return agent.answer_about_person(user_id, person_id, question)
+        with privacy.for_ai(user_id):
+            return agent.answer_about_person(user_id, person_id, question)
     except RateLimitError:
         raise _busy()
 

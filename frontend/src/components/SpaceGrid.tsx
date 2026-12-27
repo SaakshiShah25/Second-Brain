@@ -13,9 +13,9 @@ import {
   type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import { useDeleteInitiative, useReorderInitiatives } from '../api/initiatives'
+import { useReorderInitiatives } from '../api/initiatives'
 import type { Initiative } from '../api/types'
-import ConfirmDialog from './ConfirmDialog'
+import DeleteSpaceDialog from './DeleteSpaceDialog'
 
 // The tile under the finger (or mouse) wins; if the pointer is over none, whichever the dragged tile overlaps most.
 const collide: CollisionDetection = (args) => {
@@ -69,10 +69,9 @@ export default function SpaceGrid<T extends { id: number }>({
   trailing?: ReactNode
 }) {
   const reorder = useReorderInitiatives()
-  const deleteSpace = useDeleteInitiative()
   // The space the person asked to delete (held a tile and let go without dragging, or right-clicked it).
   const [deleting, setDeleting] = useState<number | null>(null)
-  const deletingName = all.find((i) => i.id === deleting)?.name
+  const deletingSpace = all.find((i) => i.id === deleting)
   const [draggingId, setDraggingId] = useState<number | null>(null)
   // Plain taps and scrolling still work: a touch has to rest for a moment (and a mouse move a little) to pick a tile up.
   const sensors = useSensors(
@@ -125,16 +124,8 @@ export default function SpaceGrid<T extends { id: number }>({
           <span className="hidden lg:inline">Drag a space onto another to change the order. Right-click one to delete it.</span>
         </p>
       )}
-      {deleting !== null && deletingName && (
-        <ConfirmDialog
-          title={`Delete “${deletingName}”?`}
-          message="Its notes, to-dos and lists are not deleted - they move to Others. The space itself can’t be brought back."
-          confirmLabel="Delete space"
-          busy={deleteSpace.isPending}
-          busyLabel="Deleting…"
-          onConfirm={() => deleteSpace.mutate(deleting, { onSettled: () => setDeleting(null) })}
-          onCancel={() => setDeleting(null)}
-        />
+      {deletingSpace && (
+        <DeleteSpaceDialog space={deletingSpace} onClose={() => setDeleting(null)} />
       )}
       <DragOverlay dropAnimation={null}>{dragging && <div className="scale-[1.04] opacity-95 shadow-card">{renderTile(dragging)}</div>}</DragOverlay>
     </DndContext>

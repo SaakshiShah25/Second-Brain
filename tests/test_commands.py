@@ -57,7 +57,9 @@ def _chat(monkeypatch, spaces, lists=None, supported=True):
         made["spaces"].append(name)
         return {"id": 90 + len(made["spaces"]), "name": name}
 
+    monkeypatch.setattr(chat.privacy.db, "get_private_spaces", lambda uid: frozenset())
     monkeypatch.setattr(chat, "db", types.SimpleNamespace(
+        get_private_spaces=lambda uid: frozenset(),
         get_initiatives=lambda uid: spaces,
         get_lists=lambda uid: lists,
         create_initiative=create_initiative,

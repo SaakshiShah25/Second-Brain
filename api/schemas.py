@@ -6,7 +6,7 @@ Response bodies mostly pass through the plain dicts db.py already returns
 need real validation here.
 """
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -196,6 +196,7 @@ class InitiativeCreate(BaseModel):
 class InitiativeUpdate(BaseModel):
     name: Optional[str] = None
     color: Optional[str] = None
+    privacy: Optional[Literal["smart", "private"]] = None      # privacy.py
 
 
 class ConnectionChoice(BaseModel):

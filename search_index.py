@@ -133,7 +133,7 @@ def _people_links(user_id: str, wanted: Optional[dict] = None) -> tuple:
     known = {p["id"]: p for p in db.get_people(user_id)}
     maps = []
     for kind, read in (("note", db.get_note_links), ("task", db.get_task_links)):
-        ids = None if wanted is None else wanted.get(kind) or set()
+        ids = None if wanted is None or wanted.get(kind, ()) is None else wanted.get(kind) or set()
         by_item: dict = {}
         for item_id, person_id in (read(user_id, item_ids=ids) if ids is None or (ids and known) else []):
             if person_id in known:
@@ -143,13 +143,27 @@ def _people_links(user_id: str, wanted: Optional[dict] = None) -> tuple:
 
 
 def _build(user_id: str, wanted: Optional[dict] = None) -> list:
+    """The chunks an AI may read (they are embedded), then those of private spaces, marked so they never are (privacy.py). The first
+    are built from a view without the private spaces, so a to-do can't bring along the private note it came from."""
+    import privacy      # here, not at the top: it imports this module
+
+    with privacy.for_ai(user_id) as seen:
+        chunks = _chunks(user_id, wanted)
+    if not seen.limited:
+        return chunks
+    closed = db.get_private_spaces(user_id)
+    rest = {k: v for k, v in (wanted or {"note": None, "task": None, "document": None}).items() if k != "person"}
+    return chunks + [{**c, "private": True} for c in (_chunks(user_id, rest) if rest else []) if c["initiative_id"] in closed]
+
+
+def _chunks(user_id: str, wanted: Optional[dict] = None) -> list:
     """Chunks for the given {kind: {ids}} (or everything when None). Only the wanted rows are read: indexing one new
     note must not cost more as the account grows."""
     def ids(kind):
-        return None if wanted is None else wanted.get(kind) or set()
+        return None if wanted is None or wanted.get(kind, ()) is None else wanted.get(kind) or set()
 
     def want(kind):
-        return wanted is None or bool(ids(kind))
+        return ids(kind) is None or bool(ids(kind))
 
     chunks = []
     known, note_people, task_people = _people_links(user_id, wanted)
@@ -168,7 +182,7 @@ def _build(user_id: str, wanted: Optional[dict] = None) -> list:
         chunks += [_person_chunk(p, facts.get(i, [])) for i, p in people_wanted.items()]
     if want("document") and db.documents_supported():
         chunks += [_document_chunk(d) for d in db.get_documents(user_id)
-                   if not d.get("locked") and (wanted is None or d["id"] in ids("document"))]
+                   if not d.get("locked") and (ids("document") is None or d["id"] in ids("document"))]
     return chunks
 
 
@@ -176,13 +190,15 @@ def _write(user_id: str, chunks: list) -> bool:
     """Saves the chunks. False when some could not be embedded: those are found by their words, not yet by meaning."""
     if not chunks:
         return True
-    vectors = embeddings.compute_embeddings([c["text"] for c in chunks])
+    private = [bool(c.pop("private", False)) for c in chunks]
+    made = iter(embeddings.compute_embeddings([c["text"] for c, p in zip(chunks, private) if not p]))
+    vectors = [None if p else next(made) for p in private]
     now = datetime.now(timezone.utc).isoformat()
     for c, v in zip(chunks, vectors):
         c["embedding"] = v
         c["updated_at"] = now  # the column default only applies on insert, not on upsert-update
     db.upsert_search_chunks(user_id, chunks)
-    return all(v is not None for v in vectors) or not embeddings.configured()
+    return all(v is not None or p for v, p in zip(vectors, private)) or not embeddings.configured()
 
 
 def prune(user_id: str) -> int:

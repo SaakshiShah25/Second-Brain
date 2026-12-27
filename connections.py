@@ -17,6 +17,7 @@ import access
 import db
 import entitlements
 import plans
+import privacy
 
 KEEP_SECONDS = 30
 LOG_DAYS = 90
@@ -84,22 +85,28 @@ def may_write(user_id: str, row: dict) -> bool:
 
 
 def view(user_id: str, row: Optional[dict]) -> access.Pass:
+    """What it may see. Private spaces are never in it, whatever was chosen before they were made private."""
     if row is None:
-        return access.EVERYTHING
+        return privacy.view(user_id, access.EVERYTHING)
     spaces = None if row["all_spaces"] else access.spaces_of(row.get("spaces") or [], row["others"])
-    return access.Pass(spaces=spaces, write=may_write(user_id, row), documents=bool(row["documents"]))
+    return privacy.view(user_id, access.Pass(spaces=spaces, write=may_write(user_id, row), documents=bool(row["documents"])))
+
+
+def _open_to_apps(user_id: str) -> list:
+    closed = db.get_private_spaces(user_id)
+    return [s for s in db.get_initiatives(user_id) if s["id"] not in closed]
 
 
 # ---------------------------------------------------------------- choosing
 
 def options(user_id: str) -> dict:
     """What the consent page offers, with the careful choice already made."""
-    spaces = [{"id": s["id"], "name": s["name"], "color": s.get("color"), "sensitive": sensitive(s["name"])} for s in db.get_initiatives(user_id)]
+    spaces = [{"id": s["id"], "name": s["name"], "color": s.get("color"), "sensitive": sensitive(s["name"])} for s in _open_to_apps(user_id)]
     return {"ready": db.connections_supported(), "spaces": spaces, "can_write": not plans.on() or entitlements.plan_of(user_id).connection_writes}
 
 
 def _chosen(user_id: str, choice: dict) -> dict:
-    own = {s["id"] for s in db.get_initiatives(user_id)}
+    own = {s["id"] for s in _open_to_apps(user_id)}
     fields = {k: bool(choice[k]) for k in ("all_spaces", "others", "can_write", "documents", "paused") if choice.get(k) is not None}
     if choice.get("spaces") is not None:
         fields["spaces"] = sorted(own & set(choice["spaces"]))

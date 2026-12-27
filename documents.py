@@ -22,6 +22,7 @@ from typing import Optional
 
 import requests
 
+import access
 import crypto_utils
 import db
 import entitlements
@@ -277,6 +278,7 @@ def reads_pictures() -> bool:
 
 
 def _by_ai(data: bytes, mime_type: str, file_name: str, words: str) -> Optional[dict]:
+    access.sending_to_ai()
     about = f"File name: {file_name}\n" + (f"The person said: {words}\n" if words else "")
     text = _plain_text(data, mime_type)
     try:
@@ -358,7 +360,7 @@ def add(user_id: str, data: bytes, mime_type: str, file_name: str, words: str = 
         raise Full()
     whose = _Whose(user_id)
     meta = by_rules(file_name, words, whose, mime_type)
-    if not locked and read:
+    if not locked and read and not (space_id and space_id in db.get_private_spaces(user_id)):
         meta = _merge(meta, _read(user_id, data, mime_type, file_name, words), whose)
     _ensure_bucket()
     folder = f"{user_id}/{uuid.uuid4().hex}"

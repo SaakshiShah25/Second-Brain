@@ -16,6 +16,7 @@ import db
 import llm_budget
 import moderation
 import now_cards
+import privacy
 from api.auth import get_current_user_id
 from api.rate_limit import limiter
 from api.routers import ask as ask_router
@@ -40,6 +41,7 @@ class CardEdit(BaseModel):
 
 class Description(BaseModel):
     text: str = Field(..., min_length=2, max_length=300)
+    space_id: Optional[int] = None
 
 
 class Order(BaseModel):
@@ -102,6 +104,8 @@ def add_card(space_id: int, body: CardIn, user_id: str = Depends(get_current_use
 def describe_card(request: Request, body: Description, user_id: str = Depends(get_current_user_id)):
     """A preview of the card that was described. Nothing is saved until it is added."""
     def on_ai():
+        if privacy.is_private(user_id, body.space_id):
+            raise HTTPException(422, "No AI reads a Private space, so I can't work that one out. Pick a kind of card instead.")
         ask_router._require(user_id)
         checked = moderation.check(body.text)
         if not checked["safe"]:

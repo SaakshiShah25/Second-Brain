@@ -1042,7 +1042,8 @@ def reread(user_id: str, note_id: int, before: dict) -> None:
 
         text = "\n".join(current)
         found = []
-        if added and (linked or waiting):
+        note = next(iter(db.get_interactions_by_ids(user_id, [note_id])), {})
+        if added and (linked or waiting) and note.get("initiative_id") not in db.get_private_spaces(user_id):
             read = _read(text)
             if read is None:
                 return   # couldn't read it: keep what was there rather than lose it

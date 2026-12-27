@@ -24,6 +24,7 @@ import date_utils
 import db
 import llm_chain
 import people
+import privacy
 import search_index
 import text_utils
 
@@ -369,6 +370,10 @@ def ask(user_id: str, space_id: int, question: str, today: Optional[date] = None
     """Answers from this space alone. The search runs inside the Pass, and the model is given rows of this space and nothing else."""
     room = enter(user_id, space_id)
     owner = owner_name(room.owner)
+    if privacy.is_private(room.owner, room.id):
+        with _inside(room):
+            found = privacy.look_up(room.owner, room.id, question, kinds=("note", "task"))
+        return {"answer": found["answer"], "notes": [x["id"] for x in found["found"] if x["kind"] == "note"]}
     with _inside(room):
         found = search_index.search(room.owner, question, kinds=["note", "task"], k=10)
         notes = db.get_interactions_by_ids(room.owner, [h["entity_id"] for h in found if h["kind"] == "note"][:8])

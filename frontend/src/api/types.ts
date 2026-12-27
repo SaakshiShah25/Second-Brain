@@ -83,7 +83,17 @@ export interface Initiative {
   id: number
   name: string
   color: string | null
+  privacy?: 'smart' | 'private' // private: no AI reads it. Absent until migration 63
   created_at: string
+}
+
+// Something in a Private space that has the words of a question.
+export interface PrivateMatch {
+  kind: 'note' | 'task' | 'document'
+  id: number
+  text: string
+  date: string | null
+  space_id: number
 }
 
 export interface Interaction {
@@ -326,6 +336,9 @@ export interface ChatMessage {
   // Files that were asked for, and a link that was just saved.
   documents?: DocumentAnswer
   link?: LinkCardData
+  // Shows something out of a Private space: never sent along with the next question (the conversation goes to the AI).
+  private?: boolean
+  privateMatches?: PrivateMatch[]
 }
 
 export interface ConfirmDelete {
@@ -341,8 +354,8 @@ export interface ConfirmDelete {
 // question about the user's own data) - see api/routers/chat.py's
 // docstring.
 
-export type ChatCaptureResult = { intent: 'capture' } & CaptureResult
-export type ChatAskResult = { intent: 'ask'; documents?: DocumentAnswer } & AskResult
+export type ChatCaptureResult = { intent: 'capture'; private?: boolean } & CaptureResult
+export type ChatAskResult = { intent: 'ask'; documents?: DocumentAnswer; private?: boolean; private_matches?: PrivateMatch[] } & AskResult
 export interface ChatBlockedResult {
   intent: 'blocked'
   status: 'answered'
@@ -355,6 +368,7 @@ export interface ChatCommandResult {
   intent: 'command'
   status: 'answered'
   answer: string
+  private?: boolean
   changed: ('lists' | 'initiatives' | 'boards')[]
   capture?: CaptureSavedResult
   confirm?: ConfirmDelete

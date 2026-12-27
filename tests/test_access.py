@@ -64,6 +64,7 @@ def house(world, monkeypatch):  # noqa: F811
         db.add_item_log(U, widget, [mark], TODAY)
         return SimpleNamespace(note=note, task=task, list=lst, item=item, doc=doc, meeting=meeting, widget=widget)
 
+    h.everything_in = everything_in
     h.open, h.shut, h.loose = everything_in(h.work, "Copper"), everything_in(h.family, SECRET), everything_in(None, SECRET)
     db.link_notes(U, h.neha, [h.shut.note])
     db.add_fact(U, h.priya, "likes", f"{SECRET} by hand")                         # typed in on her page: no note, so no space
@@ -90,7 +91,7 @@ def _reads():
 # Not content, or the person's own account: never handed to anyone else.
 NOT_CONTENT = {"get_user_preference", "get_mcp_revoked_at", "get_user_email", "get_first_name", "get_subscription", "get_usage_count", "get_billing_subscriptions",
                "get_push_subscriptions", "get_push_prefs", "get_last_activity_day", "get_last_feedback", "get_seat_claim", "get_connection", "get_connections", "get_connection_log",
-               "get_google_grants", "get_google_grant", "get_inbound_address"}
+               "get_google_grants", "get_google_grant", "get_inbound_address", "get_private_spaces"}
 
 
 def _tries(h, fn):
@@ -180,7 +181,7 @@ def test_every_table_is_accounted_for():
 
 def test_only_these_functions_go_round_the_check():
     may = {"_db", "get_client", "get_people", "get_facts", "_all_links", "get_item_logs", "get_meeting_pieces", "get_connection", "get_connections", "save_connection", "update_connection",
-           "add_connection_log", "get_connection_log", "prune_connection_log", "_part_closed", "_signed", "facts_v2_supported", "_supported"}
+           "add_connection_log", "get_connection_log", "prune_connection_log", "_part_closed", "_signed", "get_private_spaces", "facts_v2_supported", "_supported"}
     for node in ast.parse((ROOT / "db.py").read_text()).body:
         if isinstance(node, ast.FunctionDef) and not node.name.endswith("_supported") and node.name not in may:
             assert "get_client()" not in ast.unparse(node) if hasattr(ast, "unparse") else True, node.name

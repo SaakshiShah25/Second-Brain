@@ -6,6 +6,7 @@ views/chat_view.py). No separate credentials needed - reuses the same
 shared Groq client and GROQ_API_KEY as extraction.py/retrieval.py.
 """
 
+import access
 from llm_client import get_client, WHISPER_MODEL_NAME, WHISPER_BACKUP_MODEL_NAME
 from text_utils import fix_transcript_casing, remove_fillers
 
@@ -71,6 +72,7 @@ def transcribe_audio(audio_bytes: bytes, filename: str = "note.wav") -> str:
     extraction, since it's stored verbatim as the note's raw_text. The same goes for spoken
     hesitations ("uh", "umm"): they are not part of what the person meant, so they are removed.
     """
+    access.sending_to_ai()
     client = get_client()
     # Two Whisper models, each with its own Groq budget: the fast one first, the full one if it is refused or down.
     last = None

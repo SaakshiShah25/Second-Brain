@@ -105,7 +105,7 @@ def test_done_when_describe_say_a_reading_and_see_it(ready):
 def test_words_on_a_card_are_encrypted(ready):
     router.add_card(0, router.CardIn(kind="tracker", title="Dad's BP", settings={"fields": ["Upper", "Lower"]}), U)
     row = next(r for r in ready.tables["widget"] if r["kind"] == "tracker")
-    assert "BP" not in str(row["title"]) and "Upper" not in str(row["settings"])
+    assert "Dad's" not in str(row["title"]) and "Upper" not in str(row["settings"])
 
 
 def test_nobody_reaches_someone_elses_cards(ready):

@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from groq import RateLimitError
 
 from llm_client import get_client
+import access
 import observability
 
 DAILY_TOKEN_LIMIT = 200_000
@@ -115,6 +116,7 @@ def snapshot() -> dict:
 def chat(model: str, retries: int = 2, **kwargs):
     """chat.completions.create with budget bookkeeping. Raises RateLimitError
     (after marking the model blocked) when Groq refuses."""
+    access.sending_to_ai()
     client = get_client().with_options(max_retries=retries)
     feature = observability.current_feature() or _caller()
     started = time.time()

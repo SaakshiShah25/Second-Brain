@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useChat } from '../api/chat'
 import { ApiError } from '../api/client'
 import { useInitiatives } from '../api/initiatives'
-import type { CaptureSavedResult, ChatResult } from '../api/types'
+import type { CaptureSavedResult, ChatResult, Initiative } from '../api/types'
 import { isOffline } from '../lib/connection'
 import { useInitiativeFilter } from '../lib/initiativeFilter'
 import { getInitiativeStyle } from '../lib/initiativeStyle'
@@ -20,7 +20,7 @@ const CARD_SECONDS = 10
 
 // "Adding to Fitness" / "Adding to Work · instead of Fitness ✕" / "Space: Confía picks" - shown while something is typed, so
 // the space it will land in is never a surprise (a chip chosen below is the default; @ or the picker overrides it once).
-function TargetLabel({ target, instead, onClear }: { target: { id: number; name: string; color: string | null } | null; instead: string | null; onClear?: () => void }) {
+function TargetLabel({ target, instead, onClear }: { target: Initiative | null; instead: string | null; onClear?: () => void }) {
   const style = target ? getInitiativeStyle(target) : null
   return (
     <p className="-mb-0.5 flex items-center gap-1.5 px-1 text-[0.8125rem] text-text-muted" aria-live="polite">
@@ -29,6 +29,7 @@ function TargetLabel({ target, instead, onClear }: { target: { id: number; name:
           {style && <style.Icon size={13} strokeWidth={2.2} style={{ color: style.color }} className="flex-shrink-0" />}
           <span className="min-w-0 truncate">
             Adding to <span className="font-semibold text-text">{target.name}</span>
+            {target.privacy === 'private' && ' · no AI reads it'}
             {instead && <span className="text-text-muted"> · instead of {instead}</span>}
           </span>
           {onClear && (
@@ -271,6 +272,7 @@ export default function TodayComposer({ onAdded, onShow }: { onAdded?: (taskIds:
         isBusy={sending || transcribing}
         isRecording={voice.isRecording}
         onToggleRecord={voice.isRecording ? voice.stop : voice.start}
+        micOff={(picked ?? focusSpace)?.privacy === 'private'}
         isPaused={voice.isPaused}
         onPauseRecord={voice.pause}
         onResumeRecord={voice.resume}

@@ -63,8 +63,8 @@ def begin(user_id: str, client_id: str, started_at: datetime, local_date: str, p
     check_minutes(user_id)
     known = {p["id"] for p in db.get_people(user_id)} if db.people_supported() else set()
     who = {"ids": [i for i in person_ids if i in known], "names": [n for n in (people.clean_name(n) for n in names) if n][:10]}
-    if space_id is not None and not db.get_initiative(user_id, space_id):
-        space_id = None
+    if space_id is not None and (not db.get_initiative(user_id, space_id) or space_id in db.get_private_spaces(user_id)):
+        space_id = None         # an AI writes the page, so it can't be a private space's (the app doesn't offer those)
     return db.create_meeting(user_id, client_id=client_id, started_at=started_at.isoformat(), local_date=local_date, place=place.strip()[:80] or None,
                              who=who, initiative_id=space_id)
 

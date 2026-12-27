@@ -79,6 +79,31 @@ def everything():
     return using(EVERYTHING)
 
 
+# ---------------------------------------------------------------- text no AI may be sent
+
+_closed_to_ai: contextvars.ContextVar = contextvars.ContextVar("closed_to_ai", default=False)
+
+
+@contextmanager
+def no_ai():
+    """While something private is being handled (privacy.py): whatever would send text to an AI refuses."""
+    token = _closed_to_ai.set(True)
+    try:
+        yield
+    finally:
+        _closed_to_ai.reset(token)
+
+
+def ai_closed() -> bool:
+    return _closed_to_ai.get()
+
+
+def sending_to_ai() -> None:
+    """The first line of every function that talks to an AI (tests/test_privacy.py checks that each one has it)."""
+    if _closed_to_ai.get():
+        raise Refused("Private text is never sent to an AI.")
+
+
 class Pool(ThreadPoolExecutor):
     """A thread pool whose work keeps the Pass (and the request) it was handed out under. Use this, never ThreadPoolExecutor."""
 

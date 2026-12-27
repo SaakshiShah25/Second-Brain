@@ -94,6 +94,13 @@ function formatSavedMessage(result: CaptureSavedResult): string {
   return lines.filter(Boolean).join('\n\n') || 'Saved.'
 }
 
+// The conversation so far goes to the AI with a question. What came out of a Private space, or went into one, stays out of it,
+// together with the message that brought it up.
+function openHistory(messages: ChatMessage[], privateIds: Set<number>) {
+  const closed = messages.map((m) => !!m.private || !!m.capture?.parts.some((p) => p.initiative_id !== null && privateIds.has(p.initiative_id)))
+  return messages.filter((m, i) => !closed[i] && !(m.role === 'user' && closed[i + 1])).map(({ role, content }) => ({ role, content }))
+}
+
 // Home's conversation, and - with `spaceId` - a space's own (0 = Others): saved there, and answered from there first.
 export default function ChatPage({ spaceId = null }: { spaceId?: number | null }) {
   const { messages, setMessages } = useChatSession(spaceId)
@@ -112,6 +119,8 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
   const { data: initiativeList = [] } = useInitiatives()
   const spaceName = spaceId === null ? null : spaceId === 0 ? 'Others' : initiativeList.find((i) => i.id === spaceId)?.name ?? 'this space'
   const selectedInitiative = initiativeList.find((i) => i.id === selectedInitiativeId) ?? null
+  const privateIds = new Set(initiativeList.filter((i) => i.privacy === 'private').map((i) => i.id))
+  const noAI = privateIds.has(spaceId ?? selectedInitiativeId ?? 0)
   const [pendingLocation, setPendingLocation] = useState<{ lat: number; lng: number } | null>(null)
   const [locationLoading, setLocationLoading] = useState(false)
   const [confirmingClear, setConfirmingClear] = useState(false)
@@ -198,8 +207,8 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
 
   // The reply to a logged note. A proposed new space is offered inside the reply itself (CaptureReply), and
   // the user can change where any part went from there too.
-  function handleSavedCapture(result: CaptureSavedResult) {
-    appendMessage('assistant', formatSavedMessage(result), { capture: result })
+  function handleSavedCapture(result: CaptureSavedResult, isPrivate = false) {
+    appendMessage('assistant', formatSavedMessage(result), { capture: result, ...(isPrivate ? { private: true } : {}) })
   }
 
   // Takes back everything one capture saved: its items, then its notes (deleting a note would take that
@@ -240,20 +249,20 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
         ...(result.reason === 'out_of_scope' && sentText ? { saveAsNote: sentText } : {}),
       })
     } else if (result.intent === 'capture') {
-      handleSavedCapture(result)
+      handleSavedCapture(result, result.private)
     } else if (result.intent === 'command') {
       // An instruction to the app (create a list / a space) that was carried out: say what happened.
-      appendMessage('assistant', result.answer, { status: true, ...(result.confirm ? { confirm: result.confirm } : {}), ...(result.link ? { link: result.link } : {}) })
+      appendMessage('assistant', result.answer, { status: true, ...(result.confirm ? { confirm: result.confirm } : {}), ...(result.link ? { link: result.link } : {}), ...(result.private ? { private: true } : {}) })
       for (const what of result.changed) queryClient.invalidateQueries({ queryKey: [what] })
-      if (result.capture) handleSavedCapture(result.capture)
+      if (result.capture) handleSavedCapture(result.capture, result.private)
     } else {
-      appendMessage('assistant', result.answer, { ...(result.sources?.length ? { sources: result.sources } : {}), ...(result.documents ? { documents: result.documents } : {}) })
+      appendMessage('assistant', result.answer, { ...(result.sources?.length ? { sources: result.sources } : {}), ...(result.documents ? { documents: result.documents } : {}), ...(result.private ? { private: true } : {}), ...(result.private_matches ? { privateMatches: result.private_matches } : {}) })
     }
   }
 
   async function submitText(text: string, asNote = false, toSpace: number | null = null) {
     if (!text.trim() || isBusy) return
-    const historyForRequest = messages.map(({ role, content }) => ({ role, content }))
+    const historyForRequest = openHistory(messages, privateIds)
     if (!asNote) appendMessage('user', text) // "save it as a note" re-sends text that is already on screen
     setIsBusy(true)
     const controller = new AbortController()
@@ -400,7 +409,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
         {isEmpty && spaceName !== null && (
           <div className="flex flex-1 flex-col justify-end pb-4 lg:justify-center">
             <p className="text-xl font-semibold tracking-tight">Ask or add in {spaceName}</p>
-            <p className="mt-1.5 max-w-sm text-[0.9375rem] leading-relaxed text-text-muted">What you say here is saved in {spaceName}. Questions look here first, and it tells you if the answer came from elsewhere.</p>
+            <p className="mt-1.5 max-w-sm text-[0.9375rem] leading-relaxed text-text-muted">{noAI ? `This space is Private: what you write is filed by simple rules, and a question finds the things that have its words. No AI is asked.` : `What you say here is saved in ${spaceName}. Questions look here first, and it tells you if the answer came from elsewhere.`}</p>
           </div>
         )}
         {isEmpty && spaceName === null && (
@@ -494,7 +503,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
           {selectedInitiative && (
             <div className="mb-2 flex">
               <span className="flex items-center gap-1.5 rounded-full border border-accent/30 py-1 pr-1 pl-2.5 text-xs font-medium text-accent" style={SOLID_CHIP}>
-                Space: {selectedInitiative.name}
+                Space: {selectedInitiative.name}{noAI && ' · no AI reads it'}
                 <button
                   type="button"
                   onClick={() => setSelectedInitiativeId(null)}
@@ -558,6 +567,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
             onStop={stopRequest}
             isRecording={isRecording}
             onToggleRecord={isRecording ? voice.stop : voice.start}
+            micOff={noAI}
             isPaused={isPaused}
             onPauseRecord={voice.pause}
             onResumeRecord={voice.resume}
@@ -571,7 +581,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
             locationLoading={locationLoading}
             onToggleLocation={toggleLocation}
             onAddDocument={() => setUploading(true)}
-            onRecordMeeting={canRecordMeetings() ? () => setMeeting(true) : undefined}
+            onRecordMeeting={canRecordMeetings() && !noAI ? () => setMeeting(true) : undefined}
           />
         </div>
       )}
