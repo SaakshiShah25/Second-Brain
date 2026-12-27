@@ -88,6 +88,16 @@ def _birthdays(user_id: str, tasks: list, today: date) -> list:
     return [c for _a, c in sorted(out, key=lambda x: x[0])]
 
 
+def _papers(user_id: str, today: date, hidden) -> tuple:
+    """(a document about to lapse, the renewal to-dos it stands for)."""
+    import documents
+
+    soon = [(days, d) for days, d in documents.expiring(user_id, today) if not hidden("document", d["id"])]
+    cards = [_card("document", d["id"], documents.named(d), "Expires today" if days == 0 else f"Expires in {days} day{'s' if days != 1 else ''}" if days > 0
+                   else f"Expired {-days} day{'s' if days != -1 else ''} ago", document_id=d["id"]) for days, d in soon[:1]]
+    return cards, {d.get("renew_task_id") for _days, d in soon[:1]}
+
+
 def _said(note: dict) -> str:
     return f"{note.get('summary') or ''}\n{note.get('raw_text') or ''}"
 
@@ -158,7 +168,9 @@ def cards(user_id: str, now: Optional[datetime] = None) -> list:
 
     tasks = db.get_all_tasks_with_context(user_id, "open")
     due = [c for c in _due(tasks, today, now.hour * 60 + now.minute) if not hidden("todo", c["id"])]
-    dates = [c for c in _birthdays(user_id, tasks, today) if not hidden(c["kind"], c["id"])]
+    papers, renewals = _papers(user_id, today, hidden)
+    due = [c for c in due if c["id"] not in renewals]
+    dates = papers + [c for c in _birthdays(user_id, tasks, today) if not hidden(c["kind"], c["id"])]
     # One forgotten thing a day: a note that fits what you are doing now, or else (on alternate days) a to-do left lying.
     old = _forgotten_note(db.get_all_interactions(user_id), today, hidden)
     if not old and today.toordinal() % 2 == 0:

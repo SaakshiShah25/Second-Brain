@@ -95,11 +95,16 @@ _ENCRYPTED_TEXT_FIELDS = {
     "person_fact": ["value", "subject_name"],
     "person_pending": ["name", "payload"],
     "widget": ["title"],
+    "document": ["title", "description", "owner", "file_name", "extracted_text", "doc_type"],
+    "bundle": ["title"],
 }
 _ENCRYPTED_JSON_FIELDS = {
     "interaction": ["sentiment", "topics", "extracted_facts", "decisions", "concerns"],
     "widget": ["settings"],
     "item_log": ["value"],
+    "document": ["tags"],
+    "bundle": ["items"],
+    "task": ["link"],
 }
 
 
@@ -285,7 +290,7 @@ def reminder_time_supported() -> bool:
 
 def create_task(user_id: str, interaction_id, description, due_date=None, owner="me", due_time=None, initiative_id=None,
                 list_id=None, repeat=None, detail=None, priority=None, remind_before=None, remind_on=None,
-                remind_time=None):
+                remind_time=None, link=None):
     """One item. `interaction_id` is the note it came from, or None for an item captured on its own
     ("add Dune to my reading list"); `list_id` None means the main Tasks list."""
     row = {
@@ -303,6 +308,8 @@ def create_task(user_id: str, interaction_id, description, due_date=None, owner=
     for key, value in (("list_id", list_id), ("repeat", repeat), ("detail", detail)):
         if value:
             row[key] = value
+    if link and links_supported():
+        row["link"] = link
     # Priority and reminders need their migrations (38, 41, 45); without them the item still saves, minus these.
     if priority in ("high", "low") and task_extras_supported():
         row["priority"] = priority
@@ -969,6 +976,74 @@ def get_surfaced(user_id: str) -> list:
 def set_surfaced(user_id: str, kind: str, entity_id: int, hidden_until: Optional[str]) -> None:
     get_client().table("surfaced").upsert({"user_id": user_id, "kind": kind, "entity_id": entity_id, "hidden_until": hidden_until},
                                           on_conflict="user_id,kind,entity_id").execute()
+
+
+# ---------- Documents, checklists of them, and links on items (schema.sql section 57, documents.py, links.py) ----------
+
+_documents_seen = {"ok": False, "asked": 0.0}
+_links_seen = {"ok": False, "asked": 0.0}
+
+
+def _supported(seen: dict, table: str, column: str) -> bool:
+    """Is that column there? A yes is remembered; a no is asked again after ten minutes."""
+    if seen["ok"] or time.time() - seen["asked"] < 600:
+        return seen["ok"]
+    try:
+        get_client().table(table).select(column).limit(1).execute()
+        seen["ok"] = True
+    except Exception:
+        seen["asked"] = time.time()
+    return seen["ok"]
+
+
+def documents_supported() -> bool:
+    return _supported(_documents_seen, "document", "renew_task_id") and _supported(_links_seen, "task", "link")
+
+
+def links_supported() -> bool:
+    return _supported(_links_seen, "task", "link")
+
+
+def get_documents(user_id: str, everything: bool = False) -> list:
+    """Newest first. Files that live somewhere else (an old Drive import) are left out unless `everything`."""
+    rows = _decrypt_rows("document", _every(lambda: get_client().table("document").select("*").eq("user_id", user_id)))
+    return sorted((d for d in rows if everything or (d.get("storage_path") and not d.get("hidden"))), key=lambda d: -d["id"])
+
+
+def get_document(user_id: str, document_id: int) -> Optional[dict]:
+    rows = get_client().table("document").select("*").eq("user_id", user_id).eq("id", document_id).execute().data
+    return _decrypt_row("document", rows[0]) if rows and rows[0].get("storage_path") and not rows[0].get("hidden") else None
+
+
+def create_document(user_id: str, **fields) -> dict:
+    row = _encrypt_fields("document", {"user_id": user_id, **fields})
+    return _decrypt_row("document", get_client().table("document").insert(row).execute().data[0])
+
+
+def update_document(user_id: str, document_id: int, **fields) -> Optional[dict]:
+    rows = get_client().table("document").update(_encrypt_fields("document", fields)).eq("user_id", user_id).eq("id", document_id).execute().data
+    return _decrypt_row("document", rows[0]) if rows else None
+
+
+def delete_document(user_id: str, document_id: int) -> None:
+    get_client().table("document").delete().eq("user_id", user_id).eq("id", document_id).execute()
+
+
+def get_bundles(user_id: str) -> list:
+    return _decrypt_rows("bundle", _every(lambda: get_client().table("bundle").select("*").eq("user_id", user_id)))
+
+
+def add_bundle(user_id: str, title: str, items: list) -> dict:
+    row = _encrypt_fields("bundle", {"user_id": user_id, "title": title, "items": items})
+    return _decrypt_row("bundle", get_client().table("bundle").insert(row).execute().data[0])
+
+
+def update_bundle(user_id: str, bundle_id: int, title: str, items: list) -> None:
+    get_client().table("bundle").update(_encrypt_fields("bundle", {"title": title, "items": items})).eq("user_id", user_id).eq("id", bundle_id).execute()
+
+
+def delete_bundle(user_id: str, bundle_id: int) -> None:
+    get_client().table("bundle").delete().eq("user_id", user_id).eq("id", bundle_id).execute()
 
 
 # ---------- Web Push subscriptions (schema.sql section 36, push_notify.py) ----------

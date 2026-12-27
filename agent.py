@@ -249,7 +249,8 @@ class _Run:
 _KIND_SYNONYMS = {"note": "note", "notes": "note", "interaction": "note", "meeting": "note", "conversation": "note",
                   "task": "task", "tasks": "task", "follow-up": "task", "followup": "task", "todo": "task",
                   "item": "task", "items": "task", "list": "task", "lists": "task",
-                  "person": "person", "people": "person", "contact": "person", "contacts": "person"}
+                  "person": "person", "people": "person", "contact": "person", "contacts": "person",
+                  "document": "document", "documents": "document", "file": "document", "files": "document"}
 
 
 def _normalise_kinds(kinds) -> list:

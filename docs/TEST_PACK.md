@@ -449,3 +449,16 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 
 - **Landing top (phone):** under the "Try it free" button there is only the seat line ("Limited free spots"); the "Free to start..." and "Your notes are encrypted..." lines are no longer there (the privacy statement is in the "Yours alone" tile further down).
 - **"Sorted into the right spaces" box (phone):** the four space panels have the same small margin on top, bottom and both sides, and the same gap between them.
+
+### Documents and links (needs migration 57)
+1. You → Documents → + → Choose files: pick a photo, type "my passport", leave **Just keep it locked** on, Save. Add a second one as "mom's PAN card". Both show with a small picture and a lock.
+2. On Home type "my passport and my mom's PAN card": exactly those two files come up, ticked. **Download ZIP** gives one file holding "Passport" and "Mom's PAN card". On a phone, **Share** opens the phone's share sheet with the files.
+3. Type "renew my passport": it is saved as a to-do, not treated as a request. Ask for something you don't have ("my visa"): it says so.
+4. Open the passport → pencil → set an expiry date 12 days away: Home shows "Expires in 12 days". Do the same on a file saved with **Read and file it**: a "Renew ..." to-do appears; change the date and the to-do moves; clear it and the to-do goes.
+5. Ask "when does my passport expire?": the date, at once.
+6. Documents → New checklist → Visa documents → Save: "1 of 8", and opening it shows what is missing.
+7. Settings → App lock: set a PIN. IDs and locked files show an icon instead of the picture, and opening, sharing or downloading one asks for the PIN (good for two minutes).
+8. Paste a YouTube link in the chat: it is saved to To watch with title and picture. Paste it again: "Already on To watch". Add "Rohan said watch this": the item says "from Rohan".
+9. Ask "I have 20 minutes, what should I watch?": only links that fit.
+10. Android, installed app: YouTube → Share → MyConfía: two taps, and the title and picture are there.
+11. Settings → delete account (test account only): the files in the storage bucket are gone too.

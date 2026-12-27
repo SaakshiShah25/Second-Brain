@@ -1,3 +1,5 @@
+import type { DocumentAnswer, LinkCardData } from './documents'
+
 // Mirrors api/schemas.py + the response shapes of the FastAPI backend.
 
 export type TaskOwner = 'me' | 'them'
@@ -17,6 +19,16 @@ export interface ItemList {
 }
 
 // Every to-do and list entry is a Task (an "item").
+export interface TaskLink {
+  url: string
+  title: string
+  image: string | null
+  source: string | null
+  kind: 'watch' | 'read' | 'listen' | 'buy' | 'visit'
+  minutes: number | null
+  by: string | null
+}
+
 export interface Task {
   id: number
   interaction_id: number | null // the note it came from; null for an item captured on its own
@@ -36,6 +48,8 @@ export interface Task {
   item_list?: { id: number; name: string; emoji: string | null } | null
   repeat?: Repeat | null
   detail?: string | null
+  // A saved link (needs migration 57).
+  link?: TaskLink | null
   created_at: string
   interaction?: {
     id: number
@@ -267,7 +281,7 @@ export type CaptureResult = CaptureSavedResult
 // One item the answer relied on (agent.py) - shown as a tappable chip.
 export interface AnswerSource {
   ref: string
-  kind: 'note' | 'task' | 'person'
+  kind: 'note' | 'task' | 'person' | 'document'
   id: number
   title: string
   date: string | null
@@ -303,6 +317,9 @@ export interface ChatMessage {
   // A question the app is waiting on before doing something it can't take back ("Delete the space Work?") - shown as
   // Yes / No buttons under the message until answered.
   confirm?: ConfirmDelete
+  // Files that were asked for, and a link that was just saved.
+  documents?: DocumentAnswer
+  link?: LinkCardData
 }
 
 export interface ConfirmDelete {
@@ -319,7 +336,7 @@ export interface ConfirmDelete {
 // docstring.
 
 export type ChatCaptureResult = { intent: 'capture' } & CaptureResult
-export type ChatAskResult = { intent: 'ask' } & AskResult
+export type ChatAskResult = { intent: 'ask'; documents?: DocumentAnswer } & AskResult
 export interface ChatBlockedResult {
   intent: 'blocked'
   status: 'answered'
@@ -335,6 +352,7 @@ export interface ChatCommandResult {
   changed: ('lists' | 'initiatives' | 'boards')[]
   capture?: CaptureSavedResult
   confirm?: ConfirmDelete
+  link?: LinkCardData
 }
 export type ChatResult = ChatCaptureResult | ChatAskResult | ChatBlockedResult | ChatCommandResult
 

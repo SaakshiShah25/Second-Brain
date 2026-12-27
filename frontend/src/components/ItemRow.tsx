@@ -7,6 +7,7 @@ import { bellLabel, reminderComing } from '../lib/dueReminder'
 import { PRIORITIES, priorityOf } from '../lib/taskOptions'
 import { remindedOnly, timeSlot, timeToday } from '../lib/timeline'
 import ConfirmDialog from './ConfirmDialog'
+import { linkFacts } from './LinkCard'
 import SwipeToRemove from './SwipeToRemove'
 import DueReminderSheet from './DueReminderSheet'
 
@@ -81,6 +82,11 @@ export default function ItemRow({
       <span key="r" className="flex flex-shrink-0 items-center gap-1 whitespace-nowrap">
         <RepeatIcon size={12} strokeWidth={2.2} />
         {repeatLabel(task.repeat)}
+      </span>
+    ) : null,
+    task.link && linkFacts(task.link) ? (
+      <span key="k" className="min-w-0 truncate">
+        {linkFacts(task.link)}
       </span>
     ) : null,
     showList && list ? (

@@ -44,7 +44,11 @@ We collect the account information you provide at signup (email), the content yo
 
 When a note mentions someone in your life, the App keeps a page for them: their name, which notes and to-dos involve them, and lasting details you wrote (such as their family, work or likes). Only you can see it, and you can edit or delete any of it.
 
-**Please don't log anything you wouldn't want shared with our AI providers.** As described in Section 5, the content you enter is sent to Groq and Cohere to extract information, answer your questions, and power search - this is necessary for the App to work, and applies to everything you log, not just what you mark as sensitive. Avoid entering things like government ID numbers, passwords, financial account details, or other highly sensitive information you wouldn't want processed by a third-party AI service.
+**Please don't log anything you wouldn't want shared with our AI providers.** As described in Section 5, the content you enter is sent to Groq and Cohere to extract information, answer your questions, and power search - this is necessary for the App to work, and applies to everything you log, not just what you mark as sensitive. Avoid typing into notes or questions things like government ID numbers, passwords, financial account details, or other highly sensitive information you wouldn't want processed by a third-party AI service.
+
+**Documents are different.** Files you add under Documents are encrypted before they are stored and can be opened only from your account. For each file you choose. "Just keep it locked" means the file, its name and its details are never sent to any AI provider. "Read and file it" means the file's contents may be sent to an AI provider (Groq, or Google Gemini on a paid plan) once, to name it and find its dates, and its name and a short summary with ID numbers masked can then be used to answer your questions.
+
+When you save a link, our server opens that page to read its title and picture. The site sees our server, not you.
 
 You can request deletion of your account and associated data at any time, from Settings inside the App or, if you can't log in, from [/account-deletion](/account-deletion) - no login required.
 

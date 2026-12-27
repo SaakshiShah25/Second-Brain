@@ -16,6 +16,7 @@ import CategorySheet from './CategorySheet'
 import DueReminderSheet from './DueReminderSheet'
 import { PriorityMark, priorityOptionStyle } from './TaskOptions'
 import ConfirmDialog from './ConfirmDialog'
+import { linkFacts, LinkPicture, OpenLink } from './LinkCard'
 import Sheet from './Sheet'
 import SheetStatusClose from './SheetStatusClose'
 import { toast } from './Toast'
@@ -113,6 +114,15 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
         </div>
         <p className="mb-1 text-lg leading-snug font-semibold">{task.description}</p>
         <p className="mb-4 text-[0.9375rem] text-text-muted">{meta.join(' · ')}</p>
+        {task.link && (
+          <div className="mb-4 flex items-center gap-3 rounded-2xl border border-border p-3">
+            <LinkPicture src={task.link.image} className="h-16 w-24 flex-shrink-0 rounded-xl" />
+            <div className="min-w-0 flex-1">
+              <p className="mb-1.5 truncate text-[0.8125rem] text-text-muted">{linkFacts(task.link)}</p>
+              <OpenLink url={task.link.url} kind={task.link.kind} />
+            </div>
+          </div>
+        )}
         {task.detail && !editing && <p className="mb-4 whitespace-pre-wrap text-[0.9375rem] leading-relaxed">{task.detail}</p>}
 
         {/* A list entry has neither: it is just on the list (tick it, or not). */}

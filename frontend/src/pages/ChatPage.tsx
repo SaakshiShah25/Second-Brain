@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, CalendarDays, ChevronLeft, Eraser, ListTodo, MapPin, MessageCircleQuestion, Mic, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useChat } from '../api/chat'
 import { useRatingPrompt } from '../api/feedback'
 import { api, ApiError } from '../api/client'
@@ -18,6 +18,7 @@ import ChatBubble from '../components/chat/ChatBubble'
 import TypingIndicator from '../components/chat/TypingIndicator'
 import ChatInput, { type ChatInputHandle } from '../components/chat/ChatInput'
 import RatingCard from '../components/RatingCard'
+import UploadSheet from '../components/documents/UploadSheet'
 import ReportSheet from '../components/ReportSheet'
 import { useChatSession } from '../chat/ChatSessionContext'
 import { deleteCapture } from '../lib/undoCapture'
@@ -98,7 +99,9 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
   const { data: now } = useNow()
   const nowCount = spaceId === null ? now?.cards.length ?? 0 : 0
   const [showNow, setShowNow] = useState(false)
-  const [inputText, setInputText] = useState('')
+  const { state: handed } = useLocation() as { state: { draft?: string } | null }
+  const [inputText, setInputText] = useState(handed?.draft ?? '') // words shared from another app (SharePage)
+  const [uploading, setUploading] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
   const [stage, setStage] = useState<string | null>(null)
   const [selectedInitiativeId, setSelectedInitiativeId] = useState<number | null>(null)
@@ -236,11 +239,11 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
       handleSavedCapture(result)
     } else if (result.intent === 'command') {
       // An instruction to the app (create a list / a space) that was carried out: say what happened.
-      appendMessage('assistant', result.answer, { status: true, ...(result.confirm ? { confirm: result.confirm } : {}) })
+      appendMessage('assistant', result.answer, { status: true, ...(result.confirm ? { confirm: result.confirm } : {}), ...(result.link ? { link: result.link } : {}) })
       for (const what of result.changed) queryClient.invalidateQueries({ queryKey: [what] })
       if (result.capture) handleSavedCapture(result.capture)
     } else {
-      appendMessage('assistant', result.answer, result.sources?.length ? { sources: result.sources } : {})
+      appendMessage('assistant', result.answer, { ...(result.sources?.length ? { sources: result.sources } : {}), ...(result.documents ? { documents: result.documents } : {}) })
     }
   }
 
@@ -420,7 +423,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
             {/* A ruled line with the date in the accent colour: clearly a divider, not one more message bubble. It stays at
                 the top while that day scrolls under it. (Inset on a laptop to leave the clear-chat button free.) */}
             {day.label && (
-              <h2 className="pointer-events-none sticky top-[3.25rem] z-30 flex items-center gap-3 bg-bg py-1.5 lg:top-3 lg:mx-12">
+              <h2 className={`pointer-events-none sticky top-[3.25rem] z-30 flex items-center gap-3 bg-bg py-1.5 lg:top-3 ${nowCount > 0 ? 'lg:mx-28' : 'lg:mx-12'}`}>
                 <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-transparent to-accent/50" />
                 <span className="flex items-center gap-1.5 whitespace-nowrap text-[0.75rem] font-bold uppercase tracking-[0.09em] text-accent">
                   <CalendarDays size={13} strokeWidth={2.4} />
@@ -548,6 +551,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
             locationAttached={pendingLocation !== null}
             locationLoading={locationLoading}
             onToggleLocation={toggleLocation}
+            onAddDocument={() => setUploading(true)}
           />
         </div>
       )}
@@ -557,6 +561,8 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
           <NowCards />
         </Sheet>
       )}
+
+      {uploading && <UploadSheet spaceId={spaceId} onClose={() => setUploading(false)} />}
 
       {reporting && <ReportSheet about={reporting.about} reply={reporting.reply} initialTag={reporting.tag} onClose={() => setReporting(null)} />}
 

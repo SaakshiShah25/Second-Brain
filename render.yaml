@@ -60,6 +60,9 @@ services:
         value: "off"
       # Second AI provider for note extraction (nvidia_client.py): used when Groq's free budget for the
       # extraction model is used up. On whenever the key is set; NVIDIA_FALLBACK=off turns it off.
+      # Optional: a PAID Gemini key, for reading photos and PDFs people choose to have read (documents.py). Never a free one.
+      - key: DOCUMENT_AI_KEY
+        sync: false
       - key: NVIDIA_API_KEY
         sync: false
       # Observability (observability.py, api/routers/admin.py): every alert

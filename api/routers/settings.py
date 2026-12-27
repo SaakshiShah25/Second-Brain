@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
 import db
+import documents
 import people
 from api.auth import get_current_user_id
 from api.schemas import UserPreferenceUpdate
@@ -78,6 +79,7 @@ def export_data(user_id: str = Depends(get_current_user_id)):
         "lists": clean(db.get_lists(user_id)),
         "tasks": clean(tasks),
         "people": people.export(user_id),
+        "documents": [documents.public(d) for d in db.get_documents(user_id)] if db.documents_supported() else [],
         "settings": {k: v for k, v in db.get_user_preference(user_id).items() if k not in drop},
     }
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -93,4 +95,8 @@ def delete_account(user_id: str = Depends(get_current_user_id)):
     way to pass a different id here, so this can only ever delete your
     own account. See db.delete_account() for what actually gets removed
     (everything, via cascading foreign keys - one call covers it)."""
+    try:
+        documents.remove_all_files(user_id)     # stored files don't go with the rows on their own
+    except Exception as e:
+        raise HTTPException(503, "Your files couldn't be removed just now, so nothing was deleted. Please try again in a moment.") from e
     db.delete_account(user_id)

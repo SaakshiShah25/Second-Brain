@@ -40,7 +40,7 @@ PERSON = {"id": world.USER, "aud": "authenticated", "role": "authenticated", "em
 
 def _seed() -> None:
     world.build()
-    for seen in ("_jobs_seen", "_boards_seen"):
+    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen"):
         getattr(db, seen)["ok"] = True
     family = db.get_initiative_by_name(world.USER, "Family")["id"]
     db.get_client().table("user_preference").update({"theme": "light", "font_size": "default", "terms_accepted_at": "2026-01-01T00:00:00Z",
@@ -51,6 +51,7 @@ def _seed() -> None:
             if words in crypto_utils.decrypt(t["description"]):
                 t["initiative_id"] = spaces[name]
     db.create_task(world.USER, None, "Mom's birthday", due_date=(date.today() + timedelta(days=6)).isoformat(), repeat="yearly", initiative_id=family)
+    _seed_documents(family)
     import boards
 
     card = boards.add(world.USER, family, boards.from_rules("a tracker for Dad's BP readings"))
@@ -60,6 +61,34 @@ def _seed() -> None:
     walk = boards.add(world.USER, family, {"kind": "habit", "title": "Evening walk"})
     for n in (1, 2, 3, 5):
         db.add_item_log(world.USER, walk["id"], [1], (date.today() - timedelta(days=n)).isoformat())
+
+
+def _seed_documents(family: int) -> None:
+    """Made-up papers, with plain drawn pictures, and two saved links (nothing is fetched)."""
+    import io
+
+    import documents
+    from PIL import Image, ImageDraw
+
+    def paper(title: str, color: str) -> bytes:
+        img = Image.new("RGB", (900, 600), color)
+        draw = ImageDraw.Draw(img)
+        draw.rectangle((40, 40, 860, 560), outline="white", width=6)
+        draw.text((80, 80), title, fill="white", font_size=54)
+        draw.text((80, 480), "SAMPLE - NOT A REAL DOCUMENT", fill="white", font_size=34)
+        out = io.BytesIO()
+        img.save(out, "JPEG")
+        return out.getvalue()
+
+    for words, color, locked, days in (("my passport", "#1e3a5f", True, 20), ("mom's PAN card", "#5b7f95", True, None), ("my PAN card", "#5b7f95", True, None),
+                                       ("my driving licence", "#7a5c3e", False, 900), ("health insurance", "#2f6f5e", False, 45), ("mom's passport", "#1e3a5f", True, 1500)):
+        doc = documents.add(world.USER, paper(words.upper(), color), "image/jpeg", "IMG_4021.jpg", words, locked, family if "mom" in words else None)
+        if days:
+            documents.update(world.USER, doc, {"expiry_date": (date.today() + timedelta(days=days)).isoformat()})
+    watch = db.create_list(world.USER, "To watch", "🎬", initiative_id=family)
+    for title, source, minutes, by in (("How to rest and reset", "YouTube", 13, "Rohan"), ("A slow walk through Kyoto", "YouTube", 48, None)):
+        db.create_task(world.USER, None, title, list_id=watch["id"], initiative_id=family, link={
+            "url": "https://example.com/" + title.replace(" ", "-").lower(), "title": title, "image": None, "source": source, "kind": "watch", "minutes": minutes, "by": by})
 
 
 def _token() -> str:

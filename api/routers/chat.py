@@ -32,7 +32,9 @@ import agent
 import boards
 import commands
 import db
+import documents
 import intent
+import links
 import llm_budget
 import observability
 import moderation
@@ -113,6 +115,42 @@ def _log_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
         return None
     return {"intent": "command", "status": "answered", "changed": ["boards"], "space_id": done["card"].get("initiative_id"), "list_name": None,
             "answer": done["text"], "logged": {"log_id": done["log_id"], "card": done["card"]["title"]}}
+
+
+def _document_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """"My passport and my mom's PAN card" brings up the files themselves (documents.request), by rules."""
+    if body.as_note or body.save_only:
+        return None
+    try:
+        found = documents.request(user_id, body.text)
+    except Exception as e:  # noqa: BLE001 - then it is an ordinary message
+        print(f"[warn] couldn't look for documents: {type(e).__name__}")
+        return None
+    return {"intent": "ask", "status": "answered", "answer": found.pop("answer"), "sources": [], "documents": found} if found else None
+
+
+def _link_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """A pasted link, with or without a few words, goes on its list (links.save)."""
+    if body.as_note or not links.is_link_message(body.text) or not db.links_supported():
+        return None
+    try:
+        done = links.save(user_id, body.text, body.initiative_id or body.space_id)
+    except Exception as e:  # noqa: BLE001 - then it is saved as an ordinary note
+        print(f"[warn] couldn't save the link: {type(e).__name__}")
+        return None
+    if not done:
+        return None
+    said = links.saved_reply(done)
+    return {"intent": "command", "status": "answered", "changed": ["lists"], "answer": said["answer"], "link": {**said["link"], "known": done["known"]},
+            "space_id": done["task"].get("initiative_id"), "list_name": done["list"]}
+
+
+def _without_ai(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """What rules can do on their own, before any model is asked anything."""
+    for attempt in (_link_reply, _document_reply, _quick_reply, _log_reply):
+        if done := attempt(user_id, body):
+            return done
+    return None
 
 
 def _smalltalk_reply(text: str) -> dict:
@@ -251,7 +289,7 @@ async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_c
     # A greeting is not a note ("Hi ssup" used to be saved under Others): answered at once, nothing saved, no model called.
     if not body.as_note and (hello := intent.smalltalk_reply(body.text)):
         return _smalltalk_reply(hello)
-    if quick := await run_in_threadpool(_quick_reply, user_id, body) or await run_in_threadpool(_log_reply, user_id, body):
+    if quick := await run_in_threadpool(_without_ai, user_id, body):
         return quick
     with step("moderation"):
         moderation_result = await run_in_threadpool(moderation.check, body.text)
@@ -340,7 +378,7 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
         if not body.as_note and (hello := intent.smalltalk_reply(body.text)):
             await queue.put(("result", _smalltalk_reply(hello)))
             return
-        if quick := await run_in_threadpool(_quick_reply, user_id, body) or await run_in_threadpool(_log_reply, user_id, body):
+        if quick := await run_in_threadpool(_without_ai, user_id, body):
             await queue.put(("result", quick))
             return
         await push_stage("moderating")

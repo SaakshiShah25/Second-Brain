@@ -2,15 +2,17 @@ import { useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useNavigate } from 'react-router-dom'
-import { Check, Flag, ListChecks, NotebookText, UserRound } from 'lucide-react'
+import { Check, FileText, Flag, ListChecks, NotebookText, UserRound } from 'lucide-react'
 import { useTasks, useUpdateTaskStatus } from '../../api/tasks'
 import type { AnswerSource, CaptureSavedResult, ChatMessage } from '../../api/types'
 import { friendlyDate } from '../../lib/dates'
 import CopyButton from '../CopyButton'
+import DocumentPicks from '../documents/DocumentPicks'
+import LinkCard from '../LinkCard'
 import { useOpenSpace } from '../../lib/useOpenSpace'
 import CaptureReply from './CaptureReply'
 
-const SOURCE_ICON = { note: NotebookText, task: ListChecks, person: UserRound }
+const SOURCE_ICON = { note: NotebookText, task: ListChecks, person: UserRound, document: FileText }
 
 
 // Where a tap on a source chip goes: a list entry or a note opens in its own space (Lists / Notes part), where it is stored;
@@ -19,6 +21,7 @@ export function Sources({ sources }: { sources: AnswerSource[] }) {
   const navigate = useNavigate()
   const openSpace = useOpenSpace()
   const go = (s: AnswerSource) => {
+    if (s.kind === 'document') return navigate(`/documents?open=${s.id}`)
     if (s.kind === 'person') return navigate(`/people/${s.id}`)
     if (s.kind === 'task' && s.in_list && s.space_id !== undefined) return openSpace(s.space_id ?? null, 'lists')
     if (s.kind === 'task') return navigate(`/today?open=${s.id}`)
@@ -160,6 +163,8 @@ export default function ChatBubble({
           Save it as a note instead
         </button>
       )}
+      {message.documents && message.documents.groups.length > 0 && <DocumentPicks groups={message.documents.groups} />}
+      {message.link && <LinkCard link={message.link} askWhy={!message.link.known} />}
       {message.sources && message.sources.length > 0 && <Sources sources={message.sources} />}
       {!message.status && (
         <div className="-ml-1.5 mt-1 flex items-center gap-1">

@@ -26,7 +26,7 @@ import TermsTextModal from './TermsTextModal'
 const SUMMARY_POINTS: { icon: typeof FileText; text: string }[] = [
   { icon: FileText, text: 'Confía logs your notes and tasks, and lets you ask questions about what you\'ve recorded.' },
   { icon: ShieldOff, text: 'What you log is sent to Groq and Cohere to process it, and stored via Supabase - never used to train AI models, sold, or used for advertising.' },
-  { icon: TriangleAlert, text: 'Avoid logging highly sensitive info (IDs, passwords, financial details) - it is processed by third-party AI.' },
+  { icon: TriangleAlert, text: 'Don\'t type passwords or ID numbers into notes - third-party AI processes them. To keep an ID, add it under Documents and choose "Just keep it locked": no AI sees it.' },
   { icon: UserCheck, text: 'You own your content. AI-generated answers can be wrong - verify anything important.' },
   { icon: Trash2, text: 'Delete your account and everything in it anytime, from Settings.' },
 ]

@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, AtSign, Loader2, MapPin, Mic, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
+import { ArrowUp, AtSign, FilePlus2, Loader2, MapPin, Mic, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
 import CategoryBubbles from '../CategoryBubbles'
 import VoiceAlert from './VoiceAlert'
 import type { VoiceProblem } from '../../lib/useVoiceInput'
@@ -39,6 +39,8 @@ interface ChatInputProps {
   locationAttached?: boolean
   locationLoading?: boolean
   onToggleLocation?: () => void
+  // "Add a document or photo" in the + menu.
+  onAddDocument?: () => void
   // Space (initiative) for the next note: undefined `onSelectInitiative` hides the option.
   initiatives?: Initiative[]
   selectedInitiativeId?: number | null
@@ -79,6 +81,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
     locationAttached = false,
     locationLoading = false,
     onToggleLocation,
+    onAddDocument,
     initiatives = [],
     selectedInitiativeId = null,
     onSelectInitiative,
@@ -431,8 +434,20 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
       </div>
 
       {attachOpen && (
-        <Sheet onClose={() => setAttachOpen(false)} title="Add details to your note">
-          <ListGroup>
+        <Sheet onClose={() => setAttachOpen(false)} title="Add">
+          <ListGroup footer="Paste a link in the box to save it to your list.">
+            {onAddDocument && (
+              <ListRow
+                icon={FilePlus2}
+                label="A document or photo"
+                detail="Your passport, a bill, a ticket. Locked away, and easy to ask for."
+                chevron
+                onClick={() => {
+                  setAttachOpen(false)
+                  onAddDocument()
+                }}
+              />
+            )}
             {onToggleLocation && (
               <ListRow
                 icon={MapPin}

@@ -36,7 +36,7 @@ import embeddings
 import observability
 import wording
 
-KINDS = ("note", "task", "person")
+KINDS = ("note", "task", "person", "document")
 
 
 # ---------------------------------------------------------------- chunk text
@@ -84,6 +84,8 @@ def _task_chunk(t: dict, involved: list = None) -> dict:
         head + when + (f", repeats {t['repeat']}" if t.get("repeat") else ""),
         t.get("description", ""),
         t.get("detail") or "",
+        _join("Link", [str(x) for x in ((t.get("link") or {}).get("source"), f"{t['link']['minutes']} minutes" if (t.get("link") or {}).get("minutes") else "",
+                                        f"suggested by {t['link']['by']}" if (t.get("link") or {}).get("by") else "") if x]),
         _who(involved),
         f"From a note on {inter.get('date')}: {inter.get('summary') or ''}" if inter else "",
     ] if p)
@@ -107,6 +109,18 @@ def _person_chunk(p: dict, facts: list) -> dict:
     ] if x)
     return {"kind": "person", "entity_id": p["id"], "title": title, "text": text, "item_date": None,
             "person_ids": [p["id"]], "initiative_id": None, "meta": {}}
+
+
+def _document_chunk(d: dict) -> dict:
+    """Only files the person asked to have read. The text is a short digest with ID numbers already masked (documents.py)."""
+    import documents
+
+    title = documents.named(d)
+    text = "\n".join(x for x in [
+        f"Document: {title}", f"Category: {d['category']}", d.get("description") or "", _join("Tags", d.get("tags")),
+        f"Valid until {d['expiry_date']}" if d.get("expiry_date") else "", f"What it says: {d['extracted_text']}" if d.get("extracted_text") else ""] if x)
+    return {"kind": "document", "entity_id": d["id"], "title": title, "text": text, "item_date": d.get("issue_date"),
+            "person_ids": [d["person_id"]] if d.get("person_id") else [], "initiative_id": d.get("initiative_id"), "meta": {}}
 
 
 def _people_links(user_id: str, wanted: Optional[dict] = None) -> tuple:
@@ -150,6 +164,9 @@ def _build(user_id: str, wanted: Optional[dict] = None) -> list:
         for f in db.get_facts(user_id, one):
             facts.setdefault(f["person_id"], []).append(f)
         chunks += [_person_chunk(p, facts.get(i, [])) for i, p in people_wanted.items()]
+    if want("document") and db.documents_supported():
+        chunks += [_document_chunk(d) for d in db.get_documents(user_id)
+                   if not d.get("locked") and (wanted is None or d["id"] in ids("document"))]
     return chunks
 
 
@@ -174,6 +191,7 @@ def prune(user_id: str) -> int:
         "note": db.get_ids(user_id, "interaction"),
         "task": db.get_ids(user_id, "task"),
         "person": db.get_ids(user_id, "person") if db.people_supported() else set(),
+        "document": {d["id"] for d in db.get_documents(user_id) if not d.get("locked")} if db.documents_supported() else set(),
     }
     stale: dict = {}
     for row in db.get_search_chunk_keys(user_id):

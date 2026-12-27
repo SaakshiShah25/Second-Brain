@@ -152,8 +152,37 @@ class _Rpc:
         return _Result(self.data)
 
 
+class _Bucket:
+    def __init__(self, files):
+        self.files = files
+
+    def upload(self, path, data, file_options=None):
+        self.files[path] = data
+
+    def download(self, path):
+        return self.files[path]
+
+    def remove(self, paths):
+        for p in paths:
+            self.files.pop(p, None)
+
+
+class _Storage:
+    """Private files, in memory. `files` is what someone with access to the storage would see."""
+
+    def __init__(self):
+        self.files: dict = {}
+
+    def get_bucket(self, _name):
+        return True
+
+    def from_(self, _name):
+        return _Bucket(self.files)
+
+
 class FakeSupabase:
     def __init__(self):
+        self.storage = _Storage()
         self.tables: dict = {}
         self.ids = itertools.count(1)
 

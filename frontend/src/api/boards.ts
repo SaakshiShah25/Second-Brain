@@ -5,7 +5,7 @@ import { todayIso } from '../lib/items'
 // A space's cards (api/routers/boards.py) and the few cards on Home. Space 0 is Others.
 
 export type CardKind =
-  | 'todos' | 'list' | 'upcoming' | 'habit' | 'counter' | 'tracker' | 'countdown' | 'notes' | 'people' | 'birthdays' | 'question'
+  | 'todos' | 'list' | 'upcoming' | 'habit' | 'counter' | 'tracker' | 'countdown' | 'notes' | 'people' | 'birthdays' | 'question' | 'documents' | 'links'
 
 export interface CardSettings {
   list_id?: number
@@ -42,13 +42,14 @@ export interface Board {
 }
 
 export interface NowCard {
-  kind: 'todo' | 'note' | 'old_todo' | 'person_date' | 'todo_date'
+  kind: 'todo' | 'note' | 'old_todo' | 'person_date' | 'todo_date' | 'document'
   id: number
   title: string
   why: string
   task_id?: number
   note_id?: number
   person_id?: number
+  document_id?: number
   forgotten?: boolean
 }
 

@@ -31,6 +31,8 @@ KINDS = {
     "notes": ("Notes", "Keeping", "full", False),
     "people": ("People", "People", "half", False),
     "birthdays": ("Birthdays", "People", "half", False),
+    "documents": ("Documents", "Keeping", "half", False),
+    "links": ("To watch", "Doing", "full", False),
     "question": ("Ask this every day", "Thinking", "full", True),
 }
 LOGGED = ("habit", "counter", "tracker")
@@ -39,11 +41,11 @@ TITLE_MAX = 40
 
 _WATER = {"kind": "counter", "title": "Water", "settings": {"goal": 8, "unit": "glasses"}}
 TEMPLATES = {
-    "family": [{"kind": "todos"}, {"kind": "birthdays"}, {"kind": "people"}, {"kind": "upcoming"}, {"kind": "notes"}],
+    "family": [{"kind": "todos"}, {"kind": "birthdays"}, {"kind": "people"}, {"kind": "documents"}, {"kind": "upcoming"}, {"kind": "notes"}],
     "health": [{"kind": "todos"}, _WATER, {"kind": "tracker", "title": "Weight", "settings": {"fields": ["Weight"], "unit": "kg"}},
                {"kind": "habit", "title": "Exercise"}, {"kind": "notes"}],
     "work": [{"kind": "todos"}, {"kind": "people"}, {"kind": "upcoming"}, {"kind": "notes"}],
-    "trip": [{"kind": "todos"}, {"kind": "list", "title": "Packing"}, {"kind": "upcoming"}, {"kind": "notes"}],
+    "trip": [{"kind": "todos"}, {"kind": "documents"}, {"kind": "list", "title": "Packing"}, {"kind": "upcoming"}, {"kind": "notes"}],
     "student": [{"kind": "todos"}, {"kind": "habit", "title": "Study"}, {"kind": "upcoming"}, {"kind": "notes"}],
 }
 _LIKE = (("family", r"famil|home|parents|kids"), ("health", r"health|fitness|gym|medical|wellness"),
@@ -144,7 +146,7 @@ def starting(user_id: str, space_id: Optional[int], can: bool = True) -> list:
     space = db.get_initiative(user_id, space_id) if space_id else None
     cards = list(TEMPLATES.get(template_for((space or {}).get("name")), [{"kind": "todos"}, {"kind": "upcoming"}, {"kind": "notes"}]))
     lists = [l for l in db.get_lists(user_id) if l.get("initiative_id") == space_id][:4]
-    cards = [c for c in cards if c["kind"] != "list"]
+    cards = [c for c in cards if c["kind"] != "list" and (c["kind"] != "documents" or db.documents_supported())]
     cards[1:1] = [{"kind": "list", "title": l["name"], "settings": {"list_id": l["id"]}} for l in lists]
     # A card that logs needs a place to log to; without the table it would be a button that does nothing.
     cards = [clean(c) for c in cards if can or c["kind"] not in LOGGED]

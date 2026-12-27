@@ -13,8 +13,10 @@ from datetime import date, timedelta
 from typing import Optional
 
 import db
+import documents
 import fact_rules
 import kinship
+import links
 import people
 import text_utils
 import wording
@@ -280,7 +282,7 @@ def answer(user_id: str, question: str, known: Optional[list] = None, space_id: 
     question = " ".join((question or "").split())
     if not question or len(question) > 160:
         return None
-    for attempt in (lambda: _about_person(_Reader(user_id, known), question), lambda: _todos(user_id, question, space_id),
+    for attempt in (lambda: documents.answer_expiry(user_id, question), lambda: links.suggest(user_id, question), lambda: _about_person(_Reader(user_id, known), question), lambda: _todos(user_id, question, space_id),
                     lambda: _a_list(user_id, question)):
         try:
             found = attempt()

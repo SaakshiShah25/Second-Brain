@@ -1,21 +1,26 @@
-import { Bell, Cake, Check, Flame, Hourglass, LineChart, ListChecks, ListTodo, MessageCircleQuestion, NotebookText, Plus, UsersRound, type LucideIcon } from 'lucide-react'
+import { Bell, Cake, Check, Clapperboard, Flame, FolderLock, Hourglass, LineChart, ListChecks, ListTodo, MessageCircleQuestion, NotebookText, Plus, UsersRound, type LucideIcon } from 'lucide-react'
 import { useLogOnCard, type BoardCard, type CardKind } from '../../api/boards'
+import { useDocuments } from '../../api/documents'
 import { usePeople } from '../../api/people'
 import type { Task } from '../../api/types'
 import { friendlyDate, shortDate } from '../../lib/dates'
 import { notePoints } from '../../lib/initiativeFilter'
 import { byDue, isOverdue, todayIso } from '../../lib/items'
+import { docName } from '../../lib/documentShare'
+import { linkFacts, LinkPicture } from '../LinkCard'
 import type { SpaceStuff } from './BoardView'
 
 export const CARD_ICONS: Record<CardKind, LucideIcon> = {
   todos: ListTodo, list: ListChecks, upcoming: Bell, habit: Flame, counter: Plus, tracker: LineChart, countdown: Hourglass,
   notes: NotebookText, people: UsersRound, birthdays: Cake, question: MessageCircleQuestion,
+  documents: FolderLock, links: Clapperboard,
 }
 
 const openItems = (items: Task[]) => items.filter((t) => t.status === 'open')
 export const cardItems = (card: BoardCard, space: SpaceStuff): Task[] => {
   if (card.kind === 'list') return space.items.filter((t) => t.list_id === card.settings.list_id)
   if (card.kind === 'todos') return space.items.filter((t) => !t.list_id && t.repeat !== 'yearly')
+  if (card.kind === 'links') return openItems(space.items).filter((t) => t.link)
   if (card.kind === 'upcoming') return openItems(space.items).filter((t) => t.due_date && t.due_date >= todayIso()).sort(byDue)
   return []
 }
@@ -72,6 +77,7 @@ const Quiet = ({ children }: { children: React.ReactNode }) => <p className="mt-
 
 function Body({ card, space, busy, onQuick }: { card: BoardCard; space: SpaceStuff; busy: boolean; onQuick: (values: number[]) => void }) {
   const { data: people } = usePeople()
+  const { data: papers } = useDocuments()
   const s = card.settings
   const button = (label: string, on: boolean, onClick: () => void, Icon: LucideIcon) => (
     <button
@@ -196,6 +202,34 @@ function Body({ card, space, busy, onQuick }: { card: BoardCard; space: SpaceStu
       </>
     ) : (
       <Quiet>People you mention show up here.</Quiet>
+    )
+  }
+  if (card.kind === 'documents') {
+    const rows = (papers?.documents ?? []).filter((d) => (d.initiative_id ?? 0) === space.spaceId)
+    return rows.length ? (
+      <>
+        <Big>{rows.length}</Big>
+        <Quiet>{rows.slice(0, 3).map(docName).join(', ')}</Quiet>
+      </>
+    ) : (
+      <Quiet>Passports, tickets, papers. Tap to add one.</Quiet>
+    )
+  }
+  if (card.kind === 'links') {
+    const rows = cardItems(card, space).slice(0, 3)
+    if (!rows.length) return <Quiet>Paste or share a link and it waits here.</Quiet>
+    return (
+      <ul className="flex flex-col gap-2">
+        {rows.map((t) => (
+          <li key={t.id} className="flex items-center gap-2.5">
+            <LinkPicture src={t.link!.image} className="h-10 w-14 flex-shrink-0 rounded-lg" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[0.875rem] font-medium">{t.description}</span>
+              <span className="block truncate text-[0.75rem] text-text-faint">{linkFacts(t.link!)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
     )
   }
   if (card.kind === 'birthdays') {

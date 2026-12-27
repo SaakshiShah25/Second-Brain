@@ -1,9 +1,14 @@
 import { useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { useEditCard, useLogOnCard, useRemoveLog, type BoardCard } from '../../api/boards'
+import { useDocuments } from '../../api/documents'
 import { useUpdateTaskStatus } from '../../api/tasks'
 import { friendlyDate } from '../../lib/dates'
 import Button from '../Button'
+import DocThumb from '../documents/DocThumb'
+import DocumentSheet from '../documents/DocumentSheet'
+import UploadSheet from '../documents/UploadSheet'
+import { docName } from '../../lib/documentShare'
 import { Input } from '../fields'
 import ItemRow from '../ItemRow'
 import ItemSheet from '../ItemSheet'
@@ -26,7 +31,8 @@ export default function CardSheet({ card, space, onClose }: { card: BoardCard; s
       {(card.kind === 'todos' || card.kind === 'list') && (
         <QuickAdd listId={card.settings.list_id ?? null} initiativeId={space.spaceId || null} placeholder={card.kind === 'list' ? `Add to ${card.title}` : 'Add a to-do'} />
       )}
-      {!logged && card.kind !== 'countdown' && (
+      {card.kind === 'documents' && <DocumentsPart space={space} />}
+      {!logged && card.kind !== 'countdown' && card.kind !== 'documents' && (
         <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border">
           {open.map((t) => (
             <ItemRow key={t.id} task={t} compactDate swipe={false} onOpen={(x) => setTaskId(x.id)} onToggle={(x) => setStatus.mutate({ taskId: x.id, status: 'done', repeats: !!x.repeat })} />
@@ -37,6 +43,32 @@ export default function CardSheet({ card, space, onClose }: { card: BoardCard; s
       {card.kind === 'countdown' && <CountdownPart card={card} onClose={onClose} />}
       {task && <ItemSheet task={task} onClose={() => setTaskId(null)} />}
     </Sheet>
+  )
+}
+
+function DocumentsPart({ space }: { space: SpaceStuff }) {
+  const { data } = useDocuments()
+  const [openId, setOpenId] = useState<number | null>(null)
+  const [adding, setAdding] = useState(false)
+  const rows = (data?.documents ?? []).filter((d) => (d.initiative_id ?? 0) === space.spaceId)
+  const opened = rows.find((d) => d.id === openId)
+  return (
+    <>
+      <div className="mb-4 divide-y divide-border overflow-hidden rounded-2xl border border-border">
+        {rows.map((d) => (
+          <button key={d.id} type="button" onClick={() => setOpenId(d.id)} className="pressable flex w-full items-center gap-3 px-3.5 py-2.5 text-left">
+            <DocThumb doc={d} className="h-11 w-11 flex-shrink-0 rounded-xl" iconSize={20} />
+            <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium">{docName(d)}</span>
+          </button>
+        ))}
+        {rows.length === 0 && <p className="px-4 py-6 text-center text-[0.9375rem] text-text-muted">No documents in this space yet.</p>}
+      </div>
+      <Button variant="primary" block onClick={() => setAdding(true)}>
+        <Plus size={18} strokeWidth={2.3} /> Add a document
+      </Button>
+      {opened && <DocumentSheet doc={opened} onClose={() => setOpenId(null)} />}
+      {adding && <UploadSheet spaceId={space.spaceId || null} onClose={() => setAdding(false)} />}
+    </>
   )
 }
 

@@ -71,6 +71,35 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     ],
   },
   {
+    title: 'Documents and links',
+    items: [
+      {
+        q: 'How do I keep a document?',
+        a: 'You → Documents → +, or the + next to the chat box. Take a photo or choose a file (up to 15 MB), say what it is (“Mom’s passport”) and save. Every file is encrypted before it is stored.',
+      },
+      {
+        q: 'How do I get it back?',
+        a: 'Ask, in the chat or in the Documents search box: “my passport and Mom’s PAN card”. The files come up ticked, and Share sends them to WhatsApp or mail, or Download gives you one ZIP.',
+      },
+      {
+        q: 'What is “Just keep it locked”?',
+        a: 'You choose for each file. Locked means no AI ever sees the file, its name or its details; MyConfía goes only by what you typed. “Read and file it” lets AI name it once and find its dates, so you can also ask about what is in it.',
+      },
+      {
+        q: 'Will it tell me before something expires?',
+        a: 'Add the expiry date to a document. A read document gets its own to-do, like “Renew passport”, with a reminder in good time (about six months for a passport). A locked one shows on Home in its last 30 days instead.',
+      },
+      {
+        q: 'What are checklists?',
+        a: 'For a visa, a home loan, rent or KYC: Documents → New checklist. It shows what you have, what is missing and what has expired. You can also just ask for “visa documents”.',
+      },
+      {
+        q: 'How do I save a link to watch or read later?',
+        a: 'Paste it in the chat box. It goes to To watch, Articles, To buy, To listen or Places to visit, with its title and picture. Add “Rohan said watch this” to remember who suggested it. On Android, with MyConfía installed, use Share → MyConfía from any app. iPhones don’t allow that for apps added from the browser, so paste the link there. Then ask “I have 20 minutes, what should I watch?”',
+      },
+    ],
+  },
+  {
     title: 'Boards',
     items: [
       {

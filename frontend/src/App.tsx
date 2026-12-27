@@ -12,6 +12,8 @@ import PersonPage from './pages/PersonPage'
 import SettingsPage from './pages/SettingsPage'
 import YouPage from './pages/YouPage'
 import MemoryPage from './pages/MemoryPage'
+import DocumentsPage from './pages/DocumentsPage'
+import SharePage from './pages/SharePage'
 import HelpPage from './pages/HelpPage'
 import AdminPage from './pages/AdminPage'
 import AccountDeletionInfoPage from './pages/AccountDeletionInfoPage'
@@ -71,6 +73,8 @@ export default function App() {
           <Route path="/spaces/:spaceId/chat" element={<SpaceChat />} />
           <Route path="/you" element={<YouPage />} />
           <Route path="/you/memory" element={<MemoryPage />} />
+          <Route path="/documents" element={<DocumentsPage />} />
+          <Route path="/share" element={<SharePage />} />
           <Route path="/people" element={<PeoplePage />} />
           <Route path="/people/:personId" element={<PersonPage />} />
           <Route path="/today" element={<TodayPage />} />
