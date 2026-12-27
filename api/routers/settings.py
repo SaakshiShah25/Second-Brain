@@ -30,7 +30,8 @@ _USAGE_MODES = {"work", "personal", "both"}
 
 @router.get("")
 def get_settings(user_id: str = Depends(get_current_user_id)):
-    return db.get_user_preference(user_id)
+    # `offline`: this server takes changes made with no internet, and takes each one once (sync.py). The phone keeps none without it.
+    return {**db.get_user_preference(user_id), "offline": db.offline_supported()}
 
 
 @router.patch("")

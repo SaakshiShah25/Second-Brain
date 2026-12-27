@@ -12,6 +12,7 @@ import LinkCard from '../LinkCard'
 import { useOpenSpace } from '../../lib/useOpenSpace'
 import CaptureReply from './CaptureReply'
 import PrivateMatches from './PrivateMatches'
+import { useOutbox } from '../../lib/outbox'
 
 const SOURCE_ICON = { note: NotebookText, task: ListChecks, person: UserRound, document: FileText }
 
@@ -106,6 +107,12 @@ function ConfirmButtons({ label, onConfirm, onDecline }: { label: string; onConf
   )
 }
 
+// Written with no internet and not sent yet. When it was taken off the queue ("Don't send"), it says that instead.
+function Waiting({ id }: { id: string }) {
+  const kept = useOutbox().some((o) => o.id === id)
+  return <p className="mt-1 mr-1 text-[0.75rem] text-text-faint">{kept ? 'On this phone. Sorted when you are back online.' : 'Not sent'}</p>
+}
+
 export default function ChatBubble({
   message,
   onSaveAsNote,
@@ -133,10 +140,11 @@ export default function ChatBubble({
     // No copy button on your own message - same as every mainstream chat
     // UI; you already have what you typed.
     return (
-      <div className="flex justify-end" style={{ animation: 'fade-in 0.2s ease-out' }}>
+      <div className="flex flex-col items-end" style={{ animation: 'fade-in 0.2s ease-out' }}>
         <div className="prose-chat max-w-[85%] rounded-[1.25rem] rounded-br-md bg-bg-hover px-4 py-2.5 text-[0.9375rem] leading-relaxed text-text">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
         </div>
+        {message.waiting && <Waiting id={message.waiting} />}
       </div>
     )
   }

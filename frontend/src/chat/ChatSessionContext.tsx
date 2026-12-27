@@ -1,6 +1,8 @@
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChatMessage } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
+import { onSorted, type Sorted } from '../lib/outbox'
+import { formatSavedMessage } from '../lib/savedMessage'
 
 // Browser-local only, deliberately not sent to the backend - this is just the visible chat transcript (bubbles), not the
 // notes and to-dos, which are saved on the server regardless of this. Kept per signed-in user, so a second account on the
@@ -17,6 +19,16 @@ interface ChatSessionContextValue {
 
 const ChatSessionContext = createContext<ChatSessionContextValue | null>(null)
 const NONE: ChatMessage[] = []
+
+// The reply to something written with no internet, once it has been sorted.
+function replyTo({ status, result, message }: Sorted): ChatMessage {
+  const base = { role: 'assistant' as const, at: new Date().toISOString() }
+  const saved = result?.intent === 'capture' ? result : result?.intent === 'command' ? result.capture : undefined
+  if (status === 'done' && saved) return { ...base, content: formatSavedMessage(saved), capture: saved, ...(result && 'private' in result && result.private ? { private: true } : {}) }
+  const content =
+    status === 'again' ? 'Saved.' : status === 'unsure' ? 'The connection dropped while this was being sorted. Look whether it is saved: the strip at the top lets you send it again.' : message ?? (result && 'answer' in result ? result.answer : 'Saved.')
+  return { ...base, content, status: true }
+}
 
 // Mounted once around the signed-in screens (App.tsx), not per page, so leaving a chat and coming back doesn't lose it.
 export function ChatSessionProvider({ children }: { children: ReactNode }) {
@@ -56,6 +68,17 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
     }
     redraw((n) => n + 1)
   }
+
+  const put = useRef(write)
+  put.current = write
+  useEffect(
+    () =>
+      onSorted((s) => {
+        if (s.op.chat === undefined) return // written in the to-do page's box, which has no conversation
+        put.current(s.op.chat, (all) => all.flatMap((m) => (m.waiting === s.op.id ? [{ ...m, waiting: undefined }, replyTo(s)] : [m])))
+      }),
+    [],
+  )
 
   return <ChatSessionContext.Provider value={{ read, write }}>{children}</ChatSessionContext.Provider>
 }

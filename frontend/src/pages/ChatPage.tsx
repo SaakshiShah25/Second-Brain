@@ -10,7 +10,7 @@ import StartMeetingSheet from '../components/meetings/StartMeetingSheet'
 import { showError } from '../lib/errorDialog'
 import { canRecordMeetings } from '../lib/meetingRecorder'
 import { upgradeShown, whenUpgraded } from '../lib/upgrade'
-import type { CapturePart, CaptureSavedResult, ChatMessage, ChatResult } from '../api/types'
+import type { CaptureSavedResult, ChatMessage, ChatResult, PeopleResponse, PersonProfile } from '../api/types'
 import ConfiaLogo from '../components/ConfiaLogo'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { ProfileButton } from '../components/PageHeader'
@@ -23,11 +23,14 @@ import ChatInput, { type ChatInputHandle } from '../components/chat/ChatInput'
 import RatingCard from '../components/RatingCard'
 import UploadSheet from '../components/documents/UploadSheet'
 import ReportSheet from '../components/ReportSheet'
+import { formatSavedMessage } from '../lib/savedMessage'
+import { answerOffline } from '../lib/offlineAnswers'
+import { looksLikeQuestion } from '../lib/outboxRules'
+import { canQueue, makeOp, queue } from '../lib/outbox'
+import { todayIso } from '../lib/items'
 import { useChatSession } from '../chat/ChatSessionContext'
 import { deleteCapture } from '../lib/undoCapture'
 import { useVoiceInput } from '../lib/useVoiceInput'
-import { dueLabel } from '../lib/dates'
-import { notePoints } from '../lib/initiativeFilter'
 import { splitLeadingMention } from '../lib/mention'
 import { isOffline } from '../lib/connection'
 import { useUsageMode } from '../lib/usageMode'
@@ -45,59 +48,10 @@ const STARTER_TINT = 'bg-accent-soft text-accent'
 // so the tint is mixed into the page colour to make an opaque one.
 const SOLID_CHIP = { background: 'color-mix(in srgb, var(--sb-accent) 14%, var(--sb-bg))' }
 
-// What to tell the user about one part of what they logged: where it was filed, its key points, then its
-// decisions, concerns and tasks (each fact is shown once - extraction keeps them from repeating).
-function formatPart(part: CapturePart, showCategory: boolean): string {
-  const lines: string[] = []
-  if (part.interaction_id == null) {
-    // Only items were saved (no note): one line each, with the list it went to.
-    return part.tasks_created.map((t) => `- ${t.list_emoji ? t.list_emoji + ' ' : ''}${t.description}${t.list_name ? ` → ${t.list_name}` : ''}`).join('\n')
-  }
-  // "Others" is named only when the message was split, so it is clear where each piece went.
-  if (part.initiative_name) lines.push(`**Space:** ${part.initiative_name}`)
-  else if (showCategory) lines.push('**Space:** Others')
-  const points = notePoints(part.summary)
-  if (points.length > 0) lines.push(points.map((p) => `- ${p}`).join('\n'))
-  if (part.decisions.length > 0) {
-    lines.push('**Decisions:**')
-    for (const d of part.decisions) lines.push(`- ${d}`)
-  }
-  if (part.concerns.length > 0) {
-    lines.push('**Concerns:**')
-    for (const c of part.concerns) lines.push(`- ${c}`)
-  }
-  if (part.tasks_created.length > 0) {
-    lines.push('**Tasks:**')
-    for (const t of part.tasks_created) {
-      lines.push(`- ${t.description}${t.due_date ? ` _(due ${dueLabel(t.due_date, t.due_time)})_` : ''}`)
-    }
-  }
-  return lines.join('\n\n')
-}
-
-function formatSavedMessage(result: CaptureSavedResult): string {
-  const split = result.parts.length > 1
-  const blocks = result.parts.map((p) => formatPart(p, split)).filter(Boolean)
-  const lines: string[] = [blocks.join('\n\n')]
-  const involved = result.people?.linked ?? []
-  if (involved.length) lines.push(`**People:** ${involved.map((p) => p.name).join(', ')}`)
-  if (result.date_warning) lines.push(`_Note: ${result.date_warning}_`)
-  for (const skipped of result.skipped_due_dates) {
-    lines.push(
-      `_Note: couldn't set a due date for "${skipped.description}" (got '${skipped.raw_due_date}') - saved without one_`,
-    )
-  }
-  if (result.maps_url) {
-    const label = result.geo_address ?? 'attached location'
-    lines.push(`**Location:** [${label}](${result.maps_url})`)
-  }
-  return lines.filter(Boolean).join('\n\n') || 'Saved.'
-}
-
 // The conversation so far goes to the AI with a question. What came out of a Private space, or went into one, stays out of it,
 // together with the message that brought it up.
 function openHistory(messages: ChatMessage[], privateIds: Set<number>) {
-  const closed = messages.map((m) => !!m.private || !!m.capture?.parts.some((p) => p.initiative_id !== null && privateIds.has(p.initiative_id)))
+  const closed = messages.map((m) => !!m.private || !!m.waiting || !!m.capture?.parts.some((p) => p.initiative_id !== null && privateIds.has(p.initiative_id)))
   return messages.filter((m, i) => !closed[i] && !(m.role === 'user' && closed[i + 1])).map(({ role, content }) => ({ role, content }))
 }
 
@@ -262,8 +216,40 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
     }
   }
 
+  // No internet: a question is answered from what is on this phone, anything else is kept here and sorted when it is back.
+  async function submitOffline(text: string, asNote: boolean, toSpace: number | null) {
+    if (!canQueue()) {
+      appendMessage('assistant', "You're offline, so that wasn't sent. Your message is still in the box - send it once you're back online.", { status: true })
+      setInputText((cur) => cur || text)
+      return
+    }
+    const space = toSpace ?? selectedInitiativeId
+    if (!asNote && looksLikeQuestion(text)) {
+      const on = {
+        tasks: savedTasks?.tasks ?? [], notes: savedNotes ?? [], spaces: initiativeList,
+        people: queryClient.getQueryData<PeopleResponse>(['people'])?.people ?? [],
+        profiles: queryClient.getQueriesData<PersonProfile>({ queryKey: ['people'] }).flatMap(([, p]) => (p?.person && p.facts ? [p] : [])),
+      }
+      appendMessage('user', text, { private: true })
+      appendMessage('assistant', answerOffline(text, on, todayIso(), spaceId ?? toSpace), { status: true, private: true, saveAsNote: text })
+      return
+    }
+    const op = makeOp('message', text, { text, initiative_id: space, space_id: spaceId || null, as_note: asNote, geo_lat: pendingLocation?.lat ?? null, geo_lng: pendingLocation?.lng ?? null }, { chat: spaceId })
+    try {
+      await queue(op)
+    } catch {
+      appendMessage('assistant', "That couldn't be kept on this phone. Your message is still in the box - send it once you're back online.", { status: true })
+      setInputText((cur) => cur || text)
+      return
+    }
+    appendMessage('user', text, { waiting: op.id })
+    setPendingLocation(null)
+    setSelectedInitiativeId(null)
+  }
+
   async function submitText(text: string, asNote = false, toSpace: number | null = null) {
     if (!text.trim() || isBusy) return
+    if (isOffline()) return submitOffline(text, asNote, toSpace)
     const historyForRequest = openHistory(messages, privateIds)
     if (!asNote) appendMessage('user', text) // "save it as a note" re-sends text that is already on screen
     setIsBusy(true)
@@ -538,11 +524,6 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
             value={inputText}
             onChange={setInputText}
             onSend={() => {
-              if (isOffline()) {
-                // Nothing to send it with: keep the text in the box so it isn't lost.
-                appendMessage('assistant', "You're offline, so that wasn't sent. Your message is still in the box - send it once you're back online.", { status: true })
-                return
-              }
               // "@Work call the bank" typed out in full: filed straight into that space.
               const mention = splitLeadingMention(inputText, initiativeList)
               if (mention) {

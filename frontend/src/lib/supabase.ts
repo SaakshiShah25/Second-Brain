@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type Session } from '@supabase/supabase-js'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -75,6 +75,18 @@ const sessionStorageBackup = {
 export const supabase = createClient(url, anonKey, {
   auth: { storage: sessionStorageBackup, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 })
+
+/** The sign-in kept on this phone, as it is, even when it has run out and there is no internet to renew it with. Only for showing who
+ *  is signed in: every request still asks for a good one. */
+export async function keptSession(): Promise<Session | null> {
+  try {
+    const kept = await sessionStorageBackup.getItem(`sb-${new URL(url).hostname.split('.')[0]}-auth-token`)
+    const session = kept ? (JSON.parse(kept) as Session) : null
+    return session?.user?.id && session.refresh_token ? session : null
+  } catch {
+    return null
+  }
+}
 
 // Ask the browser not to clear this app's storage under pressure (honoured by installed apps).
 void navigator.storage?.persist?.().catch(() => {})

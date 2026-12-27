@@ -13,9 +13,28 @@ out of the LLM is validated here before use; invalid ones become None
 whole operation.
 """
 
+import contextvars
 import re
+from contextlib import contextmanager
 from datetime import date, timedelta
 from typing import Optional
+
+# A message written offline yesterday and sent today: "tomorrow" in it means tomorrow from yesterday (sync.py).
+_written: contextvars.ContextVar = contextvars.ContextVar("written_on", default=None)
+
+
+@contextmanager
+def written_on(day: date):
+    token = _written.set(day)
+    try:
+        yield
+    finally:
+        _written.reset(token)
+
+
+def day_written() -> date:
+    """The day the words being read were written: today, unless they waited on a phone."""
+    return _written.get() or date.today()
 
 
 def to_valid_date(value) -> Optional[str]:
@@ -67,7 +86,7 @@ CALENDAR_DATE = re.compile(
 def calendar_dates(text, today: date = None) -> list:
     """The dates written out in `text` ("18 May", "May 18th, 2027") as ISO dates, in order. Without a year it is the next one to
     come: "18 May" said in December is next May."""
-    today = today or date.today()
+    today = today or day_written()
     out = []
     for m in CALENDAR_DATE.finditer(str(text or "")):
         day, month = int(m["d1"] or m["d2"]), _MONTH_NAMES[(m["m1"] or m["m2"]).lower()]
@@ -108,7 +127,7 @@ def resolve_relative_phrase(phrase, reference_date: date = None) -> Optional[str
     weekday).
     """
     if reference_date is None:
-        reference_date = date.today()
+        reference_date = day_written()
 
     already_absolute = to_valid_date(phrase)
     if already_absolute:
@@ -273,7 +292,7 @@ def _step(d: date, repeat: str, anchor_day: int, anchor_month: int) -> date:
 def first_occurrence(due_date, repeat, today: date = None) -> Optional[str]:
     """The first occurrence on or after today for a NEW repeating item - "Mom's birthday,
     14 March" said in November is next March, not this past one. Non-repeating: unchanged."""
-    today = today or date.today()
+    today = today or day_written()
     if not due_date or not repeat:
         return due_date
     d = date.fromisoformat(due_date)

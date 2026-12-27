@@ -212,7 +212,7 @@ export default function SettingsPage() {
           onConfirm={() => {
             deleteAccount.mutate(undefined, {
               onSuccess: async () => {
-                await signOut()
+                await signOut(true)
                 navigate('/login', { replace: true })
               },
               onError: () => setConfirmingDelete(false),

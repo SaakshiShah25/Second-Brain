@@ -44,7 +44,7 @@ PERSON = {"id": world.USER, "aud": "authenticated", "role": "authenticated", "em
 
 def _seed() -> None:
     world.build()
-    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen", "_meetings_seen", "_connections_seen", "_google_seen", "_sharing_seen", "_private_seen"):
+    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen", "_meetings_seen", "_connections_seen", "_google_seen", "_sharing_seen", "_private_seen", "_offline_seen"):
         getattr(db, seen)["ok"] = True
     family = db.get_initiative_by_name(world.USER, "Family")["id"]
     db.get_client().table("user_preference").update({"theme": "light", "font_size": "default", "terms_accepted_at": "2026-01-01T00:00:00Z",

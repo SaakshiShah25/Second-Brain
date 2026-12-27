@@ -6,6 +6,7 @@ import Toaster from './Toast'
 import UpgradeGate from './UpgradeGate'
 import MeetingBar from './meetings/MeetingBar'
 import ConnectionBanner from './ConnectionBanner'
+import OutboxStrip from './OutboxStrip'
 import { syncReminders } from '../lib/push'
 import NotificationPrompt from './NotificationPrompt'
 import AlarmOverlay from './AlarmOverlay'
@@ -334,6 +335,7 @@ export default function Layout() {
       </aside>
       <div className="pt-safe relative mx-auto flex h-dvh max-w-[480px] flex-col bg-bg min-[481px]:border-x min-[481px]:border-border lg:max-w-none lg:min-w-0 lg:flex-1 lg:border-x-0">
         <ConnectionBanner />
+        <OutboxStrip />
         <MeetingBar />
         <main id="app-scroll" className="flex-1 overflow-y-auto overscroll-contain">
           <div className={`mx-auto flex min-h-full w-full flex-col px-4 pt-2 pb-6 lg:pt-6 ${WIDE.some((re) => re.test(pathname)) ? 'lg:max-w-7xl lg:px-8' : 'lg:max-w-3xl'}`}>

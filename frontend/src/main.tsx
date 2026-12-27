@@ -7,6 +7,8 @@ import App from './App'
 import './lib/install'
 import { installErrorReporting } from './lib/errorReporting'
 import ErrorDialog from './components/ErrorDialog'
+import OfflineGate from './components/OfflineGate'
+import { reportUnreachable } from './lib/connection'
 import { showError } from './lib/errorDialog'
 import './styles/index.css'
 
@@ -21,7 +23,8 @@ import './styles/index.css'
 // response (and any failure) is deliberately ignored, this is a
 // best-effort warm-up the app never depends on succeeding.
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
-fetch(`${API_BASE_URL}/api/health`).catch(() => {})
+// No answer at all: the app knows from the first moment that it has to manage with what is on this phone.
+fetch(`${API_BASE_URL}/api/health`).catch(reportUnreachable)
 
 installErrorReporting()
 
@@ -32,7 +35,8 @@ installErrorReporting()
 // Reads wait quietly while offline and refresh themselves on reconnect (the default). A change
 // (tick a task, save a note) fails right away with a clear message instead of hanging.
 const queryClient = new QueryClient({
-  defaultOptions: { mutations: { networkMode: 'always' } },
+  // Loaded once, kept while the app is open: it is also the copy for when there is no internet (lib/offline.ts).
+  defaultOptions: { mutations: { networkMode: 'always' }, queries: { gcTime: 24 * 60 * 60_000 } },
   mutationCache: new MutationCache({
     onError: (error, _vars, _ctx, mutation) => {
       if (mutation.meta?.handlesOwnErrors) return
@@ -51,13 +55,15 @@ const queryClient = new QueryClient({
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AuthProvider>
-      <QueryClientProvider client={queryClient}>
-        <BrowserRouter>
-          <App />
-          <ErrorDialog />
-        </BrowserRouter>
-      </QueryClientProvider>
-    </AuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <OfflineGate>
+          <BrowserRouter>
+            <App />
+            <ErrorDialog />
+          </BrowserRouter>
+        </OfflineGate>
+      </AuthProvider>
+    </QueryClientProvider>
   </StrictMode>,
 )

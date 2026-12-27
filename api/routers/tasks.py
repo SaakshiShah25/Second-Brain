@@ -85,7 +85,7 @@ def create_task(body: TaskCreate, user_id: str = Depends(get_current_user_id)):
         raise HTTPException(400, "due_date must be YYYY-MM-DD")
     repeat = _valid_repeat(body.repeat)
     due_time = date_utils.to_valid_time(body.due_time) if body.due_time else None
-    due_date = body.due_date or (date.today().isoformat() if (due_time or repeat) else None)
+    due_date = body.due_date or (date_utils.day_written().isoformat() if (due_time or repeat) else None)
     task_id = db.create_task(user_id, None, text, due_date=due_date, due_time=due_time,
                              list_id=body.list_id, repeat=repeat, initiative_id=space)
     search_index.enqueue(user_id, "task", [task_id])

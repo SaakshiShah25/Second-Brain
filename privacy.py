@@ -114,7 +114,7 @@ def _todo(line: str, today: date) -> Optional[dict]:
 
 def read(text: str, list_names: list, today: Optional[date] = None) -> dict:
     """What extraction.extract_info would give, made by rules: list entries, to-dos, and everything else as the note it is."""
-    today = today or date.today()
+    today = today or date_utils.day_written()
     todos, rest = [], []
     for line in (text or "").splitlines():
         line = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s+", "", line).rstrip()

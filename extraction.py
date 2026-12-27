@@ -16,7 +16,7 @@ import gemini_client
 import llm_chain
 import text_utils
 import wording
-from date_utils import CALENDAR_DATE, calendar_dates, to_valid_date
+from date_utils import CALENDAR_DATE, calendar_dates, day_written, to_valid_date
 from groq import RateLimitError
 
 
@@ -499,7 +499,7 @@ def extract_info(raw_text: str, reference_date: date = None, initiative_names: l
     """
 
     if reference_date is None:
-        reference_date = date.today()
+        reference_date = day_written()
 
     if _is_short(raw_text):
         short = _read_short(raw_text, reference_date, initiative_names, list_names, forced_space)

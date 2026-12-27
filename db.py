@@ -520,6 +520,11 @@ def get_task(user_id: str, task_id: int):
     return _decrypt_row("task", resp.data)
 
 
+def find_task(user_id: str, task_id: int) -> Optional[dict]:
+    rows = _db().table("task").select("*").eq("id", task_id).eq("user_id", user_id).execute().data
+    return _decrypt_row("task", rows[0]) if rows else None
+
+
 def delete_task(user_id: str, task_id: int):
     _db().table("task").delete().eq("id", task_id).eq("user_id", user_id).execute()
 
@@ -2123,3 +2128,34 @@ def is_waitlist_admitted(email: str) -> bool:
     email = (email or "").strip().lower()
     rows = _db().table("waitlist").select("admitted_at").ilike("email", email).limit(1).execute().data
     return bool(rows and rows[0].get("admitted_at"))
+
+
+# ---------- Changes made offline (schema.sql section 65; sync.py) ----------
+
+_offline_seen = {"ok": False, "asked": 0.0}
+
+
+def offline_supported() -> bool:
+    return _supported(_offline_seen, "sync_op", "op_id")
+
+
+def claim_sync_op(user_id: str, op_id: str) -> bool:
+    """True for the first one to ask, and for nobody after that."""
+    return bool(_db().table("sync_op").upsert({"user_id": user_id, "op_id": op_id}, on_conflict="user_id,op_id", ignore_duplicates=True).execute().data)
+
+
+def get_sync_op(user_id: str, op_id: str) -> Optional[dict]:
+    rows = _db().table("sync_op").select("*").eq("user_id", user_id).eq("op_id", op_id).execute().data
+    return rows[0] if rows else None
+
+
+def finish_sync_op(user_id: str, op_id: str, result_id: Optional[int]) -> None:
+    _db().table("sync_op").update({"done": True, "result_id": result_id}).eq("user_id", user_id).eq("op_id", op_id).execute()
+
+
+def release_sync_op(user_id: str, op_id: str) -> None:
+    _db().table("sync_op").delete().eq("user_id", user_id).eq("op_id", op_id).execute()
+
+
+def forget_sync_ops(user_id: str, before: str) -> None:
+    _db().table("sync_op").delete().eq("user_id", user_id).lt("created_at", before).execute()

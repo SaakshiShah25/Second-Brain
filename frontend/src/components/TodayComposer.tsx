@@ -6,6 +6,7 @@ import { ApiError } from '../api/client'
 import { useInitiatives } from '../api/initiatives'
 import type { CaptureSavedResult, ChatResult, Initiative } from '../api/types'
 import { isOffline } from '../lib/connection'
+import { canQueue, makeOp, queue } from '../lib/outbox'
 import { useInitiativeFilter } from '../lib/initiativeFilter'
 import { getInitiativeStyle } from '../lib/initiativeStyle'
 import { splitLeadingMention } from '../lib/mention'
@@ -190,7 +191,17 @@ export default function TodayComposer({ onAdded, onShow }: { onAdded?: (taskIds:
     }
     if (!sentText || sending) return
     if (isOffline()) {
-      // Nothing to send it with: keep the text in the box so it isn't lost.
+      if (canQueue()) {
+        try {
+          await queue(makeOp('message', sentText, { text: sentText, initiative_id: toSpace, save_only: true }))
+          setText('')
+          setSpaceId(null)
+          setNotice("Kept on this phone. It is sorted into to-dos and notes when you're back online. To see a to-do here right away, add it with the + in its space.")
+          return
+        } catch {
+          // no room on the phone: the text stays in the box, as below
+        }
+      }
       setNotice("You're offline, so that wasn't saved. It's still in the box - save it once you're back online.")
       return
     }

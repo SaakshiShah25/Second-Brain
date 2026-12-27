@@ -338,6 +338,7 @@ export interface ChatMessage {
   link?: LinkCardData
   // Shows something out of a Private space: never sent along with the next question (the conversation goes to the AI).
   private?: boolean
+  waiting?: string // written with no internet: the id of the queued message (lib/outbox.ts)
   privateMatches?: PrivateMatch[]
 }
 
@@ -392,5 +393,6 @@ export interface UserPreference {
   // entirely (undefined) until schema.sql section 25 is applied - the
   // feature stays dormant then; see lib/usageMode.ts.
   usage_mode?: UsageMode | null
+  offline?: boolean // the server takes changes made with no internet (only GET /api/settings says so)
   updated_at: string
 }

@@ -34,7 +34,7 @@ from timing import step
 from api.auth import get_current_user_id
 
 from api.schemas import CaptureRequest
-from date_utils import first_occurrence, normalize_repeat, resolve_relative_phrase, to_valid_time
+from date_utils import day_written, first_occurrence, normalize_repeat, resolve_relative_phrase, to_valid_time
 
 router = APIRouter()
 
@@ -88,7 +88,7 @@ def _enforce(user_id: str, resource: str):
 
 def _resolve_interaction_date(extracted: dict):
     raw_date = extracted.get("date_mentioned")
-    resolved = resolve_relative_phrase(raw_date) or date.today().isoformat()
+    resolved = resolve_relative_phrase(raw_date) or day_written().isoformat()
     warning = None
     if raw_date and not resolve_relative_phrase(raw_date):
         warning = f"note: extracted date '{raw_date}' wasn't understood, used {resolved} instead"
@@ -297,7 +297,7 @@ def _finish_capture_storage(user_id: str, raw_text: str, extracted: dict, intera
         due_date = resolve_relative_phrase(raw_due_date)
         due_time = to_valid_time(item.get("due_time"))
         if (due_time or repeat) and not due_date:
-            due_date = date.today().isoformat()  # "finish it by 7pm" / "every night" with no day starts today
+            due_date = day_written().isoformat()  # "finish it by 7pm" / "every night" with no day starts today
         if raw_due_date and not resolve_relative_phrase(raw_due_date):
             skipped_due_dates.append({"description": task_desc, "raw_due_date": raw_due_date})
         if repeat:
