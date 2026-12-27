@@ -199,8 +199,43 @@ export interface PersonFact {
   task_id: number | null // a birthday or anniversary: its yearly reminder
 }
 
+// Something dated coming up with a person in the next 30 days (people_brief.upcoming): a birthday, a to-do, a trip they are on.
+export interface PersonUpcoming {
+  kind: 'date' | 'todo' | 'away'
+  label: string
+  date: string
+  in_days: number
+  task_id: number | null
+}
+
+// The newest note that has something about a person, and the lines of it that are about them.
+export interface LastConversation {
+  found: boolean
+  note_id?: number
+  date?: string | null
+  days_ago?: number | null
+  space?: string
+  initiative_id?: number | null
+  lines?: string[]
+}
+
+// "Before you meet": a few sentences and points written from what is saved.
+export interface PersonBrief {
+  empty: boolean
+  cached: boolean
+  summary: string
+  points: string[]
+}
+
+export interface PersonAnswer {
+  answered: boolean
+  answer: string
+  sources: AnswerSource[]
+}
+
 export interface PersonProfile {
   person: PersonRow
+  upcoming: PersonUpcoming[]
   facts: PersonFact[]
   history: PersonFact[] // what was true before: a job that was replaced, something that ended
   dates: { task_id: number | null; from_fact?: boolean; description: string; date: string | null }[]

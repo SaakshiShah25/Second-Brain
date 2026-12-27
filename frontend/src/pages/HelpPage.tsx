@@ -90,6 +90,18 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'Tap ✕ beside the name under the reply, or on the note on their page. The note stays; only the link and what was learned from it are removed. If one person ended up twice, open one and choose “Merge with someone else”.',
       },
       {
+        q: 'What is “Before you meet”?',
+        a: 'At the top of someone’s page. It always shows what is coming up with them in the next 30 days - a birthday or anniversary, a to-do that falls due, a trip they are away on. Tap Summarise for a short recap written from what you have saved: who they are, what you last talked about, your open to-dos with them and what is coming up. It counts as one of your questions for the day; tapping it again when nothing has changed costs nothing. If nothing is saved about them, it says so without using one.',
+      },
+      {
+        q: 'Where do I see my last conversation with someone?',
+        a: 'On the People tab, tap the speech icon at the right of their row. It shows the date of the newest note that has something about them and what it said about them, nothing more. “See everything” opens their page.',
+      },
+      {
+        q: 'Can I ask about one person?',
+        a: 'Yes. On their page, type in “Ask about …”, for example “what did we decide about the offsite?” or “does she have kids?”. It answers only from what you saved about that person, with the notes it used under the answer, and counts as one of your questions for the day.',
+      },
+      {
         q: 'What can I ask about people?',
         a: 'On Home, for example “what do I know about Priya?”, “what do I owe Priya?” or “who suggested changing the pricing page?”. Ask about the past (“where did she work before?”) and the earlier facts are included, with their dates.',
       },

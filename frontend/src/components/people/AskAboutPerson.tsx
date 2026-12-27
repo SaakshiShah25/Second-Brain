@@ -1,0 +1,65 @@
+import { useState } from 'react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { ArrowUp } from 'lucide-react'
+import { useAskPerson } from '../../api/people'
+import type { PersonAnswer, PersonRow } from '../../api/types'
+import { Sources } from '../chat/ChatBubble'
+import { Input } from '../fields'
+
+// Ask about one person in your own words. Answered only from what is saved about them (their facts, dates, to-dos and the
+// lines of your notes that are about them), the same rule as the chat - and it counts as one of the day's questions.
+
+export default function AskAboutPerson({ person }: { person: PersonRow }) {
+  const ask = useAskPerson()
+  const [question, setQuestion] = useState('')
+  const [thread, setThread] = useState<{ q: string; a: PersonAnswer }[]>([])
+  const [error, setError] = useState('')
+  const first = person.name.split(' ')[0]
+
+  async function send() {
+    const q = question.trim()
+    if (q.length < 2 || ask.isPending) return
+    setError('')
+    try {
+      const a = await ask.mutateAsync({ id: person.id, question: q })
+      setThread((t) => [{ q, a }, ...t])
+      setQuestion('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't answer that - please try again.")
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault()
+          send()
+        }}
+      >
+        <Input value={question} maxLength={300} placeholder={`Ask anything about ${first}`} onChange={(e) => setQuestion(e.target.value)} />
+        <button
+          type="submit"
+          aria-label="Ask"
+          disabled={question.trim().length < 2 || ask.isPending}
+          className="pressable flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-accent text-accent-contrast disabled:opacity-40"
+        >
+          <ArrowUp size={18} strokeWidth={2.4} />
+        </button>
+      </form>
+      {ask.isPending && <p className="text-[0.875rem] text-text-muted">Looking through what you've saved about {first}…</p>}
+      {error && <p className="text-[0.8125rem] text-danger">{error}</p>}
+      {thread.map((t, i) => (
+        <div key={thread.length - i} className="rounded-2xl border border-border bg-bg-card p-3.5">
+          <p className="text-[0.8125rem] font-medium text-text-muted">{t.q}</p>
+          <div className="prose-chat mt-1.5 text-[0.9375rem] leading-relaxed text-text">
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{t.a.answer}</ReactMarkdown>
+          </div>
+          {t.a.sources.length > 0 && <Sources sources={t.a.sources} />}
+        </div>
+      ))}
+    </div>
+  )
+}

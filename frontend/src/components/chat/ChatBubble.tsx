@@ -14,7 +14,7 @@ const SOURCE_ICON = { note: NotebookText, task: ListChecks, person: UserRound }
 
 // Where a tap on a source chip goes: a list entry or a note opens in its own space (Lists / Notes part), where it is stored;
 // a to-do opens its sheet (Today), whichever space it is in.
-function Sources({ sources }: { sources: AnswerSource[] }) {
+export function Sources({ sources }: { sources: AnswerSource[] }) {
   const navigate = useNavigate()
   const openSpace = useOpenSpace()
   const go = (s: AnswerSource) => {

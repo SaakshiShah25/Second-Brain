@@ -8,11 +8,18 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 
+import agent
 import db
+import llm_budget
+import moderation
 import people
+import people_brief
 import search_index
+from groq import RateLimitError
 from api.auth import get_current_user_id
-from api.schemas import PendingAnswer, PersonCreate, PersonFactCreate, PersonFactEdit, PersonMerge, PersonUnlink, PersonUpdate
+from api.routers import ask as ask_router
+from api.schemas import (PendingAnswer, PersonAsk, PersonCreate, PersonFactCreate, PersonFactEdit, PersonMerge, PersonUnlink,
+                         PersonUpdate)
 
 router = APIRouter()
 
@@ -89,7 +96,53 @@ def edit_fact(fact_id: int, body: PersonFactEdit, user_id: str = Depends(get_cur
 @router.get("/{person_id}")
 def get_person(person_id: int, user_id: str = Depends(get_current_user_id)):
     _person(user_id, person_id)
-    return people.profile(user_id, person_id)
+    profile = people.profile(user_id, person_id)
+    return {**profile, "upcoming": people_brief.upcoming(profile)}
+
+
+@router.get("/{person_id}/last-conversation")
+def last_conversation(person_id: int, user_id: str = Depends(get_current_user_id)):
+    """When the newest note about them was, and what it said about them. No AI call."""
+    _person(user_id, person_id)
+    return people_brief.last_conversation(user_id, person_id)
+
+
+def _charge(user_id: str):
+    """One of the day's AI answers, counted only when a model is really about to be called."""
+    return lambda: ask_router._enforce(user_id, "ai_questions_asked")
+
+
+def _busy() -> HTTPException:
+    return HTTPException(429, llm_budget.BUSY_MESSAGE)
+
+
+@router.post("/{person_id}/brief")
+def brief(person_id: int, user_id: str = Depends(get_current_user_id)):
+    """"Before you meet": a short summary and a few points, from what is saved. One model call, counted as one question;
+    asking again while nothing has changed, or for someone with nothing saved, costs none."""
+    _person(user_id, person_id)
+    try:
+        return people_brief.brief(user_id, person_id, before_model=_charge(user_id))
+    except RateLimitError:
+        raise _busy()
+    except ValueError:
+        raise HTTPException(502, "Couldn't write the summary just now - please try again.")
+
+
+@router.post("/{person_id}/ask")
+def ask_about(person_id: int, body: PersonAsk, user_id: str = Depends(get_current_user_id)):
+    """A question about this one person, answered only from what is saved. The same safety check and daily allowance as a
+    question in chat."""
+    _person(user_id, person_id)
+    question = " ".join(body.question.split())
+    checked = moderation.check(question)
+    if not checked["safe"]:
+        return {"answered": False, "answer": moderation.refusal(checked), "sources": []}
+    _charge(user_id)()
+    try:
+        return agent.answer_about_person(user_id, person_id, question)
+    except RateLimitError:
+        raise _busy()
 
 
 @router.patch("/{person_id}")

@@ -162,26 +162,27 @@ class _Run:
         packs = [pk for pk in (people_context.build(self.user_id, question, i) for i in self.person_ids(name)[:3]) if pk]
         if not packs:
             return {"people": [], "note": f"no saved person called {name} - try search"}
-        out = []
-        for pack in packs:
-            p = pack["person"]
-            out.append({
-                "ref": self.cite("person", p["id"], p["name"]), "name": p["name"], "relation": p["relation"],
-                "role": p["role"], "company": p["company"], "last_noted": p["last_noted"],
-                **({"also_called": p["aliases"]} if p["aliases"] else {}),
-                "facts": [f"{f['text']} (noted {f['noted_on']})" if f.get("noted_on") else f["text"] for f in pack["facts"]],
-                **({"earlier_no_longer_true": [f"{f['text']} (until {f['until']})" if f.get("until") else f["text"]
-                                               for f in pack["history"]]} if pack.get("history") else {}),
-                "dates": [f"{d['description']}: {d['date']}" for d in pack["dates"]],
-                "open_tasks": [{"ref": self.cite("task", t["id"], t["description"][:60], t["due"],
-                                                 space_id=t.get("initiative_id"), in_list=t["in_list"]),
-                                "description": t["description"], "due": t["due"], "overdue": t["overdue"]}
-                               for t in pack["todos"]],
-                "notes": [{"ref": self.cite("note", n["id"], f"Note · {n['date']}", n["date"], space_id=n.get("initiative_id")),
-                           "date": n["date"], "lines": n["lines"]} for n in pack["notes"]],
-                **({"nothing_more_saved": True} if pack["empty"] else {}),
-            })
-        return {"people": out}
+        return {"people": [self.person_card(pack) for pack in packs]}
+
+    def person_card(self, pack: dict) -> dict:
+        """One person's question-shaped pack (people_context.build) as the evidence the models are shown, every source cited."""
+        p = pack["person"]
+        return {
+            "ref": self.cite("person", p["id"], p["name"]), "name": p["name"], "relation": p["relation"],
+            "role": p["role"], "company": p["company"], "last_noted": p["last_noted"],
+            **({"also_called": p["aliases"]} if p["aliases"] else {}),
+            "facts": [f"{f['text']} (noted {f['noted_on']})" if f.get("noted_on") else f["text"] for f in pack["facts"]],
+            **({"earlier_no_longer_true": [f"{f['text']} (until {f['until']})" if f.get("until") else f["text"]
+                                           for f in pack["history"]]} if pack.get("history") else {}),
+            "dates": [f"{d['description']}: {d['date']}" for d in pack["dates"]],
+            "open_tasks": [{"ref": self.cite("task", t["id"], t["description"][:60], t["due"],
+                                             space_id=t.get("initiative_id"), in_list=t["in_list"]),
+                            "description": t["description"], "due": t["due"], "overdue": t["overdue"]}
+                           for t in pack["todos"]],
+            "notes": [{"ref": self.cite("note", n["id"], f"Note · {n['date']}", n["date"], space_id=n.get("initiative_id")),
+                       "date": n["date"], "lines": n["lines"]} for n in pack["notes"]],
+            **({"nothing_more_saved": True} if pack["empty"] else {}),
+        }
 
     def find_people(self, query):
         hits = search_index.search(self.user_id, query, kinds=["person"], k=6)
@@ -471,3 +472,32 @@ def run(user_id: str, question: str, history: list, on_stage: Optional[Callable[
         "answer": _strip_refs(text_utils.normalize_text(answer)),
         "sources": used[:8],
     }
+
+
+def answer_about_person(user_id: str, person_id: int, question: str) -> Optional[dict]:
+    """A question asked on one person's page. The person is already known, so there is no planning round: their pack, shaped
+    by the question (people_context.build), goes straight to the writer - one model call. The same rules as chat: the answer
+    must stand on what is saved (it cites it), else NOT_FOUND. None when the person doesn't exist."""
+    pack = people_context.build(user_id, question, person_id)
+    if not pack:
+        return None
+    name = pack["person"]["name"]
+    rt = _Run(user_id, db.get_people(user_id), question)
+    pack_text = json.dumps({"people": [rt.person_card(pack)]}, default=str)[:EVIDENCE_CHARS]
+    resp = llm_chain.complete(
+        "answer", llm_chain.ANSWER,
+        [{"role": "system", "content": _ANSWER_PROMPT},
+         {"role": "user", "content": f"<evidence>\n{pack_text}\n</evidence>\n\n"
+                                     f"The user is asking about {name}, so every he/she/they/him/her in the question means {name}.\n"
+                                     f"User's question: {question}"}],
+        temperature=0.3, json_mode=True, timeout=40, max_wait=6,
+    )
+    try:
+        out = json.loads(resp.choices[0].message.content)
+    except (json.JSONDecodeError, TypeError):
+        out = {"answer": resp.choices[0].message.content or "", "sources": []}
+    used = [rt.sources[r] for r in (out.get("sources") or []) if r in rt.sources]
+    answer = _grounded_answer(out, used, False)
+    if answer is None:
+        return {"answered": False, "answer": NOT_FOUND, "sources": []}
+    return {"answered": True, "answer": _strip_refs(text_utils.normalize_text(answer)), "sources": used[:8]}

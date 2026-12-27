@@ -1,7 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { CalendarHeart, ChevronRight, FileText, History, ListTodo, Pencil, Sparkles, X, type LucideProps } from 'lucide-react'
+import { CalendarHeart, ChevronRight, FileText, History, ListTodo, MessageSquareText, Pencil, Sparkles, X, type LucideProps } from 'lucide-react'
 import {
   useAddFact,
   useMergePerson,
@@ -23,6 +23,8 @@ import Button from '../components/Button'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EmptyState from '../components/EmptyState'
 import InteractionCard from '../components/InteractionCard'
+import AskAboutPerson from '../components/people/AskAboutPerson'
+import BeforeYouMeet from '../components/people/BeforeYouMeet'
 import FactRow from '../components/people/FactRow'
 import PageHeader from '../components/PageHeader'
 import Sheet from '../components/Sheet'
@@ -175,6 +177,12 @@ export default function PersonPage() {
           </Button>
         }
       />
+
+      <BeforeYouMeet key={person.id} person={person} upcoming={data.upcoming ?? []} />
+
+      <Section title={`Ask about ${person.name.split(' ')[0]}`} icon={MessageSquareText}>
+        <AskAboutPerson key={person.id} person={person} />
+      </Section>
 
       <Section title="Remembered" icon={Sparkles}>
         {data.facts.length > 0 && (

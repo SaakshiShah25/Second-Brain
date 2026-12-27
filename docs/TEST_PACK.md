@@ -285,6 +285,18 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 How the answer is chosen is in `people_context.py` (the question's topic picks which facts, notes and to-dos are looked up; every
 part has a cap; the lines kept from a note are the ones that name the person).
 
+A person's page: Before you meet, Ask about, last conversation (people with at least one note and one dated item, e.g. Priya with a birthday in 10 days and a to-do due in 3):
+
+| Do this | What should happen |
+|---|---|
+| Open Priya's page | The top card **Before you meet** lists, highlighted, the birthday ("In 10 days") and the to-do ("In 3 days"); a date 40 days away is not listed. Tapping the to-do opens it |
+| Tap **Summarise** | A few sentences and up to five points about Priya, mentioning what is coming up; nothing that is not in her notes; button reads "Refresh" afterwards |
+| Tap **Refresh** straight away | Same text, no extra question used (check Admin > questions, or the free-tier count); after a new note about her, a fresh summary |
+| Someone added by hand, nothing noted | Summarise says nothing is saved yet, and uses no question |
+| Type `Does she have kids?` in **Ask about Priya** | One answer from her saved facts with her page/notes as chips; asking "what is Rohan's job?" there gives "I couldn't find that" (Rohan is not hers) |
+| Use up the day's questions, then Summarise or Ask | The same "You've used today's free allowance" message as chat |
+| People tab: tap the speech icon on Priya's row | A sheet: her newest note's date ("Today · today · Work"), the lines that name her only, and **See everything about Priya**; a person with no notes says no note has anything about them |
+
 Four kinds of fact (migration 54 run):
 
 | Type this on Home | What should happen |

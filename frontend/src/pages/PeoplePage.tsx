@@ -8,6 +8,7 @@ import Avatar from '../components/Avatar'
 import Button from '../components/Button'
 import EmptyState from '../components/EmptyState'
 import PageHeader from '../components/PageHeader'
+import LastConversationButton from '../components/people/LastConversation'
 import PersonConfirmCard from '../components/people/PersonConfirmCard'
 import PersonQuestionCard from '../components/people/PersonQuestionCard'
 import Sheet from '../components/Sheet'
@@ -62,6 +63,7 @@ function AddPerson({ onClose }: { onClose: () => void }) {
 }
 
 export default function PeoplePage() {
+  const navigate = useNavigate()
   const { data, isLoading, isError } = usePeople()
   const answer = useAnswerPerson()
   const [adding, setAdding] = useState(false)
@@ -137,8 +139,8 @@ export default function PeoplePage() {
           {shown.length > 0 && (
             <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
               {shown.map((p) => (
-                <li key={p.id}>
-                  <Link to={`/people/${p.id}`} className="pressable flex items-center gap-3 px-3.5 py-3">
+                <li key={p.id} className="flex items-stretch">
+                  <Link to={`/people/${p.id}`} className="pressable flex min-w-0 flex-1 items-center gap-3 px-3.5 py-3">
                     <Avatar id={p.id} name={p.name} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[0.9375rem] font-semibold">{p.name}</span>
@@ -151,6 +153,7 @@ export default function PeoplePage() {
                     )}
                     <ChevronRight size={16} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
                   </Link>
+                  <LastConversationButton person={p} onOpen={() => navigate(`/people/${p.id}`)} />
                 </li>
               ))}
             </ul>

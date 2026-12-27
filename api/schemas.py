@@ -168,6 +168,10 @@ class PersonFactEdit(BaseModel):
     since: Optional[str] = Field(None, max_length=10)    # YYYY-MM-DD; "" = back to the day it was noted
 
 
+class PersonAsk(BaseModel):
+    question: str = Field(..., min_length=2, max_length=300)
+
+
 class PersonMerge(BaseModel):
     into: int
 
