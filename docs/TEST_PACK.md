@@ -193,6 +193,14 @@ If an answer invents details that aren't in your notes, that is a bug — please
 
 ---
 
+### Answers with no AI, family words and typos
+
+Log "Rekha is my mom's sister" and "Rekha's birthday is 4 March", then ask (each answers at once and uses no question of the day):
+- "When is my maasi's birthday?" -> Rekha, 4 March. "mummy ki behen ka birthday kab hai" -> the same.
+- "What's overdue?", "What's on my grocery list?" -> exactly what Today and the list show.
+- "What gift should I get for my maasi?" -> not a look-up: answered by the AI from what is saved, or says it isn't saved.
+- "Renew car insurance before 18 May" -> one to-do due the next 18 May, no note kept.
+
 ## 4. Screens and buttons to check
 
 - **Tasks tab:** one block per **initiative** (Work, Personal, Learning, Health, then Others) — never Overdue / Today / Next 7 days; nearest deadline first inside each, undated last; overdue dates in red; the initiative chips at the top focus one initiative; **I owe / Others owe** switch; tick a task → it moves to **Completed**. Tap a task → the **From a note** card, **Edit wording or deadline** (date and time), **Mark done**, **Actually, someone else owes this**. There is **no** morning brief and **no** calendar.

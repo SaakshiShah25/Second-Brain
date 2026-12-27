@@ -125,7 +125,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'It says I’ve used today’s free allowance.',
-        a: 'While MyConfía is in early access, each person gets a daily allowance for the things that use AI: 10 notes, 3 questions and 12 voice recordings a day. It starts over tomorrow morning. To-dos and list items you add by hand never count, so you can always keep adding those.',
+        a: 'While MyConfía is in early access, each person gets a daily allowance for the things that use AI: 10 notes, 3 questions and 12 voice recordings a day. It starts over tomorrow morning. A question that is a simple look-up (“When is Mom’s birthday?”, “What’s overdue?”, “What’s on my grocery list?”) needs no AI and never counts. To-dos and list items you add by hand never count, so you can always keep adding those.',
       },
       {
         q: 'Are the answers always right?',

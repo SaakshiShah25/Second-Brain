@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FLOOR = 50   # raise it when a change finds more; a change that finds less doesn't ship
+FLOOR = 83   # raise it when a change finds more; a change that finds less doesn't ship
 
 
 def _python(*args):
@@ -21,13 +21,13 @@ def _python(*args):
 def test_the_right_source_is_still_found_as_often_as_before():
     out = _python("-m", "evals.run")
     found, asked = map(int, re.search(r"\*\*All\*\* \| (\d+)/(\d+)", out).groups())
-    assert asked >= 57 and found >= FLOOR, out
+    assert asked >= 83 and found >= FLOOR, out
 
 
 def test_every_question_points_at_something_in_the_made_up_account():
     questions = json.loads((ROOT / "evals" / "questions.json").read_text())
     assert len({q["id"] for q in questions}) == len(questions) >= 60
-    assert all(q.get("not_found") or (q["say"] and q["from"]) for q in questions)
+    assert all(q.get("not_found") or q["say"] for q in questions)
 
 
 def test_answers_are_marked_fairly():

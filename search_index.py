@@ -26,15 +26,15 @@ Read side ("search")
 
 import math
 import queue
-import re
 import threading
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Optional
 
 import db
-import observability
 import embeddings
+import observability
+import wording
 
 KINDS = ("note", "task", "person")
 
@@ -289,30 +289,41 @@ def _worker() -> None:
 
 # ---------------------------------------------------------------- search
 
-def _tokens(s: str) -> list:
-    out = []
-    for t in re.split(r"[^a-z0-9]+", (s or "").lower()):
-        if len(t) > 1:
-            out.append(t[:-1] if len(t) > 4 and t.endswith("s") and not t.endswith("ss") else t)
-    return out
-
-
 def _bm25(query: str, rows: list, k1: float = 1.2, b: float = 0.75) -> dict:
-    q = set(_tokens(query))
-    if not q or not rows:
+    """Keyword scores. Each word of the question also counts, a little less, as its other words ("paise" for rupees) and - only
+    when nobody ever wrote it - as the word it was probably meant to be ("pasword")."""
+    asked = list(dict.fromkeys(w for w in wording.words(query) if w not in wording.SMALL)) or wording.words(query)
+    if not asked or not rows:
         return {}
-    docs = [Counter(_tokens(r["text"])) for r in rows]
+    docs = [Counter(wording.words(r["text"])) for r in rows]
     avg = sum(sum(d.values()) for d in docs) / len(docs) or 1
-    df = Counter(t for d in docs for t in q if t in d)
+    df = Counter(t for d in docs for t in d)
+    meaning: dict = {}
+    for t in df:
+        meaning.setdefault(wording.canonical(t), []).append(t)
     n = len(docs)
+    concepts = []                       # for each word asked: {word in the notes: how much it counts}
+    for w in asked:
+        group = wording.canonical(w)
+        same = {t: 0.8 for t in meaning.get(group, [])}
+        if w in df:
+            same[w] = 1.0
+        if not same:
+            same = {t: 0.6 for t in wording.closest(w, df)}
+            if not same:                # a slip in a word that has other words: "insurence" -> insurance -> bima
+                same = {t: 0.5 for g in wording.closest(w, set(wording.CANONICAL)) for t in meaning.get(wording.canonical(g), [])}
+        concepts.append(same)
     scores = {}
     for r, d in zip(rows, docs):
         length = sum(d.values()) or 1
         s = 0.0
-        for t in q:
-            if t in d:
-                idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
-                s += idf * d[t] * (k1 + 1) / (d[t] + k1 * (1 - b + b * length / avg))
+        for same in concepts:
+            best = 0.0
+            for t, weight in same.items():
+                if t in d:
+                    idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
+                    best = max(best, weight * idf * d[t] * (k1 + 1) / (d[t] + k1 * (1 - b + b * length / avg)))
+            s += best
         if s > 0:
             scores[r["id"]] = s
     return scores

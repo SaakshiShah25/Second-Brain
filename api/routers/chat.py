@@ -36,6 +36,7 @@ import llm_budget
 import observability
 import moderation
 import people
+import quick_answers
 import text_utils
 from timing import step
 from api.auth import get_current_user_id
@@ -84,6 +85,18 @@ def _route_without_model(body: ChatRequest, user_id: Optional[str] = None) -> Op
     if body.initiative_id is not None and intent.fast_classify(body.text) != "ask":
         return "capture"  # "@Work ...": the person named the space, so it is saved there without asking a model what it is
     return None
+
+
+def _quick_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """"When is Mom's birthday?" is looked up, not thought about: no AI is asked anything, so there is nothing to safety-check,
+    classify or count towards the day's questions. None when it isn't that plain (quick_answers.py)."""
+    if body.as_note or body.save_only:
+        return None
+    found = quick_answers.answer(user_id, body.text)
+    if not found:
+        return None
+    observability.record("usage", "question_no_ai")
+    return {"intent": "ask", "status": "answered", **found}
 
 
 def _smalltalk_reply(text: str) -> dict:
@@ -222,6 +235,8 @@ async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_c
     # A greeting is not a note ("Hi ssup" used to be saved under Others): answered at once, nothing saved, no model called.
     if not body.as_note and (hello := intent.smalltalk_reply(body.text)):
         return _smalltalk_reply(hello)
+    if quick := await run_in_threadpool(_quick_reply, user_id, body):
+        return quick
     with step("moderation"):
         moderation_result = await run_in_threadpool(moderation.check, body.text)
     if not moderation_result["safe"]:
@@ -308,6 +323,9 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
     try:
         if not body.as_note and (hello := intent.smalltalk_reply(body.text)):
             await queue.put(("result", _smalltalk_reply(hello)))
+            return
+        if quick := await run_in_threadpool(_quick_reply, user_id, body):
+            await queue.put(("result", quick))
             return
         await push_stage("moderating")
         moderation_result = await run_in_threadpool(moderation.check, body.text)

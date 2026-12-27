@@ -232,7 +232,7 @@ def test_the_agent_lists_tasks_with_exact_filters():
         {"id": 3, "description": "later", "status": "open", "owner": "me", "due_date": (today + timedelta(days=30)).isoformat(), "due_time": None},
         {"id": 4, "description": "finished", "status": "done", "owner": "me", "due_date": None, "due_time": None},
     ]
-    agent.db = types.SimpleNamespace(get_all_tasks_with_context=lambda uid, status=None: [r for r in rows if not status or r["status"] == status])
+    agent.db = types.SimpleNamespace(get_initiatives=lambda uid: [], get_all_tasks_with_context=lambda uid, status=None: [r for r in rows if not status or r["status"] == status])
     rt = agent._Run("u")
     assert [t["description"] for t in rt.list_tasks(overdue_only=True)["tasks"]] == ["overdue one"]
     assert [t["description"] for t in rt.list_tasks(owner="them")["tasks"]] == ["soon"]

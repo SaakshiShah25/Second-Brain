@@ -228,7 +228,8 @@ Return ONLY JSON:
   "involvement": "met" (the writer met, spoke or exchanged messages with them - it already happened) | "about" (the
      note records something about their life) | "action" (only a to-do involving them, like "call Ravi") |
      "mention" (named in passing),
-  "relation": how they relate to the writer ONLY if the note says so ("Sister", "College friend"), else null,
+  "relation": how they relate to the writer ONLY if the note says so ("Sister", "College friend"), or to someone the writer knows
+     ("Mom's sister", "Vikram's wife"), else null,
   "birthday": {"day": 1-31, "month": 1-12} only if the note gives THIS person's own birthday, else null,
   "anniversary": {"day": 1-31, "month": 1-12} only if the note gives THIS person's own wedding or work anniversary, else null,
   "facts": [{"type": "role|company|likes|dislikes|hobby|diet|lives_in|hometown|family|education|children|marital|away|other",

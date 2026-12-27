@@ -45,9 +45,13 @@ capture ─► extraction (one LLM call: pulls out key points, decisions, concer
            extraction, names who is involved and what was learned; code drops anything the note does not say,
            matches names exactly (never by guessing), links the note and to-dos, and asks when unsure (people.py). Answering about a person is shaped by the question (people_context.py): a work question reads job facts only, "what do I owe" reads to-dos, a note is cut down to the lines that name that person, to-dos due soon and birthdays within 30 days are always included, and when nothing matches it says it is not saved
         ─► reply shown as one coloured section per initiative; note + tasks saved, queued for the search index
-ask     ─► retrieval agent: Round 0 plain-code search (+ task list if it sounds like to-dos),
-           planner (≤3 rounds, tools: search / read_notes / list_tasks, plus person / find_people once you have people),
-           writer answers with sources
+ask     ─► 1. no AI: a saved fact ("Mom's birthday", "maasi", "my brother's wife"), to-dos, a list (quick_answers.py, kinship.py);
+              checked first, doesn't count towards the daily questions
+           2. one AI call: plain code looks things up (search that forgives typos, Hinglish and Hindi script: wording.py),
+              and the writer answers from a short pack with its sources
+           3. only if that didn't answer it, or it compares/counts across notes: a planner looks further, then a second write
+           A sentence or two is also saved with a short prompt (extraction._SHORT_RULES); a dropped date or number, or doubt, means the full one.
+           Measured in evals/README.md
            └ if the agent can't run: search the same index → closest notes → answer (api/routers/ask.py)
 ```
 
