@@ -246,6 +246,27 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     ],
   },
   {
+    title: 'Private spaces',
+    items: [
+      {
+        q: 'What is a Private space?',
+        a: 'A space no AI ever reads. Nothing in it is sent to our AI providers, and a Claude or ChatGPT you connected can’t see it. It is still saved on our server, encrypted, so you have it on all your devices. Open the space and tap the lock at the top to choose Smart or Private.',
+      },
+      {
+        q: 'What works differently in it?',
+        a: 'What you write is filed by simple rules: “buy milk, eggs tomorrow at 6” still becomes to-dos with a date, but longer messages are kept as one note. A question finds the things that have its words, instead of an answer written for you. There is no voice, no meeting recording and no file reading, because an AI does those.',
+      },
+      {
+        q: 'How do I add to it from Home?',
+        a: 'Start with “@” and its name, or pick the space with the @ button first. If you just type something on Home, AI reads it to work out where it belongs, even if it ends up being about something private.',
+      },
+      {
+        q: 'What if I change my mind?',
+        a: 'Making a space Private stops everything from then on; what an AI read before can’t be un-read. Making it Smart again, or moving a note from it to a Smart space, lets AI read it. When you delete a Private space you choose: delete everything in it, or move it to Others, where AI may read it.',
+      },
+    ],
+  },
+  {
     title: 'Plans and paying',
     items: [
       {
@@ -296,7 +317,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'Who can read my notes?',
-        a: 'Only you. Notes are encrypted before they are stored. To work out what a note means and to answer questions, the text is sent to AI providers - Groq and Cohere, and NVIDIA when Groq is busy - for that processing only. MyConfía never uses your notes to train AI models, never sells them and never uses them for advertising. Each provider handles the text under its own privacy terms (Groq, for one, states that it does not train on customer data), so check theirs if you want the detail.',
+        a: 'Only you. Notes are encrypted before they are stored. Except for what is in a Private space, the text is sent to AI providers to work out what a note means and to answer questions (Groq and Cohere, and NVIDIA when Groq is busy), for that processing only. MyConfía never uses your notes to train AI models, never sells them and never uses them for advertising. Each provider handles the text under its own privacy terms (Groq, for one, states that it does not train on customer data), so check theirs if you want the detail.',
       },
       {
         q: 'What does app lock do?',

@@ -119,6 +119,8 @@ export default function TodayComposer({ onAdded, onShow }: { onAdded?: (taskIds:
       inputRef.current?.focus()
     },
     onBusyChange: setTranscribing,
+    spaceId: (picked ?? focusSpace)?.id,
+    closed: (picked ?? focusSpace)?.privacy === 'private',
   })
 
   // The card and any notice tidy themselves away; touching the card (Change, Undo) starts the clock again.

@@ -20,7 +20,7 @@ load_dotenv()
 from typing import Optional
 
 from starlette.concurrency import run_in_threadpool
-from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -35,6 +35,7 @@ import db
 import llm_budget
 import moderation
 import observability
+import privacy
 import search_index
 import voice
 from llm_client import get_client as get_llm_client
@@ -321,7 +322,7 @@ def client_error(request: Request, body: ClientError, user_id: str = Depends(get
 
 
 @app.post("/api/transcribe")
-async def transcribe(file: UploadFile, user_id: str = Depends(get_current_user_id)):
+async def transcribe(file: UploadFile, space_id: Optional[int] = Form(None), user_id: str = Depends(get_current_user_id)):
     """
     Mode-agnostic voice transcription - unlike POST /api/capture/voice
     (which always runs the full capture pipeline), this just returns the
@@ -330,6 +331,8 @@ async def transcribe(file: UploadFile, user_id: str = Depends(get_current_user_i
     views/chat_view.py's handle_voice_input() routes to handle_capture()
     or handle_retrieval() based on the same `mode` toggle.
     """
+    if await run_in_threadpool(privacy.is_private, user_id, space_id):
+        raise HTTPException(400, "No voice in a Private space: an AI would have to listen to it.")
     await run_in_threadpool(capture._enforce, user_id, "voice_transcriptions")
     audio_bytes = await file.read()
     try:

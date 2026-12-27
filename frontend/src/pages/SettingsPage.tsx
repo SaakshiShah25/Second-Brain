@@ -148,7 +148,7 @@ export default function SettingsPage() {
 
       <ListGroup
         title="Privacy"
-        footer="Your notes are encrypted at rest. To power search and AI extraction, the app decrypts your notes and shares text with our AI providers (Groq and Cohere, and NVIDIA when Groq is busy) for that processing only. We never sell or share your data."
+        footer="Your notes are encrypted at rest. To power search and AI extraction, the app decrypts your notes and shares text with our AI providers (Groq and Cohere, and NVIDIA when Groq is busy) for that processing only. Private spaces are left out: no AI gets them. We never sell or share your data."
       >
         <ListRow icon={ShieldCheck} iconColor="var(--sb-text-muted)" soft label="Encrypted at rest" />
         <ListRow

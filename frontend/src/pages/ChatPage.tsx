@@ -116,7 +116,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
   const [isBusy, setIsBusy] = useState(false)
   const [stage, setStage] = useState<string | null>(null)
   const [selectedInitiativeId, setSelectedInitiativeId] = useState<number | null>(null)
-  const { data: initiativeList = [] } = useInitiatives()
+  const { data: initiativeList = [], isSuccess: spacesKnown } = useInitiatives()
   const spaceName = spaceId === null ? null : spaceId === 0 ? 'Others' : initiativeList.find((i) => i.id === spaceId)?.name ?? 'this space'
   const selectedInitiative = initiativeList.find((i) => i.id === selectedInitiativeId) ?? null
   const privateIds = new Set(initiativeList.filter((i) => i.privacy === 'private').map((i) => i.id))
@@ -146,6 +146,8 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
       chatInputRef.current?.focus()
     },
     onBusyChange: setIsBusy,
+    spaceId: spaceId || selectedInitiativeId,
+    closed: noAI,
   })
   const { isRecording, isPaused } = voice
 
@@ -321,12 +323,13 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
     if (arrived.current) return
     const ask = params.get('ask')
     if (!ask && params.get('mic') !== '1') return
+    if (spaceId && !spacesKnown) return // is it a Private one? Not a word is recorded before that is known
     arrived.current = true
     setParams({}, { replace: true })
     if (ask) submitText(ask)
     else voice.start()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [spacesKnown])
 
   // The message waits in the box and goes by itself once the plan is on (lib/upgrade.ts); by then this page has re-rendered.
   const submitRef = useRef(submitText)

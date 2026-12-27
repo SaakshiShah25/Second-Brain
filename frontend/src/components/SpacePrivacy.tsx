@@ -6,7 +6,7 @@ import Button from './Button'
 import Sheet from './Sheet'
 
 const LEVELS = [
-  { value: 'smart', icon: Sparkles, title: 'Smart', body: 'AI sorts what you add, answers questions about it and can be connected to Claude or ChatGPT if you allow it.' },
+  { value: 'smart', icon: Sparkles, title: 'Smart', body: 'AI sorts what you add and answers questions about it. Claude or ChatGPT can see it if you allow them to.' },
   { value: 'private', icon: Lock, title: 'Private', body: 'Nothing in it is ever sent to an AI or shown to a connected app. Simple rules file what you type, and you find things by their words. No voice.' },
 ] as const
 

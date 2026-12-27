@@ -122,18 +122,64 @@ _ENCRYPTED_JSON_FIELDS = {
 }
 
 
-def _encrypt_fields(table: str, fields: dict) -> dict:
+# One key per person (crypto_utils.py; schema.sql section 64). Opened keys are remembered by this process, never written anywhere.
+_keys_seen = {"ok": False, "asked": 0.0}
+_keys_by_id: dict = {}
+_keys_by_user: dict = {}
+
+
+def person_keys_on() -> bool:
+    """Reading such values always works. Writing them waits for PERSON_KEYS=1, because an older version of the app that uses the same
+    database would show them as scrambled text."""
+    return os.environ.get("PERSON_KEYS") == "1" and _supported(_keys_seen, "user_key", "key_id")
+
+
+def _keep_key(row: dict) -> crypto_utils.Key:
+    if len(_keys_by_id) > 5000:
+        _keys_by_id.clear()
+        _keys_by_user.clear()
+    key = crypto_utils.open_key(row["key_id"], row["locked_key"])
+    _keys_by_id[key.id] = _keys_by_user[row["user_id"]] = key
+    return key
+
+
+def key_for(user_id: str) -> Optional[crypto_utils.Key]:
+    """The key to lock this person's text with, made the first time. None: ENCRYPTION_KEY, as before."""
+    if not person_keys_on():
+        return None
+    if user_id in _keys_by_user:
+        return _keys_by_user[user_id]
+    table = get_client().table("user_key")
+    rows = table.select("*").eq("user_id", user_id).execute().data
+    if not rows:
+        key_id, locked = crypto_utils.new_key()
+        # Two requests at once: the first one's key stays, and both read it back. Nothing is locked with a key that isn't stored.
+        get_client().table("user_key").upsert({"user_id": user_id, "key_id": key_id, "locked_key": locked}, on_conflict="user_id", ignore_duplicates=True).execute()
+        rows = get_client().table("user_key").select("*").eq("user_id", user_id).execute().data
+    return _keep_key(rows[0])
+
+
+def find_key(key_id: str) -> Optional[crypto_utils.Key]:
+    if key_id not in _keys_by_id:
+        for row in get_client().table("user_key").select("*").eq("key_id", key_id).execute().data:
+            _keep_key(row)
+    return _keys_by_id.get(key_id)
+
+
+def _encrypt_fields(table: str, fields: dict, user_id: str = None) -> dict:
     """Returns a copy of `fields` with any flagged keys ENCRYPTED IN PLACE
     OF their plaintext value. Only touches keys actually present, so this
     is safe to call on a partial update() dict as well as a full insert
-    dict."""
+    dict. Locked with the key of the row's owner: `user_id`, or the one in the row."""
     out = dict(fields)
-    for key in _ENCRYPTED_TEXT_FIELDS.get(table, []):
-        if key in out:
-            out[key] = crypto_utils.encrypt(out[key])
-    for key in _ENCRYPTED_JSON_FIELDS.get(table, []):
-        if key in out:
-            out[key] = crypto_utils.encrypt_json(out[key])
+    text = [k for k in _ENCRYPTED_TEXT_FIELDS.get(table, []) if out.get(k)]
+    blobs = [k for k in _ENCRYPTED_JSON_FIELDS.get(table, []) if out.get(k) is not None]
+    if text or blobs:
+        key = key_for(user_id or fields["user_id"])
+        for k in text:
+            out[k] = crypto_utils.encrypt(out[k], key)
+        for k in blobs:
+            out[k] = crypto_utils.encrypt_json(out[k], key)
     return out
 
 
@@ -145,10 +191,10 @@ def _decrypt_row(table: str, row: Optional[dict]) -> Optional[dict]:
         return row
     for key in _ENCRYPTED_TEXT_FIELDS.get(table, []):
         if row.get(key) is not None:
-            row[key] = crypto_utils.decrypt(row[key])
+            row[key] = crypto_utils.decrypt(row[key], find_key)
     for key in _ENCRYPTED_JSON_FIELDS.get(table, []):
         if row.get(key) is not None:
-            row[key] = crypto_utils.decrypt_json(row[key])
+            row[key] = crypto_utils.decrypt_json(row[key], find_key)
     if isinstance(row.get("interaction"), dict):
         _decrypt_row("interaction", row["interaction"])
     return row
@@ -421,7 +467,7 @@ def update_task_fields(user_id: str, task_id: int, **fields):
     """Edits a task's wording and/or deadline (description, due_date, due_time - a
     null clears one). Only the keys passed are touched."""
     if fields:
-        _db().table("task").update(_encrypt_fields("task", fields)).eq("id", task_id).eq("user_id", user_id).execute()
+        _db().table("task").update(_encrypt_fields("task", fields, user_id)).eq("id", task_id).eq("user_id", user_id).execute()
 
 
 def set_tasks_initiative(user_id: str, interaction_id: int, initiative_id) -> None:
@@ -636,7 +682,7 @@ def update_interaction(user_id: str, interaction_id: int, **fields):
     """Explicit overwrite of the given interaction fields - used by the
     Notes page's edit form to correct a mistake."""
     if fields:
-        _db().table("interaction").update(_encrypt_fields("interaction", fields)).eq("id", interaction_id).eq("user_id", user_id).execute()
+        _db().table("interaction").update(_encrypt_fields("interaction", fields, user_id)).eq("id", interaction_id).eq("user_id", user_id).execute()
 
 
 def delete_interaction(user_id: str, interaction_id: int):
@@ -1030,7 +1076,7 @@ def get_meetings_being_written() -> list:
 
 
 def update_meeting(user_id: str, meeting_id: int, **fields) -> None:
-    _db().table("meeting").update(_encrypt_fields("meeting", fields)).eq("user_id", user_id).eq("id", meeting_id).execute()
+    _db().table("meeting").update(_encrypt_fields("meeting", fields, user_id)).eq("user_id", user_id).eq("id", meeting_id).execute()
 
 
 def delete_meeting(user_id: str, meeting_id: int) -> None:
@@ -1168,7 +1214,7 @@ def get_active_members() -> set:
 def save_membership(space_id: int, user_id: str, owner_id: str, role: str, name: str, email: str) -> None:
     _db().table("space_member").upsert(_encrypt_fields("space_member", {
         "initiative_id": space_id, "user_id": user_id, "owner_id": owner_id, "role": role, "name": name, "email": email, "left_at": None,
-        "joined_at": datetime.now(timezone.utc).isoformat()}), on_conflict="initiative_id,user_id").execute()
+        "joined_at": datetime.now(timezone.utc).isoformat()}, owner_id), on_conflict="initiative_id,user_id").execute()
 
 
 def update_membership(owner_id: str, space_id: int, user_id: str, **fields) -> bool:
@@ -1397,7 +1443,7 @@ def add_widgets(user_id: str, initiative_id: Optional[int], cards: list) -> list
 
 
 def update_widget(user_id: str, widget_id: int, **fields) -> None:
-    _db().table("widget").update(_encrypt_fields("widget", fields)).eq("user_id", user_id).eq("id", widget_id).execute()
+    _db().table("widget").update(_encrypt_fields("widget", fields, user_id)).eq("user_id", user_id).eq("id", widget_id).execute()
 
 
 def delete_widget(user_id: str, widget_id: int) -> None:
@@ -1473,7 +1519,7 @@ def create_document(user_id: str, **fields) -> dict:
 
 
 def update_document(user_id: str, document_id: int, **fields) -> Optional[dict]:
-    rows = _db().table("document").update(_encrypt_fields("document", fields)).eq("user_id", user_id).eq("id", document_id).execute().data
+    rows = _db().table("document").update(_encrypt_fields("document", fields, user_id)).eq("user_id", user_id).eq("id", document_id).execute().data
     return _decrypt_row("document", rows[0]) if rows else None
 
 
@@ -1493,7 +1539,7 @@ def add_bundle(user_id: str, title: str, items: list) -> dict:
 
 
 def update_bundle(user_id: str, bundle_id: int, title: str, items: list) -> None:
-    _db().table("bundle").update(_encrypt_fields("bundle", {"title": title, "items": items})).eq("user_id", user_id).eq("id", bundle_id).execute()
+    _db().table("bundle").update(_encrypt_fields("bundle", {"title": title, "items": items}, user_id)).eq("user_id", user_id).eq("id", bundle_id).execute()
 
 
 def delete_bundle(user_id: str, bundle_id: int) -> None:
@@ -1943,7 +1989,7 @@ def add_fact(user_id: str, person_id: int, attribute: str, value: str, subject: 
 
 
 def update_fact_value(user_id: str, fact_id: int, value: str) -> None:
-    _db().table("person_fact").update(_encrypt_fields("person_fact", {"value": value})) \
+    _db().table("person_fact").update(_encrypt_fields("person_fact", {"value": value}, user_id)) \
         .eq("id", fact_id).eq("user_id", user_id).execute()
 
 
@@ -1995,7 +2041,7 @@ def get_pending(user_id: str) -> list:
 
 
 def update_pending(user_id: str, pending_id: int, payload: str) -> None:
-    _db().table("person_pending").update(_encrypt_fields("person_pending", {"payload": payload})) \
+    _db().table("person_pending").update(_encrypt_fields("person_pending", {"payload": payload}, user_id)) \
         .eq("id", pending_id).eq("user_id", user_id).execute()
 
 

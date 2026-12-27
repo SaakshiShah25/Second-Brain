@@ -119,8 +119,8 @@ def _ensure_bucket() -> None:
                 raise
 
 
-def _put(path: str, data: bytes) -> None:
-    _storage().from_(BUCKET).upload(path, crypto_utils.encrypt_bytes(data),
+def _put(user_id: str, path: str, data: bytes) -> None:
+    _storage().from_(BUCKET).upload(path, crypto_utils.encrypt_bytes(data, db.key_for(user_id)),
                                     file_options={"content-type": "application/octet-stream", "upsert": "true"})
 
 
@@ -138,7 +138,7 @@ def elsewhere(doc: dict) -> bool:
 
 
 def read_object(path: str) -> bytes:
-    return crypto_utils.decrypt_bytes(_storage().from_(BUCKET).download(path))
+    return crypto_utils.decrypt_bytes(_storage().from_(BUCKET).download(path), db.find_key)
 
 
 def remove_objects(paths: list) -> None:
@@ -365,9 +365,9 @@ def add(user_id: str, data: bytes, mime_type: str, file_name: str, words: str = 
     _ensure_bucket()
     folder = f"{user_id}/{uuid.uuid4().hex}"
     small = _small_picture(data, mime_type)
-    _put(f"{folder}/file", data)
+    _put(user_id, f"{folder}/file", data)
     if small:
-        _put(f"{folder}/thumb.jpg", small)
+        _put(user_id, f"{folder}/thumb.jpg", small)
     try:
         doc = db.create_document(user_id, title=meta["title"], doc_type=meta["doc_type"], category=meta["category"], owner=meta["owner"],
                                  person_id=meta["person_id"], description=meta["description"], tags=meta["tags"], extracted_text=meta["text"],

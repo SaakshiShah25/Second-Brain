@@ -37,7 +37,8 @@ class _Query:
         self.action, self.payload = "insert", rows
         return self
 
-    def upsert(self, rows, on_conflict=None):
+    def upsert(self, rows, on_conflict=None, ignore_duplicates=False):
+        self.keep_old = ignore_duplicates
         self.action, self.payload, self.conflict = "upsert", rows, (on_conflict or "id").split(",")
         return self
 
@@ -124,6 +125,8 @@ class _Query:
                 old = None
                 if self.action == "upsert":
                     old = next((r for r in rows if all(r.get(k) == row.get(k) for k in self.conflict)), None)
+                if old is not None and self.keep_old:
+                    continue
                 if old is not None:
                     old.update(copy.deepcopy(row))
                     made.append(old)

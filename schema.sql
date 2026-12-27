@@ -1810,3 +1810,16 @@ alter table initiative add column if not exists privacy text not null default 's
 insert into schema_migration (number, name) values (63, 'migration_63_private_spaces') on conflict (name) do nothing;
 
 notify pgrst, 'reload schema';
+
+-- 64. user_key: a random key per person, itself locked with ENCRYPTION_KEY (crypto_utils.py). Losing a row loses that person's text.
+create table if not exists user_key (
+    user_id uuid primary key references auth.users(id) on delete cascade,
+    key_id text not null unique,
+    locked_key text not null,
+    created_at timestamptz not null default now()
+);
+alter table user_key enable row level security;
+
+insert into schema_migration (number, name) values (64, 'migration_64_person_keys') on conflict (name) do nothing;
+
+notify pgrst, 'reload schema';

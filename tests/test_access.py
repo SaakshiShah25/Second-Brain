@@ -173,7 +173,7 @@ def test_nothing_can_be_changed_outside_or_when_only_reading(house):
 # ---------------------------------------------------------------- built so that it stays that way
 
 def test_every_table_is_accounted_for():
-    tables = set(re.findall(r'\.table\(\s*"(\w+)"', (ROOT / "db.py").read_text())) - {"initiative"}
+    tables = set(re.findall(r'\.table\(\s*"(\w+)"', (ROOT / "db.py").read_text())) - {"initiative", "user_key"}     # the keys: not to be had through the check at all
     assert tables <= access.SPACED | access.DERIVED | access.PLAIN | {"feedback"}, "decide in access.py who may see this table"
     with access.using(access.Pass(spaces=frozenset())), pytest.raises(access.Refused):
         access.guard(object()).table("a_table_nobody_thought_about")
@@ -181,7 +181,7 @@ def test_every_table_is_accounted_for():
 
 def test_only_these_functions_go_round_the_check():
     may = {"_db", "get_client", "get_people", "get_facts", "_all_links", "get_item_logs", "get_meeting_pieces", "get_connection", "get_connections", "save_connection", "update_connection",
-           "add_connection_log", "get_connection_log", "prune_connection_log", "_part_closed", "_signed", "get_private_spaces", "facts_v2_supported", "_supported"}
+           "add_connection_log", "get_connection_log", "prune_connection_log", "_part_closed", "_signed", "get_private_spaces", "key_for", "find_key", "facts_v2_supported", "_supported"}
     for node in ast.parse((ROOT / "db.py").read_text()).body:
         if isinstance(node, ast.FunctionDef) and not node.name.endswith("_supported") and node.name not in may:
             assert "get_client()" not in ast.unparse(node) if hasattr(ast, "unparse") else True, node.name

@@ -28,6 +28,8 @@ def _no_event_persistence(monkeypatch):
     # What one test's made-up database answered ("that table is there") says nothing about the next test's.
     for name in [n for n in vars(db) if n.endswith("_seen") and isinstance(getattr(db, n), dict)]:
         monkeypatch.setattr(db, name, {"ok": False, "asked": 0.0})
+    db._keys_by_id.clear()
+    db._keys_by_user.clear()
     monkeypatch.setattr(observability, "_ensure_worker", lambda: None)  # events stay in memory, nothing is flushed
     yield
     observability._pending.clear()

@@ -41,7 +41,7 @@ def on(world, monkeypatch):  # noqa: F811
     google_link._events.clear()
     stored = {}
     monkeypatch.setattr(documents, "_ensure_bucket", lambda: None)
-    monkeypatch.setattr(documents, "_put", lambda path, data: stored.__setitem__(path, data))
+    monkeypatch.setattr(documents, "_put", lambda user, path, data: stored.__setitem__(path, data))
     return SimpleNamespace(store=world, stored=stored)
 
 
@@ -98,7 +98,7 @@ def test_keys_are_stored_encrypted_and_never_shown(on, monkeypatch):
     _google(monkeypatch)
     _connect("calendar")
     row = on.store.tables["google_grant"][0]
-    assert "rt" != row["refresh_token"] and crypto_utils.decrypt(row["refresh_token"]) == "rt"
+    assert "rt" != row["refresh_token"] and crypto_utils.decrypt(row["refresh_token"], db.find_key) == "rt"
     assert "at" not in google_link.status(U).values()
 
 

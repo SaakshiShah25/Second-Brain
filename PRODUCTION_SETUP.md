@@ -201,6 +201,20 @@ These are measured numbers. The admin page shows the live figures.
 - [ ] `FRONTEND_URL` on Render must be set: its address is the one in the invite links.
 - [ ] Someone invited still needs an account, so the seat limit and the waitlist apply to them too.
 
+## Private spaces
+
+- [ ] Run `scripts/migration_63_private_spaces.sql`. Until then the lock isn't shown and every space is Smart.
+
+## Encryption keys
+
+Today one key (`ENCRYPTION_KEY`) opens everybody's text. With this on, each person's text has its own key, and those keys are stored locked with `ENCRYPTION_KEY`. One person's key leaking then opens only that person's text. Someone who has both the database **and** `ENCRYPTION_KEY` can still open everything, so keep them apart.
+
+- [ ] First make sure **every** server that uses this database runs this version. An older one would show the new text as scrambled letters, and going back to an older version later would too. That includes `version/1.0` on Render while it is live.
+- [ ] Take a database backup. From now on the `user_key` table matters as much as `ENCRYPTION_KEY`: without a person's row, their text can't be read.
+- [ ] Run `scripts/migration_64_person_keys.sql`, then set `PERSON_KEYS=1` on Render. New text uses the new keys.
+- [ ] Move what is already there: `PERSON_KEYS=1 python scripts/rekey.py` counts, `--go` does it, `--go --files` does the documents too. It can be stopped and started again. When it counts 0 everywhere, the move is complete.
+- A shared space uses its owner's key.
+
 ## Google and email
 
 Everything here is off until its settings exist. Run `scripts/migration_61_google_email.sql` first.

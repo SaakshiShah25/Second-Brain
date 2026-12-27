@@ -508,3 +508,13 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 6. In the space's ask box they ask about something that is only in another space of yours: it says it isn't in this space.
 7. Switch them to “Can look”: adding and ticking are gone. Remove them: the space says they aren't in it any more; what they added is still there with their name.
 8. They leave by themselves (the arrow at the top): same result.
+
+### Private spaces (needs migration 63)
+
+1. Open a space → the lock → Private. The page says "Private · no AI reads this", and its tile has a lock.
+2. Its box has no mic. Type "buy milk and eggs tomorrow at 6": two to-dos with the date and time. Type a longer thought: one note, word for word.
+3. Ask in it "what did I write about the doctor?": a list of what has those words, no written answer.
+4. On Home ask something that is only in the Private space: the answer doesn't know it, and "Also in your Private spaces, found by words" lists it. Ask a follow-up: it still doesn't know.
+5. On Home: "@Diary feeling low today": saved there. Pick the space with @: the mic goes away.
+6. A connected Claude: the space isn't in its list, and asking for it is refused.
+7. Delete the space: it asks whether to delete everything or move it to Others.

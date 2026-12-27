@@ -167,9 +167,9 @@ export default function NotesPage() {
         <button type="button" onClick={() => navigate(`/spaces/${focusId}/chat`)} className="pressable min-w-0 flex-1 truncate py-2.5 pl-4 text-left text-base text-text-faint">
           Ask or add in {focusName}
         </button>
-        <button type="button" onClick={() => navigate(`/spaces/${focusId}/chat?mic=1`)} aria-label={`Talk to ${focusName}`} className="pressable m-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-accent text-accent-contrast">
+        {initiatives?.find((i) => i.id === focusId)?.privacy !== 'private' && <button type="button" onClick={() => navigate(`/spaces/${focusId}/chat?mic=1`)} aria-label={`Talk to ${focusName}`} className="pressable m-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-accent text-accent-contrast">
           <Mic size={18} strokeWidth={2.1} />
-        </button>
+        </button>}
       </div>
     </div>
   )

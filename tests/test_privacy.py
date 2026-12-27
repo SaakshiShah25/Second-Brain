@@ -92,7 +92,7 @@ def sent(house, monkeypatch):  # noqa: F811
     monkeypatch.setattr(db, "get_user_email", lambda uid: "asha@example.test")
     people_brief._cache.clear()
     stored = {}
-    monkeypatch.setattr(documents, "_put", lambda path, data: stored.update({path: data}))
+    monkeypatch.setattr(documents, "_put", lambda user, path, data: stored.update({path: data}))
     monkeypatch.setattr(documents, "_ensure_bucket", lambda: None)
     monkeypatch.setattr(documents, "bytes_of", lambda doc: b"x")
     monkeypatch.setattr(documents, "remove_objects", lambda paths: None)
@@ -246,6 +246,13 @@ def test_files_meetings_and_edits_in_it_are_not_read(sent):
     assert not leaks(h)
     import meetings
     assert meetings.begin(U, "0" * 36, meetings.started(""), "2026-12-28", "", [], [], h.diary)["initiative_id"] is None
+
+
+def test_no_recording_for_it_is_listened_to(sent):
+    sent.log.clear()
+    said = {"file": ("r.webm", b"sound", "audio/webm")}
+    assert sent.app.post("/api/transcribe", files=said, data={"space_id": str(sent.diary)}).status_code == 400 and sent.log == []
+    assert sent.app.post("/api/transcribe", files=said, data={"space_id": str(sent.work)}).status_code == 200 and sent.log
 
 
 def test_making_a_space_private_drops_what_an_ai_made_of_it(sent):
