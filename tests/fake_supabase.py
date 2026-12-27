@@ -22,6 +22,7 @@ class _Query:
         self.action, self.payload, self.columns = "select", None, "*"
         self._single = False
         self._limit = None
+        self._range = None
         self.conflict = None
 
     # ---- verbs
@@ -84,6 +85,10 @@ class _Query:
         self._limit = n
         return self
 
+    def range(self, first, last):
+        self._range = (first, last + 1)
+        return self
+
     def single(self):
         self._single = True
         return self
@@ -129,8 +134,9 @@ class _Query:
             for (table, name), (fk, source) in _EMBEDS.items():
                 if table == self.table and f"{name}(" in self.columns:
                     r[name] = self.store.embed(source, r.get(fk))
-        if self._limit is not None:
-            out = out[: self._limit]
+        if self._range is not None:
+            out = out[self._range[0]: self._range[1]]
+        out = out[: min(self._limit or 1000, 1000)]   # Supabase never returns more than 1,000 rows for one request
         if self._single:
             if len(out) != 1:
                 raise RuntimeError("no single row")

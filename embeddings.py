@@ -1,7 +1,7 @@
 """
-embeddings.py — Shared embedding logic, used by both capture.py (to store
-an embedding on each new interaction) and retrieval.py (to embed a query
-for semantic search).
+embeddings.py — Shared embedding logic, used by search_index.py for both
+sides of search: each note, to-do and person once when it is saved or
+changed, and each question.
 
 Calls Cohere's hosted embed API rather than running a model locally.
 Previously used sentence-transformers (a local model, no API calls) - that
@@ -31,6 +31,10 @@ import requests
 
 EMBED_URL = "https://api.cohere.com/v2/embed"
 MODEL_NAME = "embed-english-v3.0"
+
+
+def configured() -> bool:
+    return bool(os.environ.get("COHERE_API_KEY"))
 
 
 _query_cache: dict = {}

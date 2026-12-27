@@ -233,9 +233,9 @@ Every message sent through the unified chat is first classified by a
    one particular follow-up). This is deterministic text matching, not
    another LLM call — the extraction prompt already guarantees every task
    description names who it's for/from.
-8. **Embedding**: a semantic-search vector is computed (Cohere,
-   `embed-english-v3.0`) from the raw note text and stored alongside the
-   note, powering the "Ask" feature's fuzzy/topical search.
+8. **Embedding**: after the note is saved, a semantic-search vector is
+   computed once in the background (Cohere, `embed-english-v3.0`) and kept
+   in the search index, powering the "Ask" feature's fuzzy/topical search.
 9. **Storage**: the note, resolved person, initiative, and tasks are
    written to Postgres, with the free-text fields encrypted first (§3.9).
 

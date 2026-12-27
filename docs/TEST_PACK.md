@@ -264,6 +264,11 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 - **Report a problem:** Settings → Help → **Send feedback → Report a problem**, or the **flag** under a reply (its category is pre-picked). Needs a category (optional) and a description. The box "Include this reply…" is **off** unless you tick it - nothing from your notes is attached otherwise.
 - **Admin → Feedback:** "When people are asked" explains the rule in words and says how many people have saved 5+ notes so far, how many rated and how many tapped "Not now" (this is why feedback is rare early on). Then the average rating out of 4 with a bar per face and **who gave each rating** listed under it (name and date), the common reasons, and **Comments and reports** - each written comment, reason or reported problem with who sent it, where, and **New / Seen / Fixed** buttons on reports. Feedback covers all time. A Poor rating or a report also emails the admin (throttled). Before the migration, the card says to run it.
 
+### Saved work survives a restart (needs `scripts/migration_55_jobs.sql`)
+
+1. Save a note, then restart the server straight away (Render > Manual Deploy > Restart).
+2. Ask about the note: it is found. In Supabase, the `job` table is empty again within a minute.
+
 ### People (needs `scripts/migration_52_people.sql`; the four fact kinds need `scripts/migration_54_person_facts.sql`)
 
 | Type this on Home | What should happen |

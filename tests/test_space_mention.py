@@ -21,5 +21,5 @@ def test_forced_space_prompt_is_shorter_and_has_no_classification():
     full = extraction._build_system_prompt("2026-11-30", "Monday", ["Work", "Health"], ["Books"])
     forced = extraction._build_system_prompt("2026-11-30", "Monday", None, ["Books"], "Work")
     assert len(forced) < len(full)
-    assert 'filed this note under the space "Work"' in forced
+    assert 'filed this note under: "Work"' in forced
     assert "Initiatives:" not in forced and "LISTS." in forced and '"follow_ups"' in forced

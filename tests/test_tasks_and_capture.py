@@ -43,7 +43,6 @@ def test_capture_saves_the_note_and_its_tasks_without_any_person():
 
     cap.db = types.SimpleNamespace(create_interaction=create_interaction, create_task=create_task,
                                    get_initiative=lambda u, i: {"id": i, "name": "Work"})
-    cap.embeddings = types.SimpleNamespace(compute_embedding=lambda text, **kw: [0.1])
     cap.search_index = types.SimpleNamespace(enqueue=lambda *a, **k: saved["indexed"].append(a[1:]))
     extracted = {"summary": "Need to email the deck.", "topics": ["deck"], "decisions": [], "concerns": [],
                  "follow_ups": [{"description": "Email Priya the deck", "due_date": "today", "due_time": "18:00", "owner": "me"},
@@ -73,7 +72,6 @@ def test_list_markers_are_stripped_from_the_saved_note():
     cap.db = types.SimpleNamespace(create_interaction=lambda u, **kw: saved.update(kw) or 1,
                                    create_task=lambda u, i, d, **kw: saved.setdefault("tasks", []).append(d) or 2,
                                    get_initiative=lambda u, i: None)
-    cap.embeddings = types.SimpleNamespace(compute_embedding=lambda t, **k: None)
     cap.search_index = types.SimpleNamespace(enqueue=lambda *a, **k: None)
     bullets = "- Scrum call at 10 AM\n- Shipping v1.0 this week"
     out = cap._process_extracted("u", "x", {"summary": bullets, "decisions": ["- Go ahead"],
@@ -88,7 +86,6 @@ def test_capture_stores_each_fact_once_and_the_topic_label():
     saved = {}
     cap.db = types.SimpleNamespace(create_interaction=lambda u, **kw: saved.update(kw) or 1,
                                    create_task=lambda u, i, d, **kw: 2, get_initiative=lambda u, i: None)
-    cap.embeddings = types.SimpleNamespace(compute_embedding=lambda t, **k: None)
     cap.search_index = types.SimpleNamespace(enqueue=lambda *a, **k: None)
     extracted = {
         "summary": "- Amazon parcel expected soon\n- Planning a birthday gift for Jeevika\n- Jeevika's birthday is next week",
@@ -126,7 +123,6 @@ def _split_fakes(linked=True, inits=None):
         create_initiative=create_initiative,
         get_initiatives=lambda u: [{"id": v, "name": k} for k, v in inits.items()],
     )
-    cap.embeddings = types.SimpleNamespace(compute_embedding=lambda t, **k: None)
     cap.search_index = types.SimpleNamespace(enqueue=lambda *a, **k: None)
     return cap, notes, tasks
 
@@ -147,7 +143,6 @@ def _three_group_answer():
 
 def test_one_message_about_three_subjects_is_filed_under_three_initiatives():
     cap, notes, tasks = _split_fakes()
-    cap.embeddings = types.SimpleNamespace(compute_embedding=lambda t, **k: [0.1])
     out = cap._process_extracted("u", NOTE, _three_group_answer())
     assert [p["initiative_name"] for p in out["parts"]] == ["Synapse Partnership", None, "Health"]
     assert [n["initiative_id"] for n in notes] == [1, None, 2]
@@ -157,8 +152,6 @@ def test_one_message_about_three_subjects_is_filed_under_three_initiatives():
     assert [n["raw_text"] for n in notes] == [NOTE, "", ""]
     assert [n.get("source_id") for n in notes] == [None, 1, 1]
     assert all("batch" not in (n["extracted_facts"] or {}) for n in notes)
-    # ... and only that first note carries the search embedding
-    assert [n["embedding"] is None for n in notes] == [False, True, True]
 
 
 def test_without_the_source_column_every_note_keeps_the_whole_text_with_a_batch_id():
@@ -228,14 +221,6 @@ def test_the_models_groups_are_validated_not_trusted():
     assert len(flat) == 1 and flat[0]["initiative"] == "Health" and flat[0]["raw_text"] == NOTE
     # an empty answer is still one (empty) group rather than an error
     assert len(extraction.note_groups(NOTE, {})) == 1
-
-
-def test_the_original_is_embedded_once_however_many_initiatives_it_touches():
-    cap, notes, tasks = _split_fakes()
-    calls = []
-    cap.embeddings = types.SimpleNamespace(compute_embedding=lambda t, **k: calls.append(t) or [0.1])
-    cap._process_extracted("u", NOTE, _three_group_answer())
-    assert calls == [NOTE] and notes[0]["embedding"] == [0.1]
 
 
 def test_the_agent_lists_tasks_with_exact_filters():

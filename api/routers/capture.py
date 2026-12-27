@@ -18,7 +18,6 @@ from starlette.concurrency import run_in_threadpool
 
 import db
 import observability
-import embeddings
 import entitlements
 import extraction
 import google_maps
@@ -239,7 +238,7 @@ def _finish_capture_storage(user_id: str, raw_text: str, extracted: dict, intera
                              initiative_id: Optional[int] = None,
                              geo_lat: Optional[float] = None, geo_lng: Optional[float] = None,
                              geo_address: Optional[str] = None, maps_url: Optional[str] = None,
-                             embedding=None, batch: Optional[str] = None,
+                             batch: Optional[str] = None,
                              source_id: Optional[int] = None, save_note: bool = True,
                              lists: Optional[_ListResolver] = None) -> dict:
     """Saves ONE initiative's share of a logged message as its own note (with its own items) and returns what to
@@ -273,7 +272,6 @@ def _finish_capture_storage(user_id: str, raw_text: str, extracted: dict, intera
             location=extracted.get("location"),
             summary=summary,
             topics=extracted.get("topics", []),
-            embedding=embedding,
             geo_lat=geo_lat,
             geo_lng=geo_lng,
             geo_address=geo_address,
@@ -394,11 +392,6 @@ def _process_extracted(user_id: str, raw_text: str, extracted: dict,
         maps_url = google_maps.build_maps_url(geo_lat, geo_lng)
         geo_address = google_maps.reverse_geocode(geo_lat, geo_lng)
 
-    # The original text is the same for every note of this message, so it is embedded once.
-    embedding = None
-    if keep_note:
-        with step("embedding"):
-            embedding = embeddings.compute_embedding((raw_text or "").strip())
     # A message that lands in several initiatives is saved once, with the original text on its first note; the other
     # notes only point at it (so deleting or editing the original reaches every initiative it touches).
     link = keep_note and len(groups) > 1 and db.source_links_supported()
@@ -436,7 +429,7 @@ def _process_extracted(user_id: str, raw_text: str, extracted: dict,
         saved.append(_finish_capture_storage(
             user_id, "" if follower else group["raw_text"], group, interaction_date, initiative_id=initiative_id,
             geo_lat=geo_lat, geo_lng=geo_lng, geo_address=geo_address, maps_url=maps_url,
-            embedding=None if follower else embedding, batch=batch,
+            batch=batch,
             source_id=saved[0]["interaction_id"] if follower else None,
             save_note=keep_note, lists=lists,
         ))
@@ -521,7 +514,7 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
     and "saving") rather than one per line above: the 2026-10 timing
     instrumentation showed extraction is essentially the entire duration of
     a slow capture, while entitlement-check/get_initiatives/
-    embeddings/db-writes are consistently sub-second - not worth
+    db-writes are consistently sub-second - not worth
     distinguishing to the user. The plain (non-streaming) capture_text route
     below never passes on_stage, so this is a no-op for every other caller."""
     with step("enforce_entitlement"):

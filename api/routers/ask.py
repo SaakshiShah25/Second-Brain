@@ -1,6 +1,7 @@
 """
-api/routers/ask.py — The fixed (non-agent) way to answer a question: embed
-it, find the closest notes, hand them (with their tasks) to the LLM. The
+api/routers/ask.py — The fixed (non-agent) way to answer a question: search
+the same index the agent uses (search_index.py), hand the closest notes (with
+their tasks) to the LLM. The
 chat endpoint normally answers through the retrieval agent (agent.py) and
 falls back to this when the agent can't run; POST /api/ask is also a plain
 endpoint of its own. See retrieval.py.
@@ -58,24 +59,19 @@ def _about_people(user_id: str, query: str) -> list:
 
 def _answer(user_id: str, query: str) -> str:
     about = _about_people(user_id, query)
-    query_embedding = embeddings.compute_embedding(query, input_type="search_query")
-    if query_embedding is None:
-        # The embedding service (Cohere) could not be reached or is rate limited, so
-        # "search by meaning" is out for this question. Words still work: the search
-        # index scores by keywords on its own when it has no vector.
-        try:
-            hits = search_index.search(user_id, query, kinds=["note"], k=5)
-        except Exception:
-            hits = []
-        if not hits and not about:
+    # One index for both ways of answering, so a note is embedded once. It searches by meaning and by words; when the
+    # embedding service can't be reached, words alone still work.
+    try:
+        hits = search_index.search(user_id, query, kinds=["note"], k=5)
+    except Exception as e:
+        print(f"[warn] note search failed: {type(e).__name__}")
+        hits = None
+    if not hits and not about:
+        if hits is None or embeddings.compute_embedding(query, input_type="search_query") is None:
             return ("I couldn't search your notes by meaning just now - the search service didn't respond "
                     "(it may be rate limited), and a word search found nothing. Please try again in a minute.")
-        selected = db.get_interactions_by_ids(user_id, [h["entity_id"] for h in hits])
-    else:
-        matches = db.search_interactions_by_embedding(user_id, query_embedding, top_k=5)
-        if not matches and not about:
-            return "I couldn't find anything matching that."
-        selected = db.get_interactions_by_ids(user_id, [m["id"] for m in matches])
+        return "I couldn't find anything matching that."
+    selected = db.get_interactions_by_ids(user_id, [h["entity_id"] for h in hits or []])
     return retrieval.synthesize_answer(query, retrieval.attach_tasks(user_id, selected), about)
 
 

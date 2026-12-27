@@ -48,10 +48,15 @@ capture ─► extraction (one LLM call: pulls out key points, decisions, concer
 ask     ─► retrieval agent: Round 0 plain-code search (+ task list if it sounds like to-dos),
            planner (≤3 rounds, tools: search / read_notes / list_tasks, plus person / find_people once you have people),
            writer answers with sources
-           └ if the agent can't run: embed the question → closest notes → answer (api/routers/ask.py)
+           └ if the agent can't run: search the same index → closest notes → answer (api/routers/ask.py)
 ```
 
-Search is hybrid: pgvector similarity + BM25 keywords, fused, then reranked by Cohere (`search_index.py`).
+Search is hybrid: pgvector similarity + BM25 keywords, fused, then reranked by Cohere (`search_index.py`). Each note, to-do
+and person is embedded once, in the background, and only what changed is read again. That work is also written to the `job`
+table, so it is finished after a restart and tried again when Cohere is busy.
+
+The instructions for reading a note are the same for everyone, and what changes (the date, the spaces, the lists) comes last:
+Groq re-uses the part that is identical from the first character, at half price (`extraction.py`, `tests/test_prompt_prefix.py`).
 
 ## API surface
 
@@ -100,6 +105,11 @@ For this version the tables that matter are `interaction`, `task`, `initiative`,
 
 For People, run `scripts/migration_52_people.sql` (schema.sql section 52), then `scripts/migration_54_person_facts.sql` (section 54: one more set of columns on `person_fact`, no new table). Until then the app behaves as before and the
 People tab says what to run. People saved by the full app come back.
+
+Then run `scripts/migration_55_jobs.sql` (section 55): the `job` table, and `schema_migration`, which records what has been
+run. Until then indexing works from memory only, as before. `python scripts/migrations.py` lists what has and hasn't been run.
+**Adding a migration:** take the next number, end the file by inserting its own row in `schema_migration`, and copy it into
+`schema.sql`; `tests/test_search_jobs.py` checks all three. (50 is taken by the WhatsApp work.)
 
 Needed for task times (section 32):
 
@@ -160,7 +170,8 @@ again after three more quiet days (the 8th, then the 12th), and stops once they 
 
 ```bash
 source venv/bin/activate
-for t in tests/test_*.py; do python "$t"; done        # backend (plain python, no pytest needed)
+python -m pytest -q tests                             # backend
+python -m evals.run                                   # is the right thing still found? free, no AI (evals/README.md)
 cd frontend && npx tsc -p tsconfig.app.json --noEmit  # frontend types
 ```
 

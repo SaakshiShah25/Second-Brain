@@ -12,7 +12,6 @@ def _client(monkeypatch, saved):
     app.dependency_overrides[get_current_user_id] = lambda: "u1"
     monkeypatch.setattr(db, "get_initiative", lambda u, i: {"id": i} if i == 3 else None)
     monkeypatch.setattr(db, "create_interaction", lambda u, **kw: saved.append(kw) or 9)
-    monkeypatch.setattr(notes_router.embeddings, "compute_embedding", lambda t: [0.0])
     monkeypatch.setattr(notes_router.search_index, "enqueue", lambda *a, **k: None)
     return TestClient(app)
 

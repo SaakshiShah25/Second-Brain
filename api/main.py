@@ -12,6 +12,7 @@ Swagger UI at http://localhost:8000/docs.
 import os
 import re
 import time
+from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -33,6 +34,7 @@ import db
 import llm_budget
 import moderation
 import observability
+import search_index
 import voice
 from llm_client import get_client as get_llm_client
 from api.auth import get_current_user_id
@@ -56,7 +58,14 @@ if os.environ.get("SENTRY_DSN"):
         traces_sample_rate=0,
     )
 
-app = FastAPI(title="MyConfía API")
+
+@asynccontextmanager
+async def _lifespan(_app):
+    search_index.resume()   # indexing that was still waiting when the last server stopped
+    yield
+
+
+app = FastAPI(title="MyConfía API", lifespan=_lifespan)
 
 # Rate limiting, keyed by user (the token's subject), falling back to the
 # client IP for requests without one - see api/rate_limit.py. This is the

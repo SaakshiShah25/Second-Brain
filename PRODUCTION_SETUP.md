@@ -147,7 +147,7 @@ Then redeploy.
 | AI budget past 80% | A Groq model has used 80% of its free daily tokens |
 | Groq daily limit hit | Captures and questions fail until it resets |
 | Monthly cap reached | A user hit their 50 captures or 50 questions for the month |
-| Cohere limit hit | Search falls back to keyword-only |
+| Cohere limit hit | Search falls back to keyword-only; notes saved meanwhile are embedded later (tried again for about an hour, then at the next restart) |
 | Not on the invite list | Someone signed in who isn't in `ALLOWED_EMAILS` |
 | Daily report | Every evening at 9pm IST |
 

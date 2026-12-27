@@ -7,8 +7,9 @@ Write side ("indexer")
     filterable metadata (date, initiative, people involved), embedded with Cohere and stored
     in `search_chunk` (schema.sql section 28). Chunks are DERIVED data: the
     source tables stay the truth, chunks are rebuilt from them on every
-    write (enqueue(), from a background worker so capture latency doesn't
-    change) and wholesale by reindex_user().
+    write (enqueue(), from a background worker) and wholesale by
+    reindex_user(). Each piece of work is also written to the `job` table
+    (section 55), so a restart loses nothing: resume() picks it up.
 
 Read side ("search")
     Hybrid retrieval, then rerank:
@@ -108,15 +109,17 @@ def _person_chunk(p: dict, facts: list) -> dict:
             "person_ids": [p["id"]], "initiative_id": None, "meta": {}}
 
 
-def _people_links(user_id: str) -> tuple:
-    """(people by id, {note id: [people]}, {task id: [people]}) - all empty until the People tables exist."""
+def _people_links(user_id: str, wanted: Optional[dict] = None) -> tuple:
+    """(people by id, {note id: [people]}, {task id: [people]}) - all empty until the People tables exist. With
+    `wanted`, only the links of those notes and tasks are read."""
     if not db.people_supported():
         return {}, {}, {}
     known = {p["id"]: p for p in db.get_people(user_id)}
     maps = []
-    for links in (db.get_note_links(user_id), db.get_task_links(user_id)):
+    for kind, read in (("note", db.get_note_links), ("task", db.get_task_links)):
+        ids = None if wanted is None else wanted.get(kind) or set()
         by_item: dict = {}
-        for item_id, person_id in links:
+        for item_id, person_id in (read(user_id, item_ids=ids) if ids is None or (ids and known) else []):
             if person_id in known:
                 by_item.setdefault(item_id, []).append(known[person_id])
         maps.append(by_item)
@@ -124,36 +127,43 @@ def _people_links(user_id: str) -> tuple:
 
 
 def _build(user_id: str, wanted: Optional[dict] = None) -> list:
-    """Chunks for the given {kind: {ids}} (or everything when None)."""
-    def want(kind):
-        return wanted is None or kind in wanted
+    """Chunks for the given {kind: {ids}} (or everything when None). Only the wanted rows are read: indexing one new
+    note must not cost more as the account grows."""
+    def ids(kind):
+        return None if wanted is None else wanted.get(kind) or set()
 
-    def keep(kind, _id):
-        return wanted is None or _id in wanted.get(kind, set())
+    def want(kind):
+        return wanted is None or bool(ids(kind))
 
     chunks = []
-    known, note_people, task_people = _people_links(user_id)
+    known, note_people, task_people = _people_links(user_id, wanted)
     if want("note"):
-        chunks += [_note_chunk(n, note_people.get(n["id"])) for n in db.get_all_interactions_with_context(user_id)
-                   if keep("note", n["id"])]
+        chunks += [_note_chunk(n, note_people.get(n["id"]))
+                   for n in db.get_all_interactions_with_context(user_id, ids=ids("note"))]
     if want("task"):
-        chunks += [_task_chunk(t, task_people.get(t["id"])) for t in db.get_all_tasks_with_context(user_id)
-                   if keep("task", t["id"])]
-    if want("person") and known:
+        chunks += [_task_chunk(t, task_people.get(t["id"]))
+                   for t in db.get_all_tasks_with_context(user_id, ids=ids("task"))]
+    people_wanted = known if wanted is None else {i: known[i] for i in ids("person") if i in known}
+    if people_wanted:
         facts: dict = {}
-        for f in db.get_facts(user_id):
+        one = next(iter(people_wanted)) if len(people_wanted) == 1 else None
+        for f in db.get_facts(user_id, one):
             facts.setdefault(f["person_id"], []).append(f)
-        chunks += [_person_chunk(p, facts.get(i, [])) for i, p in known.items() if keep("person", i)]
+        chunks += [_person_chunk(p, facts.get(i, [])) for i, p in people_wanted.items()]
     return chunks
 
 
-def _write(user_id: str, chunks: list) -> None:
+def _write(user_id: str, chunks: list) -> bool:
+    """Saves the chunks. False when some could not be embedded: those are found by their words, not yet by meaning."""
+    if not chunks:
+        return True
     vectors = embeddings.compute_embeddings([c["text"] for c in chunks])
     now = datetime.now(timezone.utc).isoformat()
     for c, v in zip(chunks, vectors):
         c["embedding"] = v
         c["updated_at"] = now  # the column default only applies on insert, not on upsert-update
     db.upsert_search_chunks(user_id, chunks)
+    return all(v is not None for v in vectors) or not embeddings.configured()
 
 
 def prune(user_id: str) -> int:
@@ -161,9 +171,9 @@ def prune(user_id: str) -> int:
     their cascaded tasks), plus any chunk of a kind this app no longer
     indexes. Cheap: compares ids, no embeddings."""
     live = {
-        "note": {n["id"] for n in db.get_all_interactions(user_id)},
-        "task": {t["id"] for t in db.get_all_tasks_with_context(user_id)},
-        "person": {p["id"] for p in db.get_people(user_id)} if db.people_supported() else set(),
+        "note": db.get_ids(user_id, "interaction"),
+        "task": db.get_ids(user_id, "task"),
+        "person": db.get_ids(user_id, "person") if db.people_supported() else set(),
     }
     stale: dict = {}
     for row in db.get_search_chunk_keys(user_id):
@@ -184,47 +194,97 @@ def reindex_user(user_id: str) -> int:
 
 # ---------------------------------------------------------------- background updates
 
-_queue: "queue.Queue[tuple]" = queue.Queue()
+RETRY_AFTER = (30, 120, 600, 3600)   # seconds before trying failed work again; after the last one it waits for a restart
+
+_queue: "queue.Queue[dict]" = queue.Queue()
 _worker_started = False
 _worker_lock = threading.Lock()
 
 
-def enqueue(user_id: str, kind: str, entity_ids, prune_after: bool = False) -> None:
-    """Schedules (re)indexing after a write - non-blocking, so capture and
-    edits stay as fast as before. Safe to call with ids that were just
-    deleted (they're simply skipped, and prune_after cleans up)."""
+def _start_worker() -> None:
     global _worker_started
-    ids = [entity_ids] if isinstance(entity_ids, int) else [i for i in (entity_ids or []) if i is not None]
-    _queue.put((user_id, kind, tuple(ids), prune_after))
     with _worker_lock:
         if not _worker_started:
             threading.Thread(target=_worker, daemon=True).start()
             _worker_started = True
 
 
+def enqueue(user_id: str, kind: str, entity_ids, prune_after: bool = False) -> None:
+    """Schedules (re)indexing after a write; the slow part happens in the background. The work is noted in the `job`
+    table first (one quick insert), so it still happens if the server stops before getting to it. Safe to call with
+    ids that were just deleted (they're simply skipped, and prune_after cleans up)."""
+    ids = [entity_ids] if isinstance(entity_ids, int) else [i for i in (entity_ids or []) if i is not None]
+    if not ids and not prune_after:
+        return
+    work = {"kind": kind, "ids": ids, "prune": prune_after}
+    try:
+        job_id = db.add_job(user_id, "index", work)
+    except Exception as e:  # noqa: BLE001 - the write itself has succeeded; it is indexed from memory instead
+        observability.error("search index job (saving)", e, extra={"user": user_id}, alert_admin=False)
+        job_id = None
+    _queue.put({**work, "user_id": user_id, "job_id": job_id, "attempts": 0})
+    _start_worker()
+
+
+def resume() -> None:
+    """Called once when the server starts: work that was still waiting when the last one stopped. Doing a job twice is
+    harmless (a chunk is rebuilt from what the row says now), so nothing needs to be claimed."""
+    def load():
+        try:
+            for job in db.get_jobs("index"):
+                _queue.put({"kind": None, "ids": [], "prune": False, **(job.get("payload") or {}),
+                            "user_id": job["user_id"], "job_id": job["id"], "attempts": 0})
+        except Exception as e:  # noqa: BLE001 - never stop the server from starting
+            observability.error("search index jobs (resuming)", e)
+    _start_worker()
+    threading.Thread(target=load, daemon=True).start()
+
+
+def _run(batch: list) -> None:
+    """One round of work: everything waiting for a person is done together."""
+    by_user: dict = {}
+    for item in batch:
+        by_user.setdefault(item["user_id"], []).append(item)
+    for user_id, items in by_user.items():
+        done = False
+        try:
+            wanted: dict = {}
+            for item in items:
+                if item["ids"]:
+                    wanted.setdefault(item["kind"], set()).update(item["ids"])
+            done = _write(user_id, _build(user_id, wanted)) if wanted else True
+            if any(item["prune"] for item in items):
+                prune(user_id)
+        except Exception as e:  # noqa: BLE001 - never kill the worker
+            done = False
+            observability.error("search index update (background)", e, extra={"user": user_id})
+        try:
+            _finish(user_id, items, done)
+        except Exception as e:  # noqa: BLE001 - at worst the job is done again after a restart
+            observability.error("search index job (finishing)", e, extra={"user": user_id}, alert_admin=False)
+
+
+def _finish(user_id: str, items: list, done: bool) -> None:
+    if not done:
+        for item in items:
+            if item["attempts"] < len(RETRY_AFTER):
+                again = threading.Timer(RETRY_AFTER[item["attempts"]], _queue.put,
+                                        [{**item, "attempts": item["attempts"] + 1}])
+                again.daemon = True
+                again.start()
+        return
+    db.delete_jobs(user_id, [item["job_id"] for item in items if item["job_id"]])
+
+
 def _worker() -> None:
     while True:
-        first = _queue.get()
-        batch = [first]
+        batch = [_queue.get()]
         try:
             while True:
                 batch.append(_queue.get(timeout=0.5))  # coalesce bursts (a capture touches several rows)
         except queue.Empty:
             pass
-        by_user: dict = {}
-        for user_id, kind, ids, prune_after in batch:
-            entry = by_user.setdefault(user_id, {"wanted": {}, "prune": False})
-            entry["wanted"].setdefault(kind, set()).update(ids)
-            entry["prune"] |= prune_after
-        for user_id, entry in by_user.items():
-            try:
-                wanted = {k: v for k, v in entry["wanted"].items() if v}
-                if wanted:
-                    _write(user_id, _build(user_id, wanted))
-                if entry["prune"]:
-                    prune(user_id)
-            except Exception as e:  # never kill the worker; reindex_user repairs anything missed
-                observability.error("search index update (background)", e, extra={"user": user_id})
+        _run(batch)
 
 
 # ---------------------------------------------------------------- search

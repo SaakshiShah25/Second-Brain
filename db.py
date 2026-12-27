@@ -35,6 +35,7 @@ verifies it against Supabase Auth - it is never client-supplied.
 
 import os
 import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -188,24 +189,49 @@ def source_links_supported() -> bool:
     return True
 
 
+PAGE = 1000   # the most rows Supabase returns for one request, however many match
+
+
+def _every(query, order=("id",)) -> list:
+    """All rows of a query, page by page: a plain select stops at 1,000 rows without saying so. `query()` builds it
+    afresh for each page; `order` ends the sorting with something unique, so no row is skipped or repeated between pages."""
+    out: list = []
+    while True:
+        q = query()
+        for column in order:
+            q = q.order(column)
+        rows = q.range(len(out), len(out) + PAGE - 1).execute().data
+        out += rows
+        if len(rows) < PAGE:
+            return out
+
+
+def _by_ids(query, ids) -> list:
+    """The rows with these ids, a few at a time (the ids travel in the address, which has a length limit)."""
+    ids = sorted(set(ids))
+    return [r for n in range(0, len(ids), 150) for r in query().in_("id", ids[n:n + 150]).execute().data]
+
+
+def get_ids(user_id: str, table: str) -> set:
+    """Just the ids of someone's notes, tasks or people."""
+    return {r["id"] for r in _every(lambda: get_client().table(table).select("id").eq("user_id", user_id))}
+
+
 def get_all_interactions(user_id: str):
-    resp = get_client().table("interaction").select("*").eq("user_id", user_id).execute()
-    return _decrypt_rows("interaction", resp.data)
+    return _decrypt_rows("interaction", _every(
+        lambda: get_client().table("interaction").select("*").eq("user_id", user_id)))
 
 
-def get_all_interactions_with_context(user_id: str):
+def get_all_interactions_with_context(user_id: str, ids=None):
     """Every interaction for this user -
     joined with its initiative's id/name/color (null for Uncategorized),
     via a PostgREST embedded select on the existing FK constraint. This is
-    the Notes page's data source. Ordered newest-first."""
-    resp = (
-        get_client().table("interaction")
-        .select("*, initiative(id, name, color)")
-        .eq("user_id", user_id)
-        .order("date", desc=True, nullsfirst=False)
-        .execute()
-    )
-    return _decrypt_rows("interaction", resp.data)
+    the Notes page's data source. Ordered newest-first. With `ids`, only
+    those notes, in no particular order."""
+    def query():
+        return get_client().table("interaction").select("*, initiative(id, name, color)").eq("user_id", user_id)
+    rows = _every(lambda: query().order("date", desc=True, nullsfirst=False)) if ids is None else _by_ids(query, ids)
+    return _decrypt_rows("interaction", rows)
 
 
 def get_interactions_by_ids(user_id: str, ids: list):
@@ -215,26 +241,6 @@ def get_interactions_by_ids(user_id: str, ids: list):
     if not ids:
         return []
     resp = get_client().table("interaction").select("*").in_("id", ids).eq("user_id", user_id).execute()
-    return _decrypt_rows("interaction", resp.data)
-
-
-def search_interactions_by_embedding(user_id: str, query_embedding, top_k=5):
-    """
-    Real vector similarity search, via the `match_interactions` Postgres
-    function defined in schema.sql. That function uses pgvector's cosine
-    distance operator (<=>) against the ivfflat ANN index on the embedding
-    column - this is an actual vector-DB query executed inside Postgres,
-    not a Python loop computing similarity over rows pulled into memory.
-
-    Returns a list of dicts: [{id, raw_text, date, summary, similarity}, ...]
-    ordered by similarity descending (closest matches first).
-    """
-    resp = get_client().rpc("match_interactions", {
-        "query_embedding": query_embedding,
-        "match_count": top_k,
-        "filter_person_id": None,
-        "filter_user_id": user_id,
-    }).execute()
     return _decrypt_rows("interaction", resp.data)
 
 
@@ -324,22 +330,20 @@ def get_tasks_for_interactions(user_id: str, interaction_ids: list):
     return _decrypt_rows("task", resp.data)
 
 
-def get_all_tasks_with_context(user_id: str, status: str = None):
+def get_all_tasks_with_context(user_id: str, status: str = None, ids=None):
     """
     Fetches every item joined with its note's date/summary/initiative and its
     list - the Today, Lists and Tasks pages all read from this one call.
     Optional `status` filter ('open'/'done'); None returns all statuses.
-    Ordered by due_date (nulls last).
+    Ordered by due_date (nulls last). With `ids`, only those items.
     """
-    query = (
-        get_client().table("task")
-        .select("*, interaction(id, date, summary, initiative(id, name)), item_list(id, name, emoji)")
-        .eq("user_id", user_id)
-    )
-    if status:
-        query = query.eq("status", status)
-    resp = query.order("due_date", nullsfirst=False).execute()
-    return _decrypt_rows("task", resp.data)
+    def query():
+        q = (get_client().table("task")
+             .select("*, interaction(id, date, summary, initiative(id, name)), item_list(id, name, emoji)")
+             .eq("user_id", user_id))
+        return q.eq("status", status) if status else q
+    rows = _every(lambda: query().order("due_date", nullsfirst=False)) if ids is None else _by_ids(query, ids)
+    return _decrypt_rows("task", rows)
 
 
 def update_task_status(user_id: str, task_id: int, status: str):
@@ -830,27 +834,29 @@ def delete_search_chunks(user_id: str, kind: str, entity_ids: list) -> None:
 
 
 def get_search_chunk_keys(user_id: str) -> list:
-    return get_client().table("search_chunk").select("kind, entity_id").eq("user_id", user_id).execute().data
+    return _every(lambda: get_client().table("search_chunk").select("kind, entity_id").eq("user_id", user_id))
 
 
 def get_search_chunks(user_id: str, kinds=None, initiative_id=None,
                       date_from=None, date_to=None, person_id=None) -> list:
     """All chunks matching the filters, decrypted, WITHOUT embeddings -
     the keyword (BM25) side of hybrid search scores these in Python."""
-    q = (get_client().table("search_chunk")
-         .select("id, kind, entity_id, title, text, item_date, person_ids, initiative_id, meta")
-         .eq("user_id", user_id))
-    if kinds:
-        q = q.in_("kind", list(kinds))
-    if initiative_id is not None:
-        q = q.eq("initiative_id", initiative_id)
-    if date_from:
-        q = q.gte("item_date", date_from)
-    if date_to:
-        q = q.lte("item_date", date_to)
-    if person_id is not None:
-        q = q.contains("person_ids", [person_id])
-    return _decrypt_rows("search_chunk", q.execute().data)
+    def query():
+        q = (get_client().table("search_chunk")
+             .select("id, kind, entity_id, title, text, item_date, person_ids, initiative_id, meta")
+             .eq("user_id", user_id))
+        if kinds:
+            q = q.in_("kind", list(kinds))
+        if initiative_id is not None:
+            q = q.eq("initiative_id", initiative_id)
+        if date_from:
+            q = q.gte("item_date", date_from)
+        if date_to:
+            q = q.lte("item_date", date_to)
+        if person_id is not None:
+            q = q.contains("person_ids", [person_id])
+        return q
+    return _decrypt_rows("search_chunk", _every(query))
 
 
 def match_search_chunks(user_id: str, query_embedding, k: int = 40, kinds=None,
@@ -860,6 +866,41 @@ def match_search_chunks(user_id: str, query_embedding, k: int = 40, kinds=None,
         "filter_kinds": list(kinds) if kinds else None, "filter_person_id": person_id,
         "filter_initiative_id": initiative_id, "date_from": date_from, "date_to": date_to,
     }).execute().data
+
+
+# ---------- Background work that survives a restart (schema.sql section 55) ----------
+
+_jobs_seen = {"ok": False, "asked": 0.0}
+
+
+def jobs_supported() -> bool:
+    """True once scripts/migration_55_jobs.sql has run. A yes is remembered; a no is asked again after ten minutes."""
+    if _jobs_seen["ok"] or time.time() - _jobs_seen["asked"] < 600:
+        return _jobs_seen["ok"]
+    try:
+        get_client().table("job").select("id").limit(1).execute()
+        _jobs_seen["ok"] = True
+    except Exception:
+        _jobs_seen["asked"] = time.time()
+    return _jobs_seen["ok"]
+
+
+def add_job(user_id: str, kind: str, payload: dict) -> Optional[int]:
+    """Notes down work to do later. `payload` is readable in the database: ids only, never someone's words."""
+    if not jobs_supported():
+        return None
+    return get_client().table("job").insert({"user_id": user_id, "kind": kind, "payload": payload}).execute().data[0]["id"]
+
+
+def get_jobs(kind: str) -> list:
+    if not jobs_supported():
+        return []
+    return _every(lambda: get_client().table("job").select("id, user_id, payload").eq("kind", kind))
+
+
+def delete_jobs(user_id: str, job_ids: list) -> None:
+    for n in range(0, len(job_ids), 150):
+        get_client().table("job").delete().eq("user_id", user_id).in_("id", job_ids[n:n + 150]).execute()
 
 
 # ---------- Web Push subscriptions (schema.sql section 36, push_notify.py) ----------
@@ -1168,23 +1209,31 @@ def delete_person(user_id: str, person_id: int) -> None:
     get_client().table("person").delete().eq("id", person_id).eq("user_id", user_id).execute()
 
 
-def _links(user_id: str, table: str, source: str, source_key: str, person_id: Optional[int]) -> list:
-    """[(item_id, person_id)] from the link table plus the old direct person_id column."""
-    q = get_client().table(table).select(f"{source_key}, person_id").eq("user_id", user_id)
-    old = get_client().table(source).select("id, person_id").eq("user_id", user_id)
-    if person_id is not None:
-        q, old = q.eq("person_id", person_id), old.eq("person_id", person_id)
-    pairs = {(r[source_key], r["person_id"]) for r in q.execute().data}
-    pairs |= {(r["id"], r["person_id"]) for r in old.execute().data if r.get("person_id") is not None}
+def _links(user_id: str, table: str, source: str, source_key: str, person_id: Optional[int], item_ids=None) -> list:
+    """[(item_id, person_id)] from the link table plus the old direct person_id column: one person's, some items', or all."""
+    def rows(name, key):
+        def query(part=None):
+            q = get_client().table(name).select(f"{key}, person_id").eq("user_id", user_id)
+            if person_id is not None:
+                q = q.eq("person_id", person_id)
+            return q if part is None else q.in_(key, part)
+        if item_ids is None:
+            return _every(query, order=("person_id", key))
+        ids = sorted(set(item_ids))
+        return [r for n in range(0, len(ids), 150)
+                for r in _every(lambda: query(ids[n:n + 150]), order=("person_id", key))]
+
+    pairs = {(r[source_key], r["person_id"]) for r in rows(table, source_key)}
+    pairs |= {(r["id"], r["person_id"]) for r in rows(source, "id") if r.get("person_id") is not None}
     return sorted(pairs)
 
 
-def get_note_links(user_id: str, person_id: int = None) -> list:
-    return _links(user_id, "interaction_person", "interaction", "interaction_id", person_id)
+def get_note_links(user_id: str, person_id: int = None, item_ids=None) -> list:
+    return _links(user_id, "interaction_person", "interaction", "interaction_id", person_id, item_ids)
 
 
-def get_task_links(user_id: str, person_id: int = None) -> list:
-    return _links(user_id, "task_person", "task", "task_id", person_id)
+def get_task_links(user_id: str, person_id: int = None, item_ids=None) -> list:
+    return _links(user_id, "task_person", "task", "task_id", person_id, item_ids)
 
 
 def link_notes(user_id: str, person_id: int, note_ids: list) -> None:
@@ -1242,11 +1291,11 @@ def get_facts(user_id: str, person_id: int = None, history: bool = False) -> lis
     columns = "id, person_id, attribute, subject, subject_name, value, source_type, source_id, observed_on, valid_to"
     if facts_v2_supported():
         columns += ", kind, valid_from, task_id"
-    q = get_client().table("person_fact").select(columns).eq("user_id", user_id)
-    if person_id is not None:
-        q = q.eq("person_id", person_id)
+    def query():
+        q = get_client().table("person_fact").select(columns).eq("user_id", user_id)
+        return q if person_id is None else q.eq("person_id", person_id)
     today = date.today().isoformat()
-    rows = _decrypt_rows("person_fact", q.order("id").execute().data)
+    rows = _decrypt_rows("person_fact", _every(query))
     if history:
         return [r for r in rows if r.get("valid_to") and str(r["valid_to"])[:10] <= today]
     return [r for r in rows if not r.get("valid_to") or str(r["valid_to"])[:10] > today]
@@ -1333,12 +1382,12 @@ def get_follower_note_ids(user_id: str, note_ids: list) -> list:
 
 
 def get_note_date_map(user_id: str) -> dict:
-    rows = get_client().table("interaction").select("id, date").eq("user_id", user_id).execute().data
+    rows = _every(lambda: get_client().table("interaction").select("id, date").eq("user_id", user_id))
     return {r["id"]: r.get("date") for r in rows}
 
 
 def get_open_task_ids(user_id: str) -> set:
-    rows = get_client().table("task").select("*").eq("user_id", user_id).eq("status", "open").execute().data
+    rows = _every(lambda: get_client().table("task").select("*").eq("user_id", user_id).eq("status", "open"))
     return {r["id"] for r in rows if r.get("repeat") != "yearly"}   # birthdays are dates, not things to do
 
 

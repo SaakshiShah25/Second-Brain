@@ -38,7 +38,6 @@ def world(monkeypatch):
         search_index.prune(user) if prune_after else None))
     # other tests swap these on the capture module and don't put them back
     monkeypatch.setattr(cap, "db", db)
-    monkeypatch.setattr(cap, "embeddings", embeddings)
     monkeypatch.setattr(cap, "search_index", search_index)
 
     def read(text):
