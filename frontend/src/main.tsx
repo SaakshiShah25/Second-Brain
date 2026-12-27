@@ -43,7 +43,7 @@ const queryClient = new QueryClient({
   // refresh that fails while the screen already has its data, or when the cause is just being offline.
   queryCache: new QueryCache({
     onError: (error, query) => {
-      if (query.state.data !== undefined) return
+      if (query.state.data !== undefined || query.meta?.handlesOwnErrors) return
       showError(error, 30000)
     },
   }),

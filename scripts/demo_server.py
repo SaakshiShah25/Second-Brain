@@ -40,7 +40,7 @@ PERSON = {"id": world.USER, "aud": "authenticated", "role": "authenticated", "em
 
 def _seed() -> None:
     world.build()
-    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen"):
+    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen"):
         getattr(db, seen)["ok"] = True
     family = db.get_initiative_by_name(world.USER, "Family")["id"]
     db.get_client().table("user_preference").update({"theme": "light", "font_size": "default", "terms_accepted_at": "2026-01-01T00:00:00Z",
@@ -116,6 +116,42 @@ def _demo():
     return HTMLResponse(f"<script>location.href={json.dumps(APP)}+'/#access_token={s['access_token']}&refresh_token=demo&expires_in=86400&expires_at={s['expires_at']}&token_type=bearer&type=magiclink'</script>")
 
 
+def _pretend_payments() -> None:
+    """DEMO_PLANS=1: plans are on, the month's AI is nearly used up, and a payment "arrives" a few seconds after Pay (nothing real)."""
+    import threading
+
+    import billing
+    import plans
+
+    os.environ.update({"PLANS_ON": "1", "RAZORPAY_KEY_ID": "demo", "RAZORPAY_KEY_SECRET": "demo", "RAZORPAY_WEBHOOK_SECRET": "demo"},
+                      **{f"RAZORPAY_PLAN_{p}_{t}": f"plan_{p}_{t}" for p in ("PRO", "MAX") for t in ("MONTH", "YEAR")})
+    db.get_user_email = lambda uid: PERSON["email"]
+    db.add_usage(world.USER, "ai_units", date.today().replace(day=1).isoformat(), int(os.environ.get("DEMO_USED", "170")))
+    subs = {}
+
+    def arrive(sub):
+        days = 365 if "YEAR" in sub["plan_id"] else 30
+        sub.update(status="active", paid_count=1, current_end=int(time.time()) + days * 86400)
+        for n, what in enumerate(("authenticated", "charged") if not sub.get("start_at") else ("authenticated",)):
+            billing.handle_event(f"evt_{sub['id']}_{what}", json.dumps({"event": f"subscription.{what}", "created_at": int(time.time()) + n, "payload": {"subscription": {"entity": sub}}}).encode())
+
+    def call(method, path, body=None):
+        kind, _, rest = path.strip("/").partition("/")
+        if kind == "plans":
+            plan, period = rest.lower().split("_")[1:]
+            return {"item": {"amount": plans.price(plan, period) * 100}}
+        if not rest:
+            sub = subs[f"sub_{len(subs) + 1}"] = {"id": f"sub_{len(subs) + 1}", "status": "created", **body}
+            threading.Timer(5, arrive, [sub]).start()
+            return sub
+        sub = subs[rest.split("/")[0]]
+        if rest.endswith("/cancel"):
+            sub["status"] = "cancelled"
+        return sub
+
+    billing._call = call
+
+
 app.dependency_overrides[get_current_user_id] = lambda: world.USER
 app.add_middleware(CORSMiddleware, allow_origins=[APP], allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
 
@@ -123,4 +159,6 @@ if __name__ == "__main__":
     import uvicorn
 
     _seed()
+    if os.environ.get("DEMO_PLANS"):
+        _pretend_payments()
     uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "8010")), log_level="warning")

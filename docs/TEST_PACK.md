@@ -462,3 +462,16 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 9. Ask "I have 20 minutes, what should I watch?": only links that fit.
 10. Android, installed app: YouTube → Share → MyConfía: two taps, and the title and picture are there.
 11. Settings → delete account (test account only): the files in the storage bucket are gone too.
+
+### Plans and payments (needs migration 58, `PLANS_ON=1`, Razorpay test keys)
+1. With `PLANS_ON` unset nothing changes: no Plan row in You, and the daily allowances apply.
+2. You → Plan: the plan, one bar ("12% of this month's AI used. Starts over 1 Feb."), and storage. At 80% one quiet line appears, once a month.
+3. Use up the allowance, then send a message in chat: a sheet opens, the message goes back in the box. **Keep it as a plain note** saves it with no AI. **Pay** opens Razorpay; approve in test mode: "Confirming…", then the plan is on and the message is sent without retyping.
+4. Close the payment sheet instead of paying: nothing changes, and Pay opens the same payment again.
+5. Pro → Max: the first payment date is some days away (what was left of Pro, as free days), Max is on at once, and Pro is cancelled in Razorpay. Max → Pro: Max stays until its paid time ends.
+6. Cancel plan → Cancel plan: "Cancelled. Yours until …".
+7. In the Razorpay dashboard, fail a renewal: "Your bank tries again…"; after the last retry the account is on Free with nothing deleted.
+8. Resend a webhook from the dashboard: nothing changes the second time.
+9. Admin → Plans: give an email free access, with and without a last day: that account shows "Free access" within a minute and never sees the sheet.
+10. Delete an account with an active plan (test account only): the subscription is cancelled in Razorpay first.
+11. Signed out: `/pricing`, `/refunds` and `/contact` open.

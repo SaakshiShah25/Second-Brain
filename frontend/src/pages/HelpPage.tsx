@@ -171,6 +171,23 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     ],
   },
   {
+    title: 'Plans and paying',
+    items: [
+      {
+        q: 'What is always free?',
+        a: 'Adding notes, to-dos and list items by hand, reminders, search, look-up answers, and downloading or deleting your data. If a plan ends, nothing you saved is deleted.',
+      },
+      {
+        q: 'How do I pay, change or cancel?',
+        a: 'When plans are on sale, You → Plan shows Pro and Max, monthly or yearly, paid by UPI or card through Razorpay. Your plan comes on when the payment is confirmed, and the message you were sending is sent. Moving up turns what is left of your old plan into free days; moving down waits until your paid time ends. “Cancel plan” at the foot of that page stops all payments, and you keep the plan until the date it shows. In the phone app you see your plan but can’t pay there.',
+      },
+      {
+        q: 'My renewal didn’t go through.',
+        a: 'Your bank tries again over the next three days and your plan stays on. If it still fails you go back to Free, with everything you saved intact, and you can pay again in You → Plan.',
+      },
+    ],
+  },
+  {
     title: 'When something is off',
     items: [
       {
@@ -178,8 +195,8 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'The app runs on shared free AI allowances, and sometimes they run out for a while. Nothing was saved or answered, and your text is back in the box - send it again in a little while.',
       },
       {
-        q: 'It says I’ve used today’s free allowance.',
-        a: 'While MyConfía is in early access, each person gets a daily allowance for the things that use AI: 10 notes, 3 questions and 12 voice recordings a day. It starts over tomorrow morning. A question that is a simple look-up (“When is Mom’s birthday?”, “What’s overdue?”, “What’s on my grocery list?”) needs no AI and never counts. To-dos and list items you add by hand never count, so you can always keep adding those.',
+        q: 'It says I’ve used my AI allowance.',
+        a: 'Things that use AI count towards an allowance: smart notes, questions, recordings and reading a document. In early access it is 10 notes, 3 questions and 12 voice recordings a day, and starts over tomorrow morning. Once plans are on it is one monthly amount: You → Plan shows how much is used and when it starts over. You can keep what you typed as a plain note, or wait. A question that is a simple look-up (“When is Mom’s birthday?”, “What’s overdue?”, “What’s on my grocery list?”) needs no AI and never counts. To-dos and list items you add by hand never count, so you can always keep adding those.',
       },
       {
         q: 'Are the answers always right?',

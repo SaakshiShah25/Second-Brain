@@ -134,6 +134,28 @@ Then redeploy.
 
 ---
 
+## Plans and payments (Razorpay)
+
+Off until you do this. Try it all with Razorpay's **Test mode** keys first.
+
+1. Run `scripts/migration_58_billing.sql` in the Supabase SQL editor.
+2. Decide the prices and allowances in `plans.py` (they are suggestions). Have an accountant say whether GST applies, and a lawyer read `/pricing`, `/refunds`, `/contact` and the Terms.
+3. Razorpay dashboard: make four **Plans** (Pro monthly, Pro yearly, Max monthly, Max yearly) with exactly the amounts in `plans.py`. If an amount differs, the app refuses to sell that plan and emails you.
+4. Razorpay dashboard → Webhooks: add `https://<your Render address>/api/billing/webhook`, choose every `subscription.*` event, and set a secret (`openssl rand -hex 32`).
+5. Render → Environment. Type the keys there yourself; never into chat or the code:
+
+| Variable | Value |
+|---|---|
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay → API keys |
+| `RAZORPAY_WEBHOOK_SECRET` | the secret from step 4 |
+| `RAZORPAY_PLAN_PRO_MONTH`, `RAZORPAY_PLAN_PRO_YEAR`, `RAZORPAY_PLAN_MAX_MONTH`, `RAZORPAY_PLAN_MAX_YEAR` | the four `plan_…` ids |
+| `PLANS_ON` | `1`. Without the keys, limits apply but nobody can pay |
+
+6. Vercel: set `VITE_SUPPORT_EMAIL`, which `/contact` shows.
+7. In Test mode go through "Plans and payments" in `docs/TEST_PACK.md`, then swap in the live keys and live plan ids.
+
+The Render free plan sleeps. Razorpay sends a message again if it isn't answered, so nothing is lost, but a plan can take longer to come on.
+
 ## Optional
 
 - **Rotate the Resend key.** It was pasted in chat. In Resend, create a new key, update `.env` and Render, then delete the old key.

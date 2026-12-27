@@ -291,6 +291,7 @@ async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_c
         return _smalltalk_reply(hello)
     if quick := await run_in_threadpool(_without_ai, user_id, body):
         return quick
+    await run_in_threadpool(capture_router.stop_if_used_up, user_id, body.text)
     with step("moderation"):
         moderation_result = await run_in_threadpool(moderation.check, body.text)
     if not moderation_result["safe"]:
@@ -382,6 +383,7 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
             await queue.put(("result", quick))
             return
         await push_stage("moderating")
+        await run_in_threadpool(capture_router.stop_if_used_up, user_id, body.text)
         moderation_result = await run_in_threadpool(moderation.check, body.text)
         if not moderation_result["safe"]:
             await queue.put(("result", _blocked_reply(moderation_result)))

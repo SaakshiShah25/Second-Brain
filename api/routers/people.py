@@ -141,6 +141,7 @@ def ask_about(person_id: int, body: PersonAsk, user_id: str = Depends(get_curren
     question in chat."""
     _person(user_id, person_id)
     question = " ".join(body.question.split())
+    ask_router._require(user_id)
     checked = moderation.check(question)
     if not checked["safe"]:
         return {"answered": False, "answer": moderation.refusal(checked), "sources": []}

@@ -1,4 +1,5 @@
 import { reportReachable, reportUnreachable } from '../lib/connection'
+import { limitReached } from '../lib/upgrade'
 import { supabase } from '../lib/supabase'
 
 const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
@@ -109,6 +110,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     // swaps the whole app for a "not invited yet" screen.
     if (res.status === 403 && detail === 'invite_only') window.dispatchEvent(new Event(INVITE_ONLY_EVENT))
     if (res.status === 403 && detail === 'waitlist') window.dispatchEvent(new Event(WAITLIST_EVENT))
+    if (res.status === 402) limitReached(detail)
     throw new ApiError(res.status, detail, errorId)
   }
 
@@ -151,6 +153,7 @@ export async function postStream<T>(
     }
     if (res.status === 403 && detail === 'invite_only') window.dispatchEvent(new Event(INVITE_ONLY_EVENT))
     if (res.status === 403 && detail === 'waitlist') window.dispatchEvent(new Event(WAITLIST_EVENT))
+    if (res.status === 402) limitReached(detail)
     throw new ApiError(res.status, detail, errorId)
   }
 
@@ -182,6 +185,7 @@ export async function postStream<T>(
     }
   }
 
+  if (error?.status_code === 402) limitReached(error.detail)
   if (error) throw new ApiError(error.status_code, error.detail, error.error_id)
   if (result === undefined) throw new ApiError(0, 'Stream ended with no result')
   return result

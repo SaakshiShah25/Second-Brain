@@ -117,7 +117,10 @@ async def upload(request: Request, file: UploadFile, locked: bool = Form(True), 
     await run_in_threadpool(_check_space, user_id, space_id)
     name = file.filename or "document"
     mime = file.content_type if file.content_type and file.content_type != "application/octet-stream" else mimetypes.guess_type(name)[0] or "application/octet-stream"
-    return documents.public(await run_in_threadpool(documents.add, user_id, data, mime, name, words[:200], locked, space_id))
+    try:
+        return documents.public(await run_in_threadpool(documents.add, user_id, data, mime, name, words[:200], locked, space_id))
+    except documents.Full as e:
+        raise HTTPException(402, "Your document storage is full. Delete a file you no longer need, or move to a bigger plan.") from e
 
 
 @router.post("/search")

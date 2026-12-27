@@ -7,6 +7,7 @@ import { useRatingPrompt } from '../api/feedback'
 import { api, ApiError } from '../api/client'
 import { useInitiatives } from '../api/initiatives'
 import { showError } from '../lib/errorDialog'
+import { upgradeShown, whenUpgraded } from '../lib/upgrade'
 import type { CapturePart, CaptureSavedResult, ChatMessage, ChatResult } from '../api/types'
 import ConfiaLogo from '../components/ConfiaLogo'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -280,7 +281,18 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
       } else {
         // The backend's message already says where it failed (and gives a
         // reference code for real errors); hand the text back for a retry.
-        appendMessage('assistant', err instanceof ApiError ? err.message : `Something went wrong: ${String(err)}`)
+        // Out of allowance, with a bigger plan to move to: that sheet explains, and sends this once a plan is on.
+        if (err instanceof ApiError && err.status === 402 && upgradeShown()) {
+          setMessages((prev) => (prev[prev.length - 1]?.role === 'user' ? prev.slice(0, -1) : prev))
+          whenUpgraded({
+            text,
+            onKept: () => setInputText(''),
+            run: () => {
+              setInputText('')
+              submitRef.current(text, asNote, toSpace)
+            },
+          })
+        } else appendMessage('assistant', err instanceof ApiError ? err.message : `Something went wrong: ${String(err)}`)
         showError(err)
         setInputText((cur) => cur || text)
       }
@@ -303,6 +315,10 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
     else voice.start()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // The message waits in the box and goes by itself once the plan is on (lib/upgrade.ts); by then this page has re-rendered.
+  const submitRef = useRef(submitText)
+  submitRef.current = submitText
 
   function stopRequest() {
     abortControllerRef.current?.abort()

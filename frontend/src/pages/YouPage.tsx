@@ -1,4 +1,5 @@
-import { Brain, CircleHelp, FolderLock, Settings as SettingsIcon, ShieldCheck, UsersRound } from 'lucide-react'
+import { Brain, Gauge, CircleHelp, FolderLock, Settings as SettingsIcon, ShieldCheck, UsersRound } from 'lucide-react'
+import { planLine, usePlan } from '../api/billing'
 import { useAuth } from '../auth/AuthContext'
 import { ListGroup, ListRow } from '../components/ListGroup'
 import PageHeader from '../components/PageHeader'
@@ -10,6 +11,7 @@ const MUTED = 'var(--sb-text-muted)'
 export default function YouPage() {
   const { user } = useAuth()
   const name = savedName(user)
+  const { data: plan } = usePlan()
   return (
     <div>
       <PageHeader title={name || 'You'} subtitle={user?.email} />
@@ -19,6 +21,7 @@ export default function YouPage() {
         <ListRow icon={FolderLock} label="Documents" detail="IDs, insurance and papers, locked and easy to pull up" to="/documents" />
       </ListGroup>
       <ListGroup title="The app">
+        {plan?.on && <ListRow icon={Gauge} label="Plan" detail={planLine(plan)} to="/you/plan" />}
         <ListRow icon={SettingsIcon} iconColor={MUTED} soft label="Settings" detail="Reminders, connections, look, app lock" to="/settings" />
         <ListRow icon={ShieldCheck} iconColor={MUTED} soft label="Privacy" detail="What is kept, and who reads it" to="/privacy" />
         <ListRow icon={CircleHelp} iconColor={MUTED} soft label="Help & FAQ" to="/help" />

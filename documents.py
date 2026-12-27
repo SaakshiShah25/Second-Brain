@@ -24,6 +24,7 @@ import requests
 
 import crypto_utils
 import db
+import entitlements
 import gemini_client
 import kinship
 import llm_budget
@@ -94,6 +95,10 @@ BUNDLES = {
 
 class NotReady(Exception):
     """The database doesn't have the documents columns yet (scripts/migration_57_documents.sql)."""
+
+
+class Full(Exception):
+    """No room left in the person's plan."""
 
 
 # ---------------------------------------------------------------- keeping
@@ -322,14 +327,25 @@ def _merge(rules: dict, ai: Optional[dict], whose: _Whose) -> dict:
     return out
 
 
+def _read(user_id: str, *what) -> Optional[dict]:
+    """Reads the file if there is AI allowance for it; kept and named by the rules if not."""
+    try:
+        entitlements.check_and_increment(user_id, "documents_read")
+    except entitlements.LimitExceeded:
+        return None
+    return _by_ai(*what)
+
+
 def add(user_id: str, data: bytes, mime_type: str, file_name: str, words: str = "", locked: bool = True,
         space_id: Optional[int] = None) -> dict:
     if not db.documents_supported():
         raise NotReady()
+    if not entitlements.room_for(user_id, len(data)):
+        raise Full()
     whose = _Whose(user_id)
     meta = by_rules(file_name, words, whose, mime_type)
     if not locked:
-        meta = _merge(meta, _by_ai(data, mime_type, file_name, words), whose)
+        meta = _merge(meta, _read(user_id, data, mime_type, file_name, words), whose)
     _ensure_bucket()
     folder = f"{user_id}/{uuid.uuid4().hex}"
     small = _small_picture(data, mime_type)

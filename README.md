@@ -212,7 +212,9 @@ summary, tasks) without saving anything.
 
 ## Free-tier limits worth knowing
 
-Each free account also has a daily allowance for what calls an AI model (10 notes, 3 questions, 12 voice recordings a day; to-dos and list entries added by hand are unlimited): see `entitlements.py` and the `DAILY_CAP_*` settings in `PRODUCTION_SETUP.md`.
+Plans (`plans.py`: prices, limits, what each AI action costs) are off until `PLANS_ON=1`. When on, every account has one monthly AI allowance counted in units (a question 1, a smart note 2, a recording 1, reading a document 3), document storage and meeting minutes by plan: Free, Pro (₹199 a month / ₹1,990 a year), Max (₹499 / ₹4,990), or free access given by email in Admin → Plans. Payment is by Razorpay subscriptions (`billing.py`, `api/routers/billing.py`, `scripts/migration_58_billing.sql`): a plan comes on only from Razorpay's signed message or our server asking Razorpay, never from the browser; the daily report compares the two and lists any difference. Set-up: `PRODUCTION_SETUP.md`, "Plans and payments".
+
+Until plans are on, each free account has a daily allowance for what calls an AI model (10 notes, 3 questions, 12 voice recordings a day; to-dos and list entries added by hand are unlimited): see `entitlements.py` and the `DAILY_CAP_*` settings in `PRODUCTION_SETUP.md`.
 
 Groq: ~8,000 tokens/min per model and ~1,000 requests/day. Cohere trial: 40 calls/min, 1,000/month (rerank is capped at
 25/day in code). The app degrades rather than fails: if embeddings are unavailable it searches by keywords; if the

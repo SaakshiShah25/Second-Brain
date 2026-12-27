@@ -349,10 +349,18 @@ class _NoRequest:
         return False
 
 
+def _stop_if_used_up(user_id: str, text: str) -> None:
+    try:
+        capture_router.stop_if_used_up(user_id, text)
+    except HTTPException as e:
+        raise ToolError(str(e.detail))
+
+
 async def capture(user_id: str, args: dict) -> dict:
     text = (args.get("text") or "").strip()
     if not text:
         raise ToolError("Give me something to save.")
+    await run_in_threadpool(_stop_if_used_up, user_id, text)
     check = await run_in_threadpool(moderation.check, text)
     if not check["safe"]:
         raise ToolError(moderation.UNAVAILABLE_MESSAGE if check.get("unavailable") else "I can't save that.")
@@ -387,6 +395,7 @@ async def ask_confia(user_id: str, args: dict) -> dict:
     question = (args.get("question") or "").strip()
     if not question:
         raise ToolError("What would you like to know?")
+    await run_in_threadpool(_stop_if_used_up, user_id, question)
     check = await run_in_threadpool(moderation.check, question)
     if not check["safe"]:
         raise ToolError(moderation.UNAVAILABLE_MESSAGE if check.get("unavailable") else "I can't help with that.")

@@ -31,17 +31,14 @@ def _enforce(user_id: str, resource: str):
     try:
         entitlements.check_and_increment(user_id, resource)
     except entitlements.LimitExceeded as e:
-        if e.window == "day":
-            raise HTTPException(
-                402,
-                f"You've used today's free allowance ({e.limit} a day for this). It starts over tomorrow morning - to-dos and "
-                "list items you add by hand are always unlimited.",
-            )
-        raise HTTPException(
-            402,
-            f"You've reached this month's free plan limit ({e.limit}/month) for this - it resets next month, "
-            "or upgrade to Premium for unlimited use.",
-        )
+        raise HTTPException(503 if e.window == "outage" else 402, entitlements.message(e)) from e
+
+
+def _require(user_id: str):
+    try:
+        entitlements.require(user_id)
+    except entitlements.LimitExceeded as e:
+        raise HTTPException(402, entitlements.message(e)) from e
 
 
 def _about_people(user_id: str, query: str) -> list:
@@ -94,6 +91,7 @@ def _ask_core(user_id: str, body: AskRequest, enforce: bool = True) -> dict:
 def ask(body: AskRequest, user_id: str = Depends(get_current_user_id)):
     # Only this route's own moderation check - api/routers/chat.py calls
     # _ask_core directly and has already run its own before getting here.
+    _require(user_id)
     result = moderation.check(body.query)
     if not result["safe"]:
         if result.get("unavailable"):

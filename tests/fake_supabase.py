@@ -197,6 +197,14 @@ class FakeSupabase:
                     and (not params.get("filter_kinds") or r["kind"] in params["filter_kinds"])
                     and (who is None or who in (r.get("person_ids") or []))]
             return _Rpc([{"id": r["id"], "kind": r["kind"], "entity_id": r["entity_id"]} for r in rows])
+        if name in ("add_usage", "increment_usage_counter"):
+            rows = self.tables.setdefault("usage_counter", [])
+            key = {"user_id": params["p_user_id"], "resource": params["p_resource"], "period": params["p_period"]}
+            row = next((r for r in rows if all(r[k] == v for k, v in key.items())), None)
+            if row is None:
+                rows.append(row := {"id": len(rows) + 1, **key, "count": 0})
+            row["count"] += params.get("p_amount", 1)
+            return _Rpc(row["count"])
         return _Rpc([])
 
     def embed(self, source, row_id):

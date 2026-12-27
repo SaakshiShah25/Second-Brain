@@ -826,6 +826,74 @@ def increment_usage(user_id: str, resource: str, period: str) -> int:
     return resp.data
 
 
+# ---------- Plans and payments (schema.sql section 58, billing.py, entitlements.py) ----------
+
+_billing_seen = {"ok": False, "asked": 0.0}
+
+
+def billing_supported() -> bool:
+    return _supported(_billing_seen, "billing_subscription", "paid_until")
+
+
+def add_usage(user_id: str, resource: str, period: str, amount: int) -> int:
+    return get_client().rpc("add_usage", {"p_user_id": user_id, "p_resource": resource, "p_period": period, "p_amount": amount}).execute().data
+
+
+def get_billing_subscriptions(user_id: str) -> list:
+    return get_client().table("billing_subscription").select("*").eq("user_id", user_id).execute().data
+
+
+def get_billing_subscription(subscription_id: str) -> Optional[dict]:
+    rows = get_client().table("billing_subscription").select("*").eq("id", subscription_id).execute().data
+    return rows[0] if rows else None
+
+
+def get_open_billing_subscriptions() -> list:
+    """Every subscription that could still collect money. Someone who only opened the payment sheet is left out after two days."""
+    recent = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    rows = _every(lambda: get_client().table("billing_subscription").select("*").in_("status", ["created", "authenticated", "active", "pending", "halted", "paused"]))
+    return [r for r in rows if r["status"] != "created" or r["created_at"] >= recent]
+
+
+def add_billing_subscription(**fields) -> None:
+    get_client().table("billing_subscription").insert({"last_event_at": 0, "paid_until": None, "created_at": datetime.now(timezone.utc).isoformat(), **fields}).execute()
+
+
+def update_billing_subscription(subscription_id: str, **fields) -> None:
+    get_client().table("billing_subscription").update(fields).eq("id", subscription_id).execute()
+
+
+def payment_event_done(event_id: str) -> bool:
+    rows = get_client().table("payment_event").select("done").eq("id", event_id).execute().data
+    return bool(rows and rows[0]["done"])
+
+
+def add_payment_event(event_id: str, **fields) -> None:
+    if not get_client().table("payment_event").select("id").eq("id", event_id).execute().data:
+        get_client().table("payment_event").upsert({"id": event_id, "done": False, **fields}, on_conflict="id").execute()
+
+
+def finish_payment_event(event_id: str) -> None:
+    get_client().table("payment_event").update({"done": True}).eq("id", event_id).execute()
+
+
+def get_plan_grants() -> list:
+    return get_client().table("plan_grant").select("*").order("id", desc=True).execute().data
+
+
+def get_plan_grant(email: str) -> Optional[dict]:
+    rows = get_client().table("plan_grant").select("*").eq("email", email.lower()).execute().data
+    return rows[0] if rows else None
+
+
+def set_plan_grant(email: str, until: Optional[str], note: str, granted_by: str) -> None:
+    get_client().table("plan_grant").upsert({"email": email.lower(), "until": until, "note": note, "granted_by": granted_by}, on_conflict="email").execute()
+
+
+def delete_plan_grant(grant_id: int) -> None:
+    get_client().table("plan_grant").delete().eq("id", grant_id).execute()
+
+
 # ---------- Unified search index (schema.sql section 28, search_index.py) ----------
 
 def upsert_search_chunks(user_id: str, rows: list) -> None:

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
+import billing
 import db
 import documents
 import people
@@ -95,6 +96,10 @@ def delete_account(user_id: str = Depends(get_current_user_id)):
     way to pass a different id here, so this can only ever delete your
     own account. See db.delete_account() for what actually gets removed
     (everything, via cascading foreign keys - one call covers it)."""
+    try:
+        billing.before_account_deletion(user_id)
+    except Exception as e:
+        raise HTTPException(503, "Your payment plan couldn't be cancelled just now, so nothing was deleted. Please try again in a moment.") from e
     try:
         documents.remove_all_files(user_id)     # stored files don't go with the rows on their own
     except Exception as e:

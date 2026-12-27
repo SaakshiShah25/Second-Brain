@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from groq import RateLimitError
 from starlette.concurrency import run_in_threadpool
 
+import commands
 import db
 import observability
 import entitlements
@@ -56,6 +57,17 @@ def _reject_if_unsafe(text: str) -> None:
         raise HTTPException(400, "This content can't be logged - it looks unsafe or attempts to manipulate the assistant.")
 
 
+def stop_if_used_up(user_id: str, text: str) -> None:
+    """Before any AI looks at a message: is there allowance left? "Add milk to my groceries" and "create a list" need none,
+    so they always go through."""
+    try:
+        entitlements.require(user_id)
+    except entitlements.LimitExceeded as e:
+        if commands.parse(text) or extraction.quick_extract(text, _list_names(user_id)):
+            return
+        raise HTTPException(402, entitlements.message(e)) from e
+
+
 def _enforce(user_id: str, resource: str):
     """Raises a 402 with an upgrade-shaped message if this free-tier
     account has hit its monthly cap for `resource` - called right before
@@ -67,17 +79,7 @@ def _enforce(user_id: str, resource: str):
     try:
         entitlements.check_and_increment(user_id, resource)
     except entitlements.LimitExceeded as e:
-        if e.window == "day":
-            raise HTTPException(
-                402,
-                f"You've used today's free allowance ({e.limit} a day for this). It starts over tomorrow morning - to-dos and "
-                "list items you add by hand are always unlimited.",
-            )
-        raise HTTPException(
-            402,
-            f"You've reached this month's free plan limit ({e.limit}/month) for this - it resets next month, "
-            "or upgrade to Premium for unlimited use.",
-        )
+        raise HTTPException(503 if e.window == "outage" else 402, entitlements.message(e)) from e
 
 
 # ---------- Shared capture tail (mirrors chat_view.py) ----------
@@ -517,8 +519,6 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
     db-writes are consistently sub-second - not worth
     distinguishing to the user. The plain (non-streaming) capture_text route
     below never passes on_stage, so this is a no-op for every other caller."""
-    with step("enforce_entitlement"):
-        await run_in_threadpool(_enforce, user_id, "interactions_logged")
     with step("get_initiatives"):
         initiatives = await run_in_threadpool(db.get_initiatives, user_id)
         list_names = await run_in_threadpool(_list_names, user_id)
@@ -533,12 +533,15 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
             # An obvious list add ("add Dune to my reading list") is read in code - no LLM call.
             extracted = extraction.quick_extract(raw_text, list_names)
             if not extracted:
+                await run_in_threadpool(_enforce, user_id, "interactions_logged")
                 # Who is involved is read at the same time (a small model, only when someone might be), so it
                 # adds no waiting; it never raises.
                 extracted, found_people = await asyncio.gather(
                     run_in_threadpool(extraction.extract_info, raw_text, None,
                                       None if forced else initiative_names, list_names, forced),
                     run_in_threadpool(people.find, user_id, raw_text))
+    except HTTPException:
+        raise
     except RateLimitError:
         raise HTTPException(429, llm_budget.BUSY_MESSAGE)
     except Exception as e:
@@ -563,6 +566,7 @@ async def capture_text(body: CaptureRequest, request: Request, user_id: str = De
     # (which calls _capture_text_core directly, above) - this is this
     # route's one and only moderation check, not a second one layered on
     # top of chat.py's.
+    await run_in_threadpool(stop_if_used_up, user_id, body.raw_text)
     await run_in_threadpool(_reject_if_unsafe, body.raw_text)
     return await _capture_text_core(user_id, body.raw_text, body.geo_lat, body.geo_lng, request)
 

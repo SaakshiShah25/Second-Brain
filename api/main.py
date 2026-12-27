@@ -19,6 +19,7 @@ load_dotenv()
 
 from typing import Optional
 
+from starlette.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -39,7 +40,7 @@ import voice
 from llm_client import get_client as get_llm_client
 from api.auth import get_current_user_id
 from api.rate_limit import limiter, token_subject
-from api.routers import admin, ask, boards, capture, chat, documents, feedback, initiatives, launch, lists, mcp, mcp_oauth, notes, people, push, settings, tasks, whatsapp
+from api.routers import admin, ask, billing, boards, capture, chat, documents, feedback, initiatives, launch, lists, mcp, mcp_oauth, notes, people, push, settings, tasks, whatsapp
 
 # Error tracking (Sentry, free Developer plan) - only when SENTRY_DSN is
 # set. Notes are private, so nothing personal is sent: no request bodies,
@@ -243,6 +244,7 @@ app.include_router(initiatives.router, prefix="/api/initiatives", tags=["initiat
 app.include_router(notes.router, prefix="/api/notes", tags=["notes"])
 app.include_router(boards.router, prefix="/api/boards", tags=["boards"])
 app.include_router(boards.now_router, prefix="/api/now", tags=["now"])
+app.include_router(billing.router, prefix="/api/billing", tags=["billing"])
 app.include_router(documents.router, prefix="/api/documents", tags=["documents"])
 app.include_router(documents.links_router, prefix="/api/links", tags=["links"])
 app.include_router(people.router, prefix="/api/people", tags=["people"])
@@ -321,9 +323,10 @@ async def transcribe(file: UploadFile, user_id: str = Depends(get_current_user_i
     views/chat_view.py's handle_voice_input() routes to handle_capture()
     or handle_retrieval() based on the same `mode` toggle.
     """
+    await run_in_threadpool(capture._enforce, user_id, "voice_transcriptions")
     audio_bytes = await file.read()
     try:
-        text = voice.transcribe_audio(audio_bytes)
+        text = await run_in_threadpool(voice.transcribe_audio, audio_bytes)
     except Exception as e:
         raise HTTPException(500, f"Transcription failed: {e}")
     if not text or not text.strip():

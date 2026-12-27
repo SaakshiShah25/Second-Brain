@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { FileText, Home, Keyboard, LayoutGrid, Mic, Search, Settings as SettingsIcon, UserRound, type LucideIcon } from 'lucide-react'
 import ConfiaLogo from './ConfiaLogo'
 import Toaster from './Toast'
+import UpgradeGate from './UpgradeGate'
 import ConnectionBanner from './ConnectionBanner'
 import { syncReminders } from '../lib/push'
 import NotificationPrompt from './NotificationPrompt'
@@ -40,7 +41,7 @@ const tabs: { to: string; label: string; icon: LucideIcon; end: boolean; also: R
 // (PageHeader's backTo).
 const TABLESS = [/^\/settings$/, /^\/admin$/, /^\/spaces\//]
 // Where a round mic floats above the tab bar: the screens without a box of their own.
-const FLOATING_MIC = [/^\/you/, /^\/people$/, /^\/notes$/]
+const FLOATING_MIC = [/^\/you(?!\/plan)/, /^\/people$/, /^\/notes$/]
 
 // While the on-screen keyboard is up, the tab bar would ride on top of
 // it and eat a chunk of the little space left - native apps hide it, so
@@ -350,6 +351,7 @@ export default function Layout() {
         )}
         {searching && desktop && <SearchPalette onClose={() => setSearching(false)} />}
         <Toaster />
+        <UpgradeGate />
         <NotificationPrompt />
         <AlarmOverlay />
         {help && (

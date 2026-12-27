@@ -1,5 +1,6 @@
 import { ApiError } from '../api/client'
 import { report } from './errorReporting'
+import { upgradeShown } from './upgrade'
 
 // One place that turns any failure into what the person is told: what happened, what to do, and (for a fault on
 // our side) a reference code to quote when they contact us. The backend has already counted the failure for the
@@ -29,6 +30,7 @@ export function describeError(err: unknown): FriendlyError | null {
   if (err instanceof DOMException && err.name === 'AbortError') return null
   if (err instanceof ApiError) {
     const { status, message, errorId } = err
+    if (status === 402 && upgradeShown()) return null // the upgrade sheet says it
     if (status === 401 || message === 'invite_only' || message === 'waitlist') return null
     // The backend appends "(reference 4F1A9C)" to server faults; the code is shown on its own line instead.
     const clean = message.replace(/\s*\(reference [0-9A-F]+\)\.?/i, '.').replace(/\.\.$/, '.')

@@ -25,18 +25,20 @@ import os
 import re
 import time
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from statistics import median
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+import billing
 import db
 import email_client
 import entitlements
 import llm_budget
 import nvidia_client
+import plans
 import observability
 import push_notify
 from api.routers.feedback import MIN_NOTES_BEFORE_ASKING
@@ -54,7 +56,7 @@ LIMIT_INFO = {
     "groq_tokens_per_minute": "Groq free tier: 8K tokens/minute per model. Requests in that minute fall back or get a 'busy' message.",
     "groq_tokens_per_day": "Groq free tier: 200K tokens/day per model. Captures/questions fail until it resets.",
     "ai_unavailable": "Users were told the AI is busy / at its limit (nothing saved; their text was put back).",
-    "user_monthly_cap": "A user reached their monthly free cap (entitlements.FREE_LIMITS).",
+    "user_monthly_cap": "A user reached the end of their monthly AI allowance (plans.py).",
     "api_rate_limit": "Too many requests in a minute from one user (api/rate_limit.py).",
     "cohere_rate_limit": "Cohere trial key: 1,000 calls/month, rerank 10/minute. Search used keyword-only.",
     "cohere_rerank_daily_cap": "Our own daily rerank cap (COHERE_RERANK_DAILY_CAP) - search used hybrid order.",
@@ -476,7 +478,7 @@ def _overview(days: int, tz: int = 0, rolling: bool = False) -> dict:
         for resource, action in ACTIONS.items():
             try:
                 monthly[action] = {"used": db.get_usage_count(uid, resource, period),
-                                   "cap": entitlements.FREE_LIMITS.get(resource)}
+                                   "cap": None}
             except Exception:
                 monthly[action] = None
         user_rows.append({"user_id": uid, "email": label(uid), **u, "monthly": monthly,
@@ -1088,6 +1090,40 @@ def launch_admit(body: AdmitIn, _: str = Depends(require_admin)):
     return {"ok": True, "admitted": body.admitted}
 
 
+class GrantIn(BaseModel):
+    email: str = Field(min_length=5, max_length=200, pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$")
+    until: Optional[date] = None
+    note: str = Field("", max_length=200)
+
+
+def _billing_ready() -> None:
+    if not db.billing_supported():
+        raise HTTPException(503, "Run scripts/migration_58_billing.sql in the Supabase SQL editor to turn this on.")
+
+
+@router.get("/grants")
+def grants(_: str = Depends(require_admin)):
+    """Who has everything free."""
+    return {"ready": db.billing_supported(), "plans_on": plans.on(), "can_pay": billing.ready(),
+            "grants": db.get_plan_grants() if db.billing_supported() else []}
+
+
+@router.post("/grants")
+def give(body: GrantIn, admin_id: str = Depends(require_admin)):
+    _billing_ready()
+    db.set_plan_grant(body.email.strip(), body.until.isoformat() if body.until else None, body.note.strip(), verified_email(admin_id) or "")
+    entitlements.forget()
+    return {"ok": True}
+
+
+@router.delete("/grants/{grant_id}")
+def take_back(grant_id: int, _: str = Depends(require_admin)):
+    _billing_ready()
+    db.delete_plan_grant(grant_id)
+    entitlements.forget()
+    return {"ok": True}
+
+
 @router.post("/daily-report")
 def daily_report(x_cron_secret: str = Header(None)):
     expected = os.environ.get("CRON_SECRET")
@@ -1123,6 +1159,9 @@ def daily_report(x_cron_secret: str = Header(None)):
                      + (f" (user {e['user']})" if e["user"] else ""))
     if not o["persisted"]:
         lines += ["", "Note: app_event table missing - events are only kept in memory until schema.sql section 35 runs."]
+
+    if differed := billing.reconcile():
+        lines += ["", "Payments that differed from Razorpay:"] + [f"  {d}" for d in differed[:50]]
 
     sent = False
     to = observability.alert_email()

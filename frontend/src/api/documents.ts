@@ -123,6 +123,8 @@ export const documentZip = (ids: number[]) => fetchBlob('/api/documents/zip', { 
 export function useDocumentThumbnail(id: number, enabled: boolean) {
   return useQuery({
     queryKey: ['document-picture', id],
+    meta: { handlesOwnErrors: true }, // the icon is shown instead (the file may have been deleted since)
+    retry: false,
     queryFn: async () => URL.createObjectURL(await fetchBlob(`/api/documents/${id}/thumbnail`)),
     enabled,
     staleTime: Infinity,

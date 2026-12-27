@@ -12,6 +12,8 @@ import PersonPage from './pages/PersonPage'
 import SettingsPage from './pages/SettingsPage'
 import YouPage from './pages/YouPage'
 import MemoryPage from './pages/MemoryPage'
+import { ContactPage, PricingPage, RefundsPage } from './pages/PublicPages'
+import PlanPage from './pages/PlanPage'
 import DocumentsPage from './pages/DocumentsPage'
 import SharePage from './pages/SharePage'
 import HelpPage from './pages/HelpPage'
@@ -49,6 +51,9 @@ export default function App() {
           app installed (Google Play's account-deletion policy). See each
           page's own comment. */}
       <Route path="/account-deletion" element={<AccountDeletionInfoPage />} />
+      <Route path="/pricing" element={<PricingPage />} />
+      <Route path="/refunds" element={<RefundsPage />} />
+      <Route path="/contact" element={<ContactPage />} />
       <Route path="/privacy" element={<PublicPrivacyPage />} />
       <Route element={<RequireAuth />}>
         {/* Claude sends people here to approve a connection (see pages/ConnectClaudePage.tsx). */}
@@ -73,6 +78,7 @@ export default function App() {
           <Route path="/spaces/:spaceId/chat" element={<SpaceChat />} />
           <Route path="/you" element={<YouPage />} />
           <Route path="/you/memory" element={<MemoryPage />} />
+          <Route path="/you/plan" element={<PlanPage />} />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/share" element={<SharePage />} />
           <Route path="/people" element={<PeoplePage />} />

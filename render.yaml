@@ -78,3 +78,20 @@ services:
         sync: false
       - key: VAPID_SUBJECT
         sync: false
+      # Plans and payments (plans.py, billing.py; PRODUCTION_SETUP.md, "Plans and payments"). All off until PLANS_ON is 1.
+      - key: PLANS_ON
+        value: "0"
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: RAZORPAY_PLAN_PRO_MONTH
+        sync: false
+      - key: RAZORPAY_PLAN_PRO_YEAR
+        sync: false
+      - key: RAZORPAY_PLAN_MAX_MONTH
+        sync: false
+      - key: RAZORPAY_PLAN_MAX_YEAR
+        sync: false
