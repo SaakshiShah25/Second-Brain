@@ -233,14 +233,35 @@ def _by_ids(query, ids) -> list:
     return [r for n in range(0, len(ids), 150) for r in query().in_("id", ids[n:n + 150]).execute().data]
 
 
+def _part_closed(user_id: str) -> set:
+    """In a limited view: the notes whose message was also about a space that may not be seen. One message about two spaces is two
+    notes, and the first keeps every word of it (api/routers/capture.py), so of these only their own summary may be shown."""
+    p = access.current()
+    if p.spaces is None:
+        return set()
+    rows = _decrypt_rows("interaction", _every(
+        lambda: get_client().table("interaction").select("id, source_id, initiative_id, extracted_facts").eq("user_id", user_id)))
+    message = lambda r: r.get("source_id") or (r.get("extracted_facts") or {}).get("batch") or r["id"]      # noqa: E731
+    closed = {message(r) for r in rows if not p.allows(r.get("initiative_id"))}
+    return {r["id"] for r in rows if message(r) in closed}
+
+
+def _own_part(user_id: str, notes: list) -> list:
+    closed = _part_closed(user_id) if notes else ()
+    for n in notes:
+        if n["id"] in closed:
+            n["raw_text"] = ""
+    return notes
+
+
 def get_ids(user_id: str, table: str) -> set:
     """Just the ids of someone's notes, tasks or people."""
     return {r["id"] for r in _every(lambda: _db().table(table).select("id").eq("user_id", user_id))}
 
 
 def get_all_interactions(user_id: str):
-    return _decrypt_rows("interaction", _every(
-        lambda: _db().table("interaction").select("*").eq("user_id", user_id)))
+    return _own_part(user_id, _decrypt_rows("interaction", _every(
+        lambda: _db().table("interaction").select("*").eq("user_id", user_id))))
 
 
 def get_all_interactions_with_context(user_id: str, ids=None):
@@ -252,7 +273,7 @@ def get_all_interactions_with_context(user_id: str, ids=None):
     def query():
         return _db().table("interaction").select("*, initiative(id, name, color)").eq("user_id", user_id)
     rows = _every(lambda: query().order("date", desc=True, nullsfirst=False)) if ids is None else _by_ids(query, ids)
-    return _decrypt_rows("interaction", rows)
+    return _own_part(user_id, _decrypt_rows("interaction", rows))
 
 
 def get_interactions_by_ids(user_id: str, ids: list):
@@ -262,7 +283,7 @@ def get_interactions_by_ids(user_id: str, ids: list):
     if not ids:
         return []
     resp = _db().table("interaction").select("*").in_("id", ids).eq("user_id", user_id).execute()
-    return _decrypt_rows("interaction", resp.data)
+    return _own_part(user_id, _decrypt_rows("interaction", resp.data))
 
 
 # ---------- Task helpers ----------
@@ -1151,6 +1172,12 @@ def get_search_chunks(user_id: str, kinds=None, initiative_id=None,
     for r in rows:
         if r.pop("note_hidden", False):          # the note may be in a space that may not be seen
             r["text"] = (r.get("text") or "").split("\nFrom a note on ")[0]
+    if access.current().spaces is not None and any(r["kind"] == "note" for r in rows):
+        closed = _part_closed(user_id)
+        for r in rows:
+            if r["kind"] == "note" and r["entity_id"] in closed:
+                r["text"] = "\n".join(x for x in (r.get("text") or "").split("\nWhat was said: ")[0].split("\n") if not x.startswith("People: "))
+                r["person_ids"] = []
     return rows
 
 
@@ -1624,7 +1651,7 @@ def _people_in_view(user_id: str, everyone: list) -> list:
     for source, table, key in (("interaction", "interaction_person", "interaction_id"), ("task", "task_person", "task_id")):
         for item, person in _all_links(user_id, table, source, key, None):
             everywhere.setdefault(person, set()).add((source, item))
-    seen = {(t, i) for t in ("interaction", "task") for i in get_ids(user_id, t)}
+    seen = {(t, i) for t in ("interaction", "task") for i in get_ids(user_id, t)} - {("interaction", i) for i in _part_closed(user_id)}
     loose = access.current().allows(None)
     out = []
     for p in everyone:
@@ -1668,7 +1695,7 @@ def _links(user_id: str, table: str, source: str, source_key: str, person_id: Op
     pairs = _all_links(user_id, table, source, source_key, person_id, item_ids)
     if access.current().spaces is None:
         return pairs
-    seen = get_ids(user_id, source)
+    seen = get_ids(user_id, source) - (_part_closed(user_id) if source == "interaction" else set())
     return [x for x in pairs if x[0] in seen]
 
 
@@ -1760,7 +1787,7 @@ def get_facts(user_id: str, person_id: int = None, history: bool = False) -> lis
     today = date.today().isoformat()
     rows = _decrypt_rows("person_fact", _every(query))
     if access.current().spaces is not None:      # a fact is as open as the note it came from; typed in by hand, it has no space
-        seen, loose = get_ids(user_id, "interaction"), access.current().allows(None)
+        seen, loose = get_ids(user_id, "interaction") - _part_closed(user_id), access.current().allows(None)
         rows = [r for r in rows if (r.get("source_id") in seen if r.get("source_type") == "interaction" else loose)]
     if history:
         return [r for r in rows if r.get("valid_to") and str(r["valid_to"])[:10] <= today]

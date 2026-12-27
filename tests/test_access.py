@@ -180,7 +180,7 @@ def test_every_table_is_accounted_for():
 
 def test_only_these_functions_go_round_the_check():
     may = {"_db", "get_client", "get_people", "get_facts", "_all_links", "get_item_logs", "get_meeting_pieces", "get_connection", "get_connections", "save_connection", "update_connection",
-           "add_connection_log", "get_connection_log", "prune_connection_log", "facts_v2_supported", "_supported"}
+           "add_connection_log", "get_connection_log", "prune_connection_log", "_part_closed", "facts_v2_supported", "_supported"}
     for node in ast.parse((ROOT / "db.py").read_text()).body:
         if isinstance(node, ast.FunctionDef) and not node.name.endswith("_supported") and node.name not in may:
             assert "get_client()" not in ast.unparse(node) if hasattr(ast, "unparse") else True, node.name
@@ -377,3 +377,32 @@ def test_trouble_with_the_database_never_opens_the_door(house, monkeypatch):
 def test_sensitive_spaces_start_switched_off(name, off):
     assert connections.sensitive(name) is off
 
+
+
+# ---------------------------------------------------------------- one message about two spaces
+
+@pytest.mark.parametrize("tied_by", ["source", "batch"])
+def test_the_words_about_a_closed_space_do_not_come_with_an_open_note(house, tied_by):
+    """"Copper is agreed. LANTERN is ill." is one message and two notes; the first keeps the whole message."""
+    whole = f"Copper is agreed. {SECRET} is ill."
+    batch = {"batch": "b1"} if tied_by == "batch" else {}
+    first = db.create_interaction(U, raw_text=whole, summary="Copper is agreed", date=TODAY, initiative_id=house.work, extracted_facts=batch)
+    db.create_interaction(U, raw_text="" if tied_by == "source" else whole, summary=f"{SECRET} is ill", date=TODAY, initiative_id=house.family, extracted_facts=batch,
+                          source_id=first if tied_by == "source" else None)
+    db.link_notes(U, house.zoya, [first])                                     # Zoya LANTERN is in the other half
+    db.add_fact(U, house.priya, "health", f"{SECRET} fever", source_type="interaction", source_id=first, observed_on=TODAY)
+    alone = db.create_interaction(U, raw_text="Copper only", summary="Copper only", date=TODAY, initiative_id=house.work)
+    search_index._write(U, search_index._build(U))
+    with access.using(house.only_work):
+        seen = [db.get_all_interactions(U), db.get_all_interactions_with_context(U), db.get_interactions_by_ids(U, [first, alone]), db.get_search_chunks(U),
+                search_index.search(U, "Copper agreed")]
+        for rows in seen:
+            assert SECRET not in json.dumps(rows, default=str)
+            assert "Copper only" in json.dumps(rows, default=str)
+            assert "Copper is agreed" in json.dumps(rows, default=str)      # its own part stays
+    with access.using(house.only_work):
+        assert SECRET not in json.dumps([db.get_people(U), db.get_facts(U), db.get_note_links(U)], default=str)
+    assert whole in json.dumps(db.get_all_interactions(U))                    # and the owner still has all of it
+    row, _ = _connect(house)
+    for tool, args in (("list_notes", {"query": "Copper"}), ("open_space", {"space": "Work"})):
+        assert SECRET not in json.dumps(_use(house, row, tool, **args), default=str)
