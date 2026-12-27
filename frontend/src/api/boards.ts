@@ -42,7 +42,7 @@ export interface Board {
 }
 
 export interface NowCard {
-  kind: 'todo' | 'note' | 'old_todo' | 'person_date' | 'todo_date' | 'document' | 'meeting'
+  kind: 'todo' | 'note' | 'old_todo' | 'person_date' | 'todo_date' | 'document' | 'meeting' | 'event'
   id: number
   title: string
   why: string
@@ -51,6 +51,7 @@ export interface NowCard {
   person_id?: number
   document_id?: number
   meeting_id?: number
+  event?: { people: { id: number | null; name: string }[]; place: string | null }
   forgotten?: boolean
 }
 

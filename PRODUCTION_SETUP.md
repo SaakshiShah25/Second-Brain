@@ -189,3 +189,25 @@ These are measured numbers. The admin page shows the live figures.
 1. Run `scripts/migration_58_billing.sql` (it counts the minutes) and then `scripts/migration_59_meetings.sql` in the Supabase SQL editor. Until then the app says meetings aren't switched on.
 2. The words are made by Groq Whisper and the page by a Groq text model. An hour of talk is about 60 short uploads, so the free Groq limits run out quickly: use a paid Groq plan with a spend limit, and turn on zero data retention, before other people use it.
 3. To check the writing after changing the prompt or the model: `python -m evals.meetings --env .env` (three made-up conversations, 14 checks, uses no database).
+
+## Connected apps (Claude, ChatGPT)
+
+- [ ] Run `scripts/migration_60_connections.sql`. Until then a connected app sees everything, as it always did, and there is no log.
+- [ ] Apps connected before it keep full access (documents excepted) until their owner narrows them in Settings.
+
+## Google and email
+
+Everything here is off until its settings exist. Run `scripts/migration_61_google_email.sql` first.
+
+**Calendar and Drive** (Google Cloud Console, the project that already serves “Continue with Google”):
+
+- [ ] Enable the Google Calendar API, the Google Drive API and the Google Picker API.
+- [ ] Consent screen: add the scopes `calendar.events.readonly` and `drive.file`. `drive.file` is a non-sensitive scope. Google decides whether the calendar scope needs its verification; until that is through, only the test users you list can connect.
+- [ ] OAuth client (web application): add the redirect address `https://<your website>/google-connected`.
+- [ ] Render: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. `FRONTEND_URL` must be set; its first address is the one Google sends people back to.
+
+**Forwarded email** (Resend):
+
+- [ ] Emails → Receiving: use the `….resend.app` address Resend gives you, or a subdomain of your own with the MX record it shows. Don't use the domain your own inbox is on.
+- [ ] Webhooks → add `https://<your backend>/api/inbound/webhook` for the event `email.received`.
+- [ ] Render: `INBOUND_EMAIL_DOMAIN` (what comes after the @), `INBOUND_WEBHOOK_SECRET` (the signing secret, `whsec_…`), and `RESEND_RECEIVING_KEY` if `RESEND_API_KEY` is allowed only to send.

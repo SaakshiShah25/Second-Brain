@@ -21,6 +21,7 @@ export interface DocumentItem {
   created_at: string
   locked: boolean
   has_thumbnail: boolean
+  in_drive?: boolean // the file itself stayed in their Google Drive
 }
 
 // One thing that was asked for ("Mom's PAN card") and the files that may be it.

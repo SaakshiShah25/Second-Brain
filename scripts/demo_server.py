@@ -34,13 +34,14 @@ from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import HTMLResponse  # noqa: E402
 
 APP = os.environ.get("DEMO_APP", "http://localhost:5180")
+os.environ["FRONTEND_URL"] = APP
 PERSON = {"id": world.USER, "aud": "authenticated", "role": "authenticated", "email": "demo@example.test", "app_metadata": {}, "user_metadata": {"full_name": "Asha"},
           "created_at": "2026-01-01T00:00:00Z"}
 
 
 def _seed() -> None:
     world.build()
-    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen", "_meetings_seen"):
+    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen", "_meetings_seen", "_connections_seen", "_google_seen"):
         getattr(db, seen)["ok"] = True
     family = db.get_initiative_by_name(world.USER, "Family")["id"]
     db.get_client().table("user_preference").update({"theme": "light", "font_size": "default", "terms_accepted_at": "2026-01-01T00:00:00Z",
@@ -116,6 +117,34 @@ def _demo():
     return HTMLResponse(f"<script>location.href={json.dumps(APP)}+'/#access_token={s['access_token']}&refresh_token=demo&expires_in=86400&expires_at={s['expires_at']}&token_type=bearer&type=magiclink'</script>")
 
 
+def _pretend_connections() -> None:
+    """A connected Claude that may see Work and Home, with a few lines of what it did, and a calendar with a meeting in 40 minutes. No Google."""
+    import asyncio
+    from datetime import datetime
+
+    import connections
+    import google_link
+    import inbound_email
+    import mcp_tools
+
+    spaces = {i["name"]: i["id"] for i in db.get_initiatives(world.USER)}
+    connections.allow(world.USER, "demo-claude", "Claude", "claude.ai", {"all_spaces": False, "spaces": [spaces["Work"], spaces["Home"]], "others": False, "can_write": True, "documents": False})
+    row = db.get_connections(world.USER)[0]
+    for tool, args in (("show_today", {}), ("list_notes", {"query": "pricing"}), ("open_space", {"space": "Family"})):
+        try:
+            asyncio.run(mcp_tools.run(tool, world.USER, args, row))
+        except Exception as e:  # noqa: BLE001
+            print("demo connection:", tool, type(e).__name__)
+    start = datetime.now().replace(second=0, microsecond=0) + timedelta(minutes=40)
+    events = [{"id": 77, "title": "Contract review", "start": start, "end": start + timedelta(minutes=30), "place": "Third Wave", "with": ["Priya", "Sam Lee"]}]
+    on = {"calendar": True}
+    google_link.coming_up = lambda uid: events if on["calendar"] else []
+    google_link.status = lambda uid: {"ready": True, "calendar": on["calendar"], "drive": False, "email": PERSON["email"] if on["calendar"] else None}
+    google_link.disconnect = lambda uid, feature: on.update({feature: False})
+    os.environ.update(INBOUND_EMAIL_DOMAIN="in.example.test", INBOUND_WEBHOOK_SECRET="demo", RESEND_RECEIVING_KEY="demo")
+    inbound_email.address(world.USER)
+
+
 def _pretend_meetings() -> None:
     """There is no transcriber or writer here, so every recording is "heard" as the same made-up conversation."""
     from types import SimpleNamespace
@@ -187,6 +216,7 @@ if __name__ == "__main__":
     db.get_user_email = lambda uid: PERSON["email"]
     db.get_first_name = lambda uid: "Asha"
     _pretend_meetings()
+    _pretend_connections()
     if os.environ.get("DEMO_PLANS"):
         _pretend_payments()
     uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "8010")), log_level="warning")

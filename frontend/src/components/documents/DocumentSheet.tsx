@@ -111,10 +111,12 @@ export default function DocumentSheet({ doc, onClose }: { doc: DocumentItem; onC
           <div className="mb-4 flex items-start gap-3 rounded-2xl border border-border p-4">
             {doc.locked ? <Lock size={18} strokeWidth={2} className="mt-0.5 flex-shrink-0 text-accent" /> : <LockOpen size={18} strokeWidth={2} className="mt-0.5 flex-shrink-0 text-text-faint" />}
             <div className="min-w-0 flex-1 text-[0.875rem] leading-relaxed text-text-muted">
-              {doc.locked
+              {doc.in_drive
+                ? 'This file is in your Google Drive. Only its name is kept here, and it is fetched when you open it.'
+                : doc.locked
                 ? 'Locked. No AI has read it, and nothing about it goes to one. You can still ask for it by name.'
                 : 'Encrypted, and found when you search or ask. AI may be given its name and summary to answer you.'}
-              {!doc.locked && (
+              {!doc.locked && !doc.in_drive && (
                 <button type="button" disabled={update.isPending} onClick={() => update.mutate({ id: doc.id, fields: { locked: true } }, { onSuccess: () => toast('Locked') })} className="pressable mt-1 block py-1 font-semibold text-accent">
                   Just keep it locked
                 </button>
@@ -122,7 +124,7 @@ export default function DocumentSheet({ doc, onClose }: { doc: DocumentItem; onC
             </div>
           </div>
           <p className="px-1 text-[0.8125rem] text-text-faint">
-            {doc.file_name} · {formatSize(doc.size_bytes)} · added {friendlyDate(doc.created_at.slice(0, 10))}
+            {doc.file_name}{doc.size_bytes > 0 && ` · ${formatSize(doc.size_bytes)}`} · added {friendlyDate(doc.created_at.slice(0, 10))}
           </p>
           <button type="button" onClick={() => setConfirming(true)} className="pressable mt-4 flex w-full items-center justify-center gap-1.5 py-3 text-[0.9375rem] font-medium text-danger">
             <Trash2 size={17} strokeWidth={2} /> Delete document
@@ -133,7 +135,7 @@ export default function DocumentSheet({ doc, onClose }: { doc: DocumentItem; onC
       {confirming && (
         <ConfirmDialog
           title="Delete this document?"
-          message={`“${docName(doc)}” and its file will be deleted for good${doc.expiry_date ? ', with its renewal reminder' : ''}.`}
+          message={doc.in_drive ? `“${docName(doc)}” leaves this list. The file stays in your Google Drive.` : `“${docName(doc)}” and its file will be deleted for good${doc.expiry_date ? ', with its renewal reminder' : ''}.`}
           confirmLabel="Delete"
           busy={remove.isPending}
           busyLabel="Deleting…"

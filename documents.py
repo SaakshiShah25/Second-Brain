@@ -104,7 +104,7 @@ class Full(Exception):
 # ---------------------------------------------------------------- keeping
 
 def _storage():
-    return db.get_client().storage
+    return db._db().storage
 
 
 def _ensure_bucket() -> None:
@@ -123,12 +123,25 @@ def _put(path: str, data: bytes) -> None:
                                     file_options={"content-type": "application/octet-stream", "upsert": "true"})
 
 
+def bytes_of(doc: dict) -> bytes:
+    """The file. One that stayed in the person's Drive is fetched from there (google_link.Trouble when it can't be)."""
+    if elsewhere(doc):
+        import google_link
+
+        return google_link.read_file(doc["user_id"], doc["storage_path"], doc["mime_type"], MAX_FILE_BYTES)
+    return read_object(doc["storage_path"])
+
+
+def elsewhere(doc: dict) -> bool:
+    return str(doc.get("storage_path") or "").startswith("gdrive:")
+
+
 def read_object(path: str) -> bytes:
     return crypto_utils.decrypt_bytes(_storage().from_(BUCKET).download(path))
 
 
 def remove_objects(paths: list) -> None:
-    paths = [p for p in paths if p]
+    paths = [p for p in paths if p and not p.startswith("gdrive:")]          # what is in their Drive is theirs to delete
     if paths:
         _storage().from_(BUCKET).remove(paths)
 
@@ -337,14 +350,15 @@ def _read(user_id: str, *what) -> Optional[dict]:
 
 
 def add(user_id: str, data: bytes, mime_type: str, file_name: str, words: str = "", locked: bool = True,
-        space_id: Optional[int] = None) -> dict:
+        space_id: Optional[int] = None, read: bool = True) -> dict:
+    """`read`: an AI may read it for its name and dates, unless it is locked."""
     if not db.documents_supported():
         raise NotReady()
     if not entitlements.room_for(user_id, len(data)):
         raise Full()
     whose = _Whose(user_id)
     meta = by_rules(file_name, words, whose, mime_type)
-    if not locked:
+    if not locked and read:
         meta = _merge(meta, _read(user_id, data, mime_type, file_name, words), whose)
     _ensure_bucket()
     folder = f"{user_id}/{uuid.uuid4().hex}"
@@ -362,6 +376,16 @@ def add(user_id: str, data: bytes, mime_type: str, file_name: str, words: str = 
         remove_objects([f"{folder}/file", f"{folder}/thumb.jpg" if small else None])      # no row, so nothing would ever find it
         raise
     doc = _keep_renewal(user_id, doc)
+    _index(user_id, doc)
+    return doc
+
+
+def keep_elsewhere(user_id: str, path: str, name: str, mime_type: str, size: int) -> dict:
+    """A file that stays where it is: only its name, kind and size are kept."""
+    meta = by_rules(name, "", _Whose(user_id), mime_type)
+    doc = db.create_document(user_id, title=meta["title"], doc_type=meta["doc_type"], category=meta["category"], owner=meta["owner"], person_id=meta["person_id"],
+                             description="", tags=meta["tags"], extracted_text="", issue_date=meta["issue_date"], expiry_date=meta["expiry_date"], file_name=name[:200],
+                             mime_type=mime_type[:100], size_bytes=size, storage_path=path, thumb_path=None, initiative_id=None, locked=False, source="gdrive")
     _index(user_id, doc)
     return doc
 
@@ -625,4 +649,4 @@ def public(doc: dict) -> dict:
     """What the app sees: never where the file is stored, nor what was read in it."""
     return {k: doc.get(k) for k in ("id", "title", "description", "category", "doc_type", "tags", "owner", "person_id", "initiative_id", "file_name", "mime_type",
                                     "size_bytes", "issue_date", "expiry_date", "created_at")} | {
-        "locked": bool(doc.get("locked")), "has_thumbnail": bool(doc.get("thumb_path"))}
+        "locked": bool(doc.get("locked")), "has_thumbnail": bool(doc.get("thumb_path")), "in_drive": elsewhere(doc)}

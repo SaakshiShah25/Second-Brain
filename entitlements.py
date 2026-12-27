@@ -125,7 +125,7 @@ def units_used(user_id: str) -> int:
 
 
 def storage_used(user_id: str) -> int:
-    return sum(d.get("size_bytes") or 0 for d in db.get_documents(user_id)) if db.documents_supported() else 0
+    return sum(d.get("size_bytes") or 0 for d in db.get_documents(user_id) if d.get("source") != "gdrive") if db.documents_supported() else 0
 
 
 def room_for(user_id: str, size: int) -> bool:

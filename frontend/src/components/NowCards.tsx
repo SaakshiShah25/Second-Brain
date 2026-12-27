@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AudioLines, Cake, Check, ChevronRight, Clock, FileClock, Lightbulb, ListTodo } from 'lucide-react'
+import { AudioLines, Cake, CalendarDays, Check, ChevronRight, Clock, FileClock, Lightbulb, ListTodo } from 'lucide-react'
 import { useNow, usePutAway, type NowCard } from '../api/boards'
 import { useTasks, useUpdateTaskStatus } from '../api/tasks'
 import ItemSheet from './ItemSheet'
+import StartMeetingSheet from './meetings/StartMeetingSheet'
 
-const ICON = { todo: ListTodo, old_todo: Lightbulb, note: Lightbulb, person_date: Cake, todo_date: Cake, document: FileClock, meeting: AudioLines }
+const ICON = { todo: ListTodo, old_todo: Lightbulb, note: Lightbulb, person_date: Cake, todo_date: Cake, document: FileClock, meeting: AudioLines, event: CalendarDays }
 
 // The few things on Home that need you now, and at most one forgotten one. Each says why it is there; the server picks them
 // by rules (now_cards.py). Tapping one opens it.
@@ -16,6 +17,7 @@ export default function NowCards({ limit = 5 }: { limit?: number }) {
   const putAway = usePutAway()
   const setStatus = useUpdateTaskStatus()
   const [openId, setOpenId] = useState<number | null>(null)
+  const [recording, setRecording] = useState<NowCard | null>(null)
   const [gone, setGone] = useState<string[]>([]) // put away or done a moment ago: off the screen at once
   const tasks = taskData?.tasks ?? []
   const key = (c: NowCard) => `${c.kind}${c.id}`
@@ -23,7 +25,8 @@ export default function NowCards({ limit = 5 }: { limit?: number }) {
   const openTask = tasks.find((t) => t.id === openId)
 
   function open(c: NowCard) {
-    if (c.meeting_id) navigate(`/meetings/${c.meeting_id}`)
+    if (c.event) setRecording(c)
+    else if (c.meeting_id) navigate(`/meetings/${c.meeting_id}`)
     else if (c.document_id) navigate(`/documents?open=${c.document_id}`)
     else if (c.task_id) setOpenId(c.task_id)
     else if (c.note_id) navigate(`/notes?open=${c.note_id}`)
@@ -60,6 +63,11 @@ export default function NowCards({ limit = 5 }: { limit?: number }) {
                   <Check size={14} strokeWidth={2.6} /> Done
                 </button>
               )}
+              {c.event && (
+                <button type="button" onClick={() => setRecording(c)} className="pressable flex h-8 items-center gap-1 rounded-full bg-accent-soft px-3 text-[0.8125rem] font-semibold text-accent">
+                  <AudioLines size={14} strokeWidth={2.4} /> Record it
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -89,6 +97,7 @@ export default function NowCards({ limit = 5 }: { limit?: number }) {
       <button type="button" onClick={() => navigate('/today')} className="pressable flex items-center justify-center gap-1 self-center px-3 py-1.5 text-[0.875rem] font-medium text-accent">
         All to-dos <ChevronRight size={15} strokeWidth={2.2} />
       </button>
+      {recording && <StartMeetingSheet people={recording.event!.people} place={recording.event!.place ?? ''} onClose={() => setRecording(null)} />}
       {openTask && <ItemSheet task={openTask} onClose={() => setOpenId(null)} />}
     </section>
   )

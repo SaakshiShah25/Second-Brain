@@ -2,6 +2,9 @@
 with the filters db.py uses, the embedded joins it asks for, and the cascades schema.sql declares."""
 import copy
 import itertools
+import re
+
+from postgrest.exceptions import APIError
 
 _EMBEDS = {  # (table, embedded name) -> (foreign key column, source table)
     ("interaction", "initiative"): ("initiative_id", "initiative"),
@@ -73,6 +76,17 @@ class _Query:
         self.filters.append(lambda r: r.get(k) is not None and r[k] <= v)
         return self
 
+    def lt(self, k, v):
+        self.filters.append(lambda r: r.get(k) is not None and r[k] < v)
+        return self
+
+    def or_(self, text):
+        """Only what access.py asks for: "initiative_id.is.null,initiative_id.in.(1,2)"."""
+        column, ids = re.fullmatch(r"(\w+)\.is\.null,\1\.in\.\(([\d,]+)\)", text).groups()
+        allowed = {int(i) for i in ids.split(",")}
+        self.filters.append(lambda r: r.get(column) is None or r[column] in allowed)
+        return self
+
     def ilike(self, k, v):
         self.filters.append(lambda r: str(r.get(k) or "").lower() == v.lower())
         return self
@@ -110,6 +124,8 @@ class _Query:
                     old.update(copy.deepcopy(row))
                     made.append(old)
                     continue
+                if row.get("id") is not None and any(r["id"] == row["id"] for r in rows):
+                    raise APIError({"code": "23505", "message": "duplicate key value violates unique constraint"})
                 new = {"id": next(self.store.ids), "created_at": "2026-12-09T10:00:00+00:00", **copy.deepcopy(row)}
                 if self.table == "task":
                     new.setdefault("status", "open")

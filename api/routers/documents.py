@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 import db
 import documents
+import google_link
 import links
 from api.auth import get_current_user_id
 from api.rate_limit import limiter
@@ -91,6 +92,16 @@ def _file_name(doc: dict) -> str:
     return f"{base}.{ext}" if re.fullmatch(r"\w{1,8}", ext) else base
 
 
+def _bytes(doc: dict) -> bytes:
+    try:
+        data = documents.bytes_of(doc)
+    except google_link.Trouble as e:
+        raise HTTPException(502, str(e)) from e
+    if doc["mime_type"].startswith("application/vnd.google-apps."):
+        doc["mime_type"], doc["file_name"] = "application/pdf", f"{doc['file_name']}.pdf"      # a Google Doc comes as a PDF
+    return data
+
+
 def _check_space(user_id: str, space_id) -> None:
     if space_id is not None and not db.get_initiative(user_id, space_id):
         raise HTTPException(400, "That space doesn't exist.")
@@ -137,13 +148,14 @@ def as_zip(body: Ids, user_id: str = Depends(get_current_user_id)):
         raise HTTPException(413, "That is too much for one ZIP. Choose fewer files.")
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
         for doc in docs:
+            data = _bytes(doc)
             name = _file_name(doc)
             stem, dot, ext = name.rpartition(".")
             n = 2
             while name.lower() in used:
                 name, n = (f"{stem} ({n}){dot}{ext}" if dot else f"{ext} ({n})"), n + 1
             used.add(name.lower())
-            z.writestr(name, documents.read_object(doc["storage_path"]))
+            z.writestr(name, data)
     return Response(out.getvalue(), media_type="application/zip", headers={"Cache-Control": "no-store", "Content-Disposition":
                                                                            f'attachment; filename="MyConfia documents {date.today().isoformat()}.zip"'})
 
@@ -187,8 +199,9 @@ def remove_bundle(bundle_id: int, user_id: str = Depends(get_current_user_id)):
 @router.get("/{document_id}/file")
 def file_of(document_id: int, user_id: str = Depends(get_current_user_id)):
     doc = _get(user_id, document_id)
+    data = _bytes(doc)
     show = doc["mime_type"] in _SAFE_TO_SHOW
-    return Response(documents.read_object(doc["storage_path"]), media_type=doc["mime_type"] if show else "application/octet-stream", headers={
+    return Response(data, media_type=doc["mime_type"] if show else "application/octet-stream", headers={
         "Content-Disposition": f"{'inline' if show else 'attachment'}; filename*=UTF-8''{quote(_file_name(doc))}",
         "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox"})
 

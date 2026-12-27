@@ -19,8 +19,15 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
 
+import access
+import connections
 import db
+import documents
+import links
+import meetings
 import moderation
+import people
+import people_brief
 from api.routers import ask as ask_router
 from api.routers import capture as capture_router
 from api.routers import chat as chat_router
@@ -84,7 +91,32 @@ def resolve_space(user_id: str, value, spaces: Optional[list] = None) -> Optiona
         if text.casefold() in s["name"].casefold():
             return s["id"]
     names = ", ".join(s["name"] for s in spaces) or "none yet"
-    raise ToolError(f"There's no space called '{text}'. Your spaces: {names}.")
+    raise ToolError(f"There's no space called '{text}' open to this connection. The spaces here: {names}.")
+
+
+def _home(user_id: str, args: dict, spaces: Optional[list] = None, must: bool = False) -> Optional[int]:
+    """The space something new goes into. When the connection can't use "Others" (or `must`: when only part of the account is open, and
+    the AI would otherwise pick the space), it has to say which."""
+    seen = access.current()
+    space_id = resolve_space(user_id, args.get("space"), spaces)
+    if seen.spaces is None or space_id is not None or (seen.allows(None) and (not must or args.get("space"))):
+        return space_id
+    names = [s["name"] for s in (spaces if spaces is not None else _spaces(user_id))]
+    if len(names) == 1 and not seen.allows(None):
+        return resolve_space(user_id, names[0], spaces)
+    raise ToolError(f"Say which space: {', '.join(names) or 'none is open to this connection'}.")
+
+
+def _one_note(user_id: str, note_id) -> dict:
+    found = db.get_interactions_by_ids(user_id, [int(note_id)])
+    if not found:
+        raise ToolError(f"There's no note with id {note_id}.")
+    return found[0]
+
+
+def _whole_account(what: str) -> None:
+    if access.current().spaces is not None:
+        raise ToolError(f"This connection can only use the spaces the person chose, so it can't {what}. They can do that in the app.")
 
 
 def _list_by(user_id: str, value, space_id: Optional[int] = None, create: bool = False) -> dict:
@@ -99,15 +131,22 @@ def _list_by(user_id: str, value, space_id: Optional[int] = None, create: bool =
     if hit:
         return hit
     if create:
-        return lists_router.create_list(ListCreate(name=text, initiative_id=space_id), user_id=user_id)
+        return _http(lists_router.create_list, ListCreate(name=text, initiative_id=space_id), user_id=user_id)
     names = ", ".join(l["name"] for l in lists) or "none yet"
     raise ToolError(f"There's no list called '{text}'. Your lists: {names}.")
 
 
+def _has_list(user_id: str, name) -> bool:
+    text = str(name).strip()
+    return any(str(l["id"]) == text or l["name"].casefold() == text.casefold() for l in db.get_lists(user_id))
+
+
 def _http(fn: Callable, *a, **k):
-    """Runs a route function; its HTTP errors become plain tool errors."""
+    """Runs a route function; its HTTP errors become plain tool errors. The tool has checked by now that the thing and its space are open
+    to this connection; the change itself sees the whole account, so that saving a note still finds its people."""
     try:
-        return fn(*a, **k)
+        with access.everything():
+            return fn(*a, **k)
     except HTTPException as e:
         raise ToolError(str(e.detail))
 
@@ -269,7 +308,7 @@ def _space_summary(user_id: str, spaces: list) -> list:
     tasks = _all_tasks(user_id, spaces)
     lists = db.get_lists(user_id)
     out = []
-    for s in [*spaces, {"id": None, "name": "Others", "color": None}]:
+    for s in [*spaces, *([{"id": None, "name": "Others", "color": None}] if access.current().allows(None) else [])]:
         sid = s["id"]
         out.append({
             "id": sid, "name": s["name"], "color": s.get("color"),
@@ -306,6 +345,8 @@ def _space_detail(user_id: str, space_id: Optional[int], spaces: list) -> dict:
 def open_space(user_id: str, args: dict) -> dict:
     spaces = _spaces(user_id)
     space_id = resolve_space(user_id, args["space"], spaces)
+    if not access.current().allows(space_id):
+        raise ToolError("Things that are in no space are not open to this connection.")
     detail = _space_detail(user_id, space_id, spaces)
     data = {"view": "spaces", "spaces": _space_summary(user_id, spaces), "selected": detail}
     lines = [f"{detail['space']['name']}: {len(detail['notes'])} notes, {len(detail['todos'])} open to-dos, {len(detail['lists'])} lists."]
@@ -364,11 +405,10 @@ async def capture(user_id: str, args: dict) -> dict:
     check = await run_in_threadpool(moderation.check, text)
     if not check["safe"]:
         raise ToolError(moderation.UNAVAILABLE_MESSAGE if check.get("unavailable") else "I can't save that.")
-    space_id = None
-    if args.get("space"):
-        space_id = await run_in_threadpool(resolve_space, user_id, args["space"])
+    space_id = await run_in_threadpool(_home, user_id, args, None, True)
     try:
-        result = await capture_router._capture_text_core(user_id, text, None, None, _NoRequest(), initiative_id=space_id)
+        with access.everything():       # the space is settled; reading the note needs the people of the whole account
+            result = await capture_router._capture_text_core(user_id, text, None, None, _NoRequest(), initiative_id=space_id)
     except HTTPException as e:
         raise ToolError(str(e.detail))
     parts = []
@@ -404,8 +444,120 @@ async def ask_confia(user_id: str, args: dict) -> dict:
     except HTTPException as e:
         raise ToolError(str(e.detail))
     answer = result.get("answer") or ""
-    sources = [{"kind": s.get("kind"), "id": s.get("id"), "title": s.get("title"), "date": s.get("date")} for s in (result.get("sources") or [])]
+    names = await run_in_threadpool(_names, user_id)
+    sources = [{"kind": s.get("kind"), "id": s.get("id"), "title": s.get("title"), "date": s.get("date"),
+                "space": names.get(s.get("space_id"), "Others")} for s in (result.get("sources") or [])]
     return {"text": answer, "data": {"view": "answer", "question": question, "answer": answer, "sources": sources}}
+
+
+# ---------------------------------------------------------------- who they are: people, documents, meetings, links
+
+def _need(ok: bool, what: str) -> None:
+    if not ok:
+        raise ToolError(f"{what} aren't switched on in this MyConfía yet.")
+
+
+def get_my_context(user_id: str, args: dict) -> dict:
+    """A page a chat can start from: names, spaces, the people closest to the person, what is due. No AI, a few hundred words."""
+    spaces = _spaces(user_id)
+    now = datetime.now(_tz_for(user_id, args.get("timezone"))).date()
+    soon = (now + timedelta(days=UPCOMING_DAYS)).isoformat()
+    name = db.get_first_name(user_id)
+    lines = [f"Name: {name}" if name else "", f"Today: {now.strftime('%A %d %B %Y')}",
+             f"Spaces open to you: {', '.join(s['name'] for s in spaces) or 'none'}" + (" and things in no space" if access.current().allows(None) else "")]
+    around = []
+    if db.people_supported():
+        facts: dict = {}
+        for f in db.get_facts(user_id):
+            facts.setdefault(f["person_id"], []).append(people.fact_text(f))
+        for p in people.overview(user_id)[:12]:
+            around.append({"id": p["id"], "name": p["name"], "relation": p["relation"], "facts": facts.get(p["id"], [])[:3]})
+        if around:
+            lines.append("People they mention most lately:")
+            lines += [f"- {p['name']}" + (f" ({p['relation']})" if p["relation"] else "") + (f": {'; '.join(p['facts'])}" if p["facts"] else "") for p in around]
+    due = sorted((t for t in _all_tasks(user_id, spaces) if t["status"] == "open" and not t["list_id"] and t["due_date"] and t["due_date"] <= soon), key=_sort_key)[:10]
+    if due:
+        lines.append("Due this week, or late:")
+        lines += [_line(t) for t in due]
+    lines.append("Ask for more with ask_confia, show_person, list_tasks or list_notes.")
+    return {"text": "\n".join(x for x in lines if x), "data": {"view": "context", "name": name, "people": around, "due": due, "space_names": [s["name"] for s in spaces]}}
+
+
+def list_people(user_id: str, args: dict) -> dict:
+    _need(db.people_supported(), "People")
+    said = (args.get("query") or "").casefold()
+    rows = [p for p in people.overview(user_id) if said in p["name"].casefold() or said in (p["relation"] or "").casefold()][:100]
+    text = "\n".join(f"- [{p['id']}] {p['name']}" + (f" ({p['relation']})" if p["relation"] else "") + f": {p['notes']} notes, last {p['last_noted'] or 'never'}" for p in rows)
+    return {"text": text or "Nobody matches.", "data": {"view": "people", "people": [{k: p[k] for k in ("id", "name", "relation", "notes", "last_noted")} for p in rows]}}
+
+
+def show_person(user_id: str, args: dict) -> dict:
+    _need(db.people_supported(), "People")
+    said, known = str(args["person"]).strip(), db.get_people(user_id)
+    found = [p for p in known if str(p["id"]) == said] or people.match(said, known)[1]
+    if len(found) != 1:
+        raise ToolError(f"Which {said}? " + "; ".join(f"[{p['id']}] {p['name']}" for p in found) if found else f"Nobody called '{said}' is open to this connection.")
+    page = people.profile(user_id, found[0]["id"])
+    names = _names(user_id)
+    notes = [{"id": n["id"], "date": n["date"], "summary": n["summary"] or n["raw_text"][:200], "space": names.get(n["initiative_id"], "Others")} for n in page["notes"][:10]]
+    todos = [task_view(t, names) for t in page["tasks"] if t.get("status") == "open"][:15]
+    met = meetings.with_person(user_id, found[0]["id"])
+    p = page["person"]
+    lines = [p["name"] + (f" ({p['relation']})" if p["relation"] else "")]
+    for title, rows in (("Remembered", [f"- {f['text']}" for f in page["facts"][:20]]), ("Coming up", [f"- {u['date']} {u['label']}" for u in people_brief.upcoming(page)[:6]]),
+                        ("To-dos", [_line(t) for t in todos]), ("Meetings", [f"- [{m['id']}] {m['date']} {m['title']}: {m['summary']}" for m in met]),
+                        ("Notes", [f"- [{n['id']}] {n['date'] or ''} {n['summary']}" for n in notes])):
+        lines += [f"\n{title}:", *rows] if rows else []
+    return {"text": "\n".join(lines), "data": {"view": "person", "id": p["id"], "name": p["name"], "relation": p["relation"], "facts": [f["text"] for f in page["facts"][:20]],
+                                               "notes": notes, "todos": todos, "meetings": met}}
+
+
+def list_documents(user_id: str, args: dict) -> dict:
+    """What is there and until when it is valid. Never the file, what was read in it, or the ones behind the PIN."""
+    if not access.current().documents:
+        raise ToolError("Documents are closed to this connection. The person can open them in MyConfía, under Settings.")
+    _need(db.documents_supported(), "Documents")
+    words = (args.get("query") or "").casefold().split()
+    rows = [d for d in db.get_documents(user_id) if not d.get("locked")
+            and all(w in f"{documents.named(d)} {d['category']} {' '.join(d.get('tags') or [])}".casefold() for w in words)][:100]
+    out = [{"id": d["id"], "title": documents.named(d), "category": d["category"], "valid_until": (d.get("expiry_date") or "")[:10] or None} for d in rows]
+    return {"text": "\n".join(f"- {d['title']} ({d['category']})" + (f", valid until {d['valid_until']}" if d["valid_until"] else "") for d in out) or "No documents match.",
+            "data": {"view": "documents", "documents": out}}
+
+
+def list_meetings(user_id: str, args: dict) -> dict:
+    _need(db.meetings_supported(), "Meetings")
+    rows = [m for m in db.get_meetings(user_id) if m["status"] == "ready"][:50]
+    out = [{"id": m["id"], "title": m.get("title") or "Meeting", "date": m["local_date"], "place": m.get("place")} for m in rows]
+    return {"text": "\n".join(f"- [{m['id']}] {m['date']} {m['title']}" for m in out) or "No meetings yet.", "data": {"view": "meetings", "meetings": out}}
+
+
+def show_meeting(user_id: str, args: dict) -> dict:
+    _need(db.meetings_supported(), "Meetings")
+    m = db.get_meeting(user_id, int(args["meeting_id"]))
+    if not m or m["status"] != "ready":
+        raise ToolError(f"There's no meeting with id {args['meeting_id']}.")
+    page = meetings.public(user_id, m)
+    return {"text": page["text"], "data": {"view": "meeting", "id": m["id"], "title": page["title"], "card": page["card"]}}
+
+
+def what_to_watch(user_id: str, args: dict) -> dict:
+    _need(db.links_supported(), "Saved links")
+    kind = args.get("kind") or "watch"
+    room = f"I have {int(args['minutes'])} minutes, " if args.get("minutes") else ""
+    found = links.suggest(user_id, f"{room}what should I {'listen to' if kind == 'listen' else kind}?")
+    return {"text": found["answer"] if found else "Nothing saved of that kind.", "data": {"view": "links"}}
+
+
+def save_link(user_id: str, args: dict) -> dict:
+    _need(db.links_supported(), "Saved links")
+    if not links.find(args["url"]):
+        raise ToolError("That isn't a web address.")
+    space_id = _home(user_id, args)
+    done = _http(links.save, user_id, f"{args['url']} {args.get('why') or ''}".strip(), space_id)
+    if access.current().spaces is not None and not access.current().allows(done["task"].get("initiative_id")):
+        return {"text": "Saved.", "data": {"view": "link", "name": args["url"]}}        # it was there already, in a space that is closed
+    return {"text": f"{'Already on' if done['known'] else 'Saved to'} {done['list'] or 'your links'}: {done['task']['description']}", "data": {"view": "link", "name": done["task"]["description"]}}
 
 
 # ---------------------------------------------------------------- to-dos
@@ -430,8 +582,9 @@ def _reminder_fields(args: dict) -> dict:
 
 def add_task(user_id: str, args: dict) -> dict:
     spaces = _spaces(user_id)
-    space_id = resolve_space(user_id, args["space"], spaces) if "space" in args else None
-    list_id = _list_by(user_id, args["list"], space_id, create=True)["id"] if args.get("list") else None
+    lst = _list_by(user_id, args["list"], resolve_space(user_id, args.get("space"), spaces)) if args.get("list") and _has_list(user_id, args["list"]) else None
+    space_id = lst.get("initiative_id") if lst else _home(user_id, args, spaces)
+    list_id = lst["id"] if lst else _list_by(user_id, args["list"], space_id, create=True)["id"] if args.get("list") else None
     created = _http(tasks_router.create_task, TaskCreate(
         description=args["description"], list_id=list_id, due_date=args.get("due_date"), due_time=args.get("due_time"),
         repeat=args.get("repeat"), initiative_id=space_id), user_id=user_id)
@@ -449,15 +602,16 @@ def add_task(user_id: str, args: dict) -> dict:
 
 def update_task(user_id: str, args: dict) -> dict:
     task_id = int(args["task_id"])
+    now = _one_task(user_id, task_id)
     spaces = _spaces(user_id)
     fields: dict[str, Any] = {}
     for key in ("description", "detail", "due_date", "due_time", "priority", "repeat", "status"):
         if key in args:
             fields[key] = args[key] if args[key] != "" else None
     if "space" in args:
-        fields["initiative_id"] = resolve_space(user_id, args["space"], spaces)
+        fields["initiative_id"] = _home(user_id, args, spaces)
     if "list" in args:
-        fields["list_id"] = _list_by(user_id, args["list"], create=True)["id"] if args["list"] else None
+        fields["list_id"] = _list_by(user_id, args["list"], fields.get("initiative_id", now["space_id"]), create=True)["id"] if args["list"] else None
     fields.update(_reminder_fields(args))
     if not fields:
         raise ToolError("Nothing to change - say what to update.")
@@ -468,6 +622,7 @@ def update_task(user_id: str, args: dict) -> dict:
 
 def complete_task(user_id: str, args: dict) -> dict:
     done = args.get("done", True)
+    _one_task(user_id, args["task_id"])
     _http(tasks_router.update_task, int(args["task_id"]), TaskStatusUpdate(status="done" if done else "open"), user_id=user_id)
     t = _one_task(user_id, args["task_id"])
     verb = "Done" if done else "Reopened"
@@ -490,6 +645,7 @@ def delete_task(user_id: str, args: dict) -> dict:
 # ---------------------------------------------------------------- spaces, lists, notes
 
 def create_space(user_id: str, args: dict) -> dict:
+    _whole_account("make a space")
     made = _http(initiatives_router.create_initiative, InitiativeCreate(name=args["name"], color=args.get("color")), user_id=user_id)
     return {"text": f"Created the space {made['name']} (id {made['id']}).", "data": {"view": "spaces", "spaces": _space_summary(user_id, _spaces(user_id)), "selected": None}}
 
@@ -504,7 +660,8 @@ def rename_space(user_id: str, args: dict) -> dict:
 
 
 def delete_space(user_id: str, args: dict) -> dict:
-    _need_confirm(args, "a space (its notes go with it)")
+    _need_confirm(args, "a space (what is in it moves to Others)")
+    _whole_account("delete a space")
     space_id = resolve_space(user_id, args["space"])
     if space_id is None:
         raise ToolError("'Others' can't be deleted.")
@@ -514,7 +671,7 @@ def delete_space(user_id: str, args: dict) -> dict:
 
 
 def create_list(user_id: str, args: dict) -> dict:
-    space_id = resolve_space(user_id, args["space"]) if "space" in args else None
+    space_id = _home(user_id, args)
     made = _http(lists_router.create_list, ListCreate(name=args["name"], emoji=args.get("emoji"), initiative_id=space_id), user_id=user_id)
     spaces = _spaces(user_id)
     return {"text": f"Created the list {made.get('emoji') or ''} {made['name']} (id {made['id']}).".replace("  ", " "),
@@ -523,8 +680,8 @@ def create_list(user_id: str, args: dict) -> dict:
 
 def add_list_item(user_id: str, args: dict) -> dict:
     spaces = _spaces(user_id)
-    space_id = resolve_space(user_id, args["space"], spaces) if "space" in args else None
-    lst = _list_by(user_id, args["list"], space_id, create=True)
+    lst = _list_by(user_id, args["list"], resolve_space(user_id, args.get("space"), spaces)) if _has_list(user_id, args["list"]) else \
+        _list_by(user_id, args["list"], _home(user_id, args, spaces), create=True)
     items = args.get("items") or ([args["text"]] if args.get("text") else [])
     if not items:
         raise ToolError("Say what to add to the list.")
@@ -545,18 +702,19 @@ def delete_list(user_id: str, args: dict) -> dict:
 
 
 def add_note(user_id: str, args: dict) -> dict:
-    space_id = resolve_space(user_id, args["space"]) if "space" in args else None
+    space_id = _home(user_id, args)
     made = _http(notes_router.create_note, NoteCreate(raw_text=args["text"], initiative_id=space_id), user_id=user_id)
     return {"text": f"Saved the note (id {made['id']}).", "data": {"view": "note", "id": made["id"], "text": args["text"], "space": _names(user_id).get(space_id, "Others") if space_id else "Others"}}
 
 
 def update_note(user_id: str, args: dict) -> dict:
+    _one_note(user_id, args["note_id"])
     fields: dict[str, Any] = {}
     if "text" in args:
         fields["raw_text"] = args["text"]
         fields["summary"] = args["text"][:120]
     if "space" in args:
-        fields["initiative_id"] = resolve_space(user_id, args["space"])
+        fields["initiative_id"] = _home(user_id, args)
     if not fields:
         raise ToolError("Nothing to change.")
     _http(notes_router.update_note, int(args["note_id"]), InteractionUpdate(**fields), user_id=user_id)
@@ -565,6 +723,14 @@ def update_note(user_id: str, args: dict) -> dict:
 
 def delete_note(user_id: str, args: dict) -> dict:
     _need_confirm(args, "a note (and the to-dos made from it)")
+    _one_note(user_id, args["note_id"])
+    if access.current().spaces is not None:
+        gone = lambda: (set(db.get_follower_note_ids(user_id, [int(args["note_id"])])),
+                        {t["id"] for t in db.get_tasks_for_interactions(user_id, [int(args["note_id"])])})
+        seen = gone()
+        with access.everything():
+            if gone() != seen:
+                raise ToolError("Part of that message is in a space that is closed to this connection. Delete it in the app.")
     _http(notes_router.delete_note, int(args["note_id"]), user_id=user_id)
     return {"text": "Note deleted.", "data": {"view": "deleted", "kind": "note", "id": int(args["note_id"]), "name": ""}}
 
@@ -619,6 +785,19 @@ TOOLS: dict = {
     "delete_note": ("Delete a note", "Permanently delete a note and the to-dos made from it. Ask the person to confirm first.", _schema({"note_id": {"type": "integer"}, "confirm": CONFIRM}, ["note_id", "confirm"]), DESTROY, None, delete_note),
     "capture": ("Capture", "Save something the person says - a meeting, a thought, a plan - the way MyConfía's chat does: it is read by AI, filed into the right space, key points, decisions and to-dos with dates are pulled out. Use this for free-form text; use add_task for one precise to-do.",
                 _schema({"text": S, "space": SPACE}, ["text"]), WRITE, "capture", capture),
+    "get_my_context": ("Who I am", "A short profile of the person: their name, spaces, the people they mention most and what is due this week. Cheap; use it at the start of a chat where knowing them helps.",
+                       _schema({"timezone": S}), READ, None, get_my_context),
+    "list_people": ("People", "The people the person keeps notes about, latest first.", _schema({"query": {"type": "string", "description": "Part of a name, or a relation like colleague"}}), READ, None, list_people),
+    "show_person": ("Open a person", "Everything known about one person: what is remembered, what is coming up, open to-dos, meetings and recent notes.",
+                    _schema({"person": {"type": "string", "description": "A name, or an id from list_people"}}, ["person"]), READ, None, show_person),
+    "list_documents": ("Documents", "The names, kinds and expiry dates of saved documents. Never the files themselves. Only when the person opened documents to you.",
+                       _schema({"query": S}), READ, None, list_documents),
+    "list_meetings": ("Meetings", "Recorded meetings, newest first.", _schema({}), READ, None, list_meetings),
+    "show_meeting": ("Open a meeting", "One meeting's page: summary, decisions, who promised what.", _schema({"meeting_id": {"type": "integer"}}, ["meeting_id"]), READ, None, show_meeting),
+    "what_to_watch": ("What to watch", "Something from the person's own saved links that fits the time they have.",
+                      _schema({"minutes": {"type": "integer", "minimum": 1}, "kind": {"type": "string", "enum": ["watch", "read", "listen"]}}), READ, None, what_to_watch),
+    "save_link": ("Save a link", "Save a link to the person's watch, read, listen or buy list, with why they want it.",
+                  _schema({"url": S, "why": {"type": "string", "description": "The reason, or who suggested it"}, "space": SPACE}, ["url"]), WRITE, None, save_link),
     "ask_confia": ("Ask MyConfía", "Answer a question from the person's own notes and to-dos (\"what did I note about pricing?\", \"what did Rohan promise?\"). Uses MyConfía's search over their saved notes.",
                    _schema({"question": S}, ["question"]), READ, "answer", ask_confia),
 }
@@ -634,10 +813,36 @@ def view_of(name: str) -> Optional[str]:
     return TOOLS[name][4] if name in TOOLS else None
 
 
-async def run(name: str, user_id: str, args: dict) -> dict:
-    """Runs a tool. Returns {"text", "data"}; raises ToolError for a problem the person should hear about."""
+def closed(name: str, seen: access.Pass) -> bool:
+    """Is this tool of no use to a connection with these limits?"""
+    return (not seen.write and not TOOLS[name][3]["readOnlyHint"]) or (name == "list_documents" and not seen.documents)
+
+
+async def run(name: str, user_id: str, args: dict, connection: Optional[dict] = None) -> dict:
+    """Runs a tool inside what the connection may see, and writes down what it did before anything is handed over. Returns {"text",
+    "data"}; raises ToolError for a problem the person should hear about."""
     if name not in TOOLS:
         raise ToolError(f"Unknown tool: {name}")
+    if connection and connection["paused"]:
+        raise ToolError("The person has paused this connection. They can switch it on again in MyConfía, under Settings.")
+    seen = await run_in_threadpool(connections.view, user_id, connection)
+    if not seen.write and not TOOLS[name][3]["readOnlyHint"]:
+        await run_in_threadpool(connections.log, user_id, connection, name, f"Asked to use “{TOOLS[name][0]}”. Refused: it may only read", True)
+        raise ToolError("This connection may read but not change anything. The person can allow it in MyConfía, under Settings.")
+    try:
+        with access.using(seen):
+            out = await _run(name, user_id, args)
+    except access.Refused:
+        await run_in_threadpool(connections.log, user_id, connection, name, f"Asked for something outside its limits with “{TOOLS[name][0]}”. Refused", True)
+        raise ToolError("That isn't open to this connection.")
+    except ToolError as e:              # its words can name things too ("Which one: ..."), so it is written down like any answer
+        await run_in_threadpool(connections.log, user_id, connection, name, f"Used “{TOOLS[name][0]}”, and was told: {e}", True)
+        raise
+    await run_in_threadpool(connections.log, user_id, connection, name, connections.describe(name, args, out.get("data")))
+    return out
+
+
+async def _run(name: str, user_id: str, args: dict) -> dict:
     fn = TOOLS[name][5]
     try:
         if asyncio.iscoroutinefunction(fn):

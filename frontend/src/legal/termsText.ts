@@ -51,6 +51,12 @@ When a note mentions someone in your life, the App keeps a page for them: their 
 
 **Recorded meetings.** When you record a meeting, the sound is sent to Groq in short pieces to be turned into words, and is not stored on our server; your phone keeps each piece only until that is done. The words are stored encrypted, and sent to an AI provider once to write the summary. You can delete the transcript, or the whole meeting, at any time. **You are responsible for getting the agreement of everyone being recorded**, wherever the law asks for it.
 
+**Apps you connect.** If you connect Claude or ChatGPT, you choose which spaces it may see and whether it may change anything. What it reads goes to the company behind it (Anthropic or OpenAI) and is handled under that company's terms, not ours. Settings lists what each app read or changed for the last 90 days, and lets you pause or disconnect it.
+
+**Google.** If you connect Google Calendar, we read your events to show the next one and who is coming. We do not store them, change them, or send them to an AI provider or to an app you connected. From Google Drive we can open only the files you pick. We keep their names, and fetch a file from your Drive when you open it. Our use of information received from Google follows the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including its Limited Use requirements. Disconnecting deletes our access.
+
+**Emails you forward.** If you turn on your forwarding address, emails you send to it pass through Resend, our email provider, and are filed as documents or notes. No AI reads one when it arrives; after that it is treated like any other note or document. Emails that you did not send yourself are dropped.
+
 When you save a link, our server opens that page to read its title and picture. The site sees our server, not you.
 
 You can request deletion of your account and associated data at any time, from Settings inside the App or, if you can't log in, from [/account-deletion](/account-deletion) - no login required.

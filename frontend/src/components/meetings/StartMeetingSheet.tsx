@@ -6,11 +6,11 @@ import Sheet from '../Sheet'
 import PeoplePicker from './PeoplePicker'
 
 // Before recording: who and where, if you like, and a reminder to ask first. Every time, because it is every time a different room.
-export default function StartMeetingSheet({ spaceId = null, onClose }: { spaceId?: number | null; onClose: () => void }) {
+export default function StartMeetingSheet({ spaceId = null, people: coming = [], place: where = '', onClose }: { spaceId?: number | null; people?: MeetingPerson[]; place?: string; onClose: () => void }) {
   const { problem } = useMeetingRecorder()
   const { data: minutes, isError } = useMeetingMinutes()
-  const [people, setPeople] = useState<MeetingPerson[]>([])
-  const [place, setPlace] = useState('')
+  const [people, setPeople] = useState<MeetingPerson[]>(coming)
+  const [place, setPlace] = useState(where)
   const [starting, setStarting] = useState(false)
   const none = minutes?.left === 0
 

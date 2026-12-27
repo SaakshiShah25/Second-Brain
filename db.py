@@ -25,7 +25,7 @@ Multi-user note: every function below that touches interaction/task
 takes an explicit `user_id` and either filters by it
 (reads/updates/deletes - this is the ownership check: a mismatched id
 simply matches 0 rows) or sets it (creates). db.py always uses the
-service_role key (see get_client()), which bypasses Postgres RLS entirely -
+service_role key (see _db()), which bypasses Postgres RLS entirely -
 so this filtering is what actually keeps one user's data from leaking into
 another's, not the RLS policies in schema.sql (those are defense-in-depth
 for a different access path, e.g. the anon key). Callers (api/routers/*.py)
@@ -42,6 +42,7 @@ from typing import Optional
 from postgrest.exceptions import APIError
 from supabase import create_client, Client
 
+import access
 import crypto_utils
 
 # One Supabase client PER THREAD, not one for the whole process. The client
@@ -56,12 +57,19 @@ _local = threading.local()
 
 
 def reset_client() -> None:
-    """Forgets this thread's Supabase client so the next get_client() opens a fresh connection - for
+    """Forgets this thread's Supabase client so the next _db() opens a fresh connection - for
     when the old one went stale (an idle connection dropped while the free server slept)."""
     _local.client = None
 
 
+def _db() -> Client:
+    """The database, limited to what the present request may see (access.py). What every function here uses."""
+    return access.guard(get_client())
+
+
 def get_client() -> Client:
+    """The database without that limit. Here it is only for asking whether a column exists, for connections themselves, and for the
+    functions that work out what may be shown; tests/test_access.py keeps the list."""
     client = getattr(_local, "client", None)
     if client is None:
         url = os.environ.get("SUPABASE_URL")
@@ -99,6 +107,8 @@ _ENCRYPTED_TEXT_FIELDS = {
     "bundle": ["title"],
     "meeting": ["title", "place"],
     "meeting_piece": ["text"],
+    "connection_log": ["said"],
+    "google_grant": ["access_token", "refresh_token", "email"],
 }
 _ENCRYPTED_JSON_FIELDS = {
     "interaction": ["sentiment", "topics", "extracted_facts", "decisions", "concerns"],
@@ -178,7 +188,7 @@ def create_interaction(user_id: str, raw_text="", date=None, location=None, appe
         # One message that touched several initiatives is saved as one note per initiative; the first holds the
         # original text and the others point at it (and are deleted with it) instead of repeating it.
         row["source_id"] = source_id
-    resp = get_client().table("interaction").insert(_encrypt_fields("interaction", row)).execute()
+    resp = _db().table("interaction").insert(_encrypt_fields("interaction", row)).execute()
     return resp.data[0]["id"]
 
 
@@ -225,12 +235,12 @@ def _by_ids(query, ids) -> list:
 
 def get_ids(user_id: str, table: str) -> set:
     """Just the ids of someone's notes, tasks or people."""
-    return {r["id"] for r in _every(lambda: get_client().table(table).select("id").eq("user_id", user_id))}
+    return {r["id"] for r in _every(lambda: _db().table(table).select("id").eq("user_id", user_id))}
 
 
 def get_all_interactions(user_id: str):
     return _decrypt_rows("interaction", _every(
-        lambda: get_client().table("interaction").select("*").eq("user_id", user_id)))
+        lambda: _db().table("interaction").select("*").eq("user_id", user_id)))
 
 
 def get_all_interactions_with_context(user_id: str, ids=None):
@@ -240,7 +250,7 @@ def get_all_interactions_with_context(user_id: str, ids=None):
     the Notes page's data source. Ordered newest-first. With `ids`, only
     those notes, in no particular order."""
     def query():
-        return get_client().table("interaction").select("*, initiative(id, name, color)").eq("user_id", user_id)
+        return _db().table("interaction").select("*, initiative(id, name, color)").eq("user_id", user_id)
     rows = _every(lambda: query().order("date", desc=True, nullsfirst=False)) if ids is None else _by_ids(query, ids)
     return _decrypt_rows("interaction", rows)
 
@@ -251,7 +261,7 @@ def get_interactions_by_ids(user_id: str, ids: list):
     into full rows (raw_text, sentiment, topics, etc.) for the LLM to read."""
     if not ids:
         return []
-    resp = get_client().table("interaction").select("*").in_("id", ids).eq("user_id", user_id).execute()
+    resp = _db().table("interaction").select("*").in_("id", ids).eq("user_id", user_id).execute()
     return _decrypt_rows("interaction", resp.data)
 
 
@@ -323,13 +333,13 @@ def create_task(user_id: str, interaction_id, description, due_date=None, owner=
         if remind_time and reminder_time_supported():
             row["remind_time"] = remind_time
     try:
-        resp = get_client().table("task").insert(_encrypt_fields("task", row)).execute()
+        resp = _db().table("task").insert(_encrypt_fields("task", row)).execute()
     except Exception as e:
         if "due_time" not in row or "due_time" not in str(e):
             raise
         print(f"[warn] task.due_time column missing (run schema.sql section 32) - saving the task without its time: {e}")
         row.pop("due_time")
-        resp = get_client().table("task").insert(_encrypt_fields("task", row)).execute()
+        resp = _db().table("task").insert(_encrypt_fields("task", row)).execute()
     return resp.data[0]["id"]
 
 
@@ -339,7 +349,7 @@ def get_tasks_for_interactions(user_id: str, interaction_ids: list):
     notes they came from."""
     if not interaction_ids:
         return []
-    resp = get_client().table("task").select("*").in_("interaction_id", interaction_ids).eq("user_id", user_id).execute()
+    resp = _db().table("task").select("*").in_("interaction_id", interaction_ids).eq("user_id", user_id).execute()
     return _decrypt_rows("task", resp.data)
 
 
@@ -351,7 +361,7 @@ def get_all_tasks_with_context(user_id: str, status: str = None, ids=None):
     Ordered by due_date (nulls last). With `ids`, only those items.
     """
     def query():
-        q = (get_client().table("task")
+        q = (_db().table("task")
              .select("*, interaction(id, date, summary, initiative(id, name)), item_list(id, name, emoji)")
              .eq("user_id", user_id))
         return q.eq("status", status) if status else q
@@ -360,21 +370,21 @@ def get_all_tasks_with_context(user_id: str, status: str = None, ids=None):
 
 
 def update_task_status(user_id: str, task_id: int, status: str):
-    get_client().table("task").update({"status": status}).eq("id", task_id).eq("user_id", user_id).execute()
+    _db().table("task").update({"status": status}).eq("id", task_id).eq("user_id", user_id).execute()
 
 
 def update_task_fields(user_id: str, task_id: int, **fields):
     """Edits a task's wording and/or deadline (description, due_date, due_time - a
     null clears one). Only the keys passed are touched."""
     if fields:
-        get_client().table("task").update(_encrypt_fields("task", fields)).eq("id", task_id).eq("user_id", user_id).execute()
+        _db().table("task").update(_encrypt_fields("task", fields)).eq("id", task_id).eq("user_id", user_id).execute()
 
 
 def set_tasks_initiative(user_id: str, interaction_id: int, initiative_id) -> None:
     """A note moved to another category: the tasks it created follow it. No-op until the task options SQL has run."""
     if not task_extras_supported():
         return
-    get_client().table("task").update({"initiative_id": initiative_id}).eq("interaction_id", interaction_id).eq("user_id", user_id).execute()
+    _db().table("task").update({"initiative_id": initiative_id}).eq("interaction_id", interaction_id).eq("user_id", user_id).execute()
 
 
 def get_tasks_to_remind(user_id: str, today: str, since: str) -> list:
@@ -383,7 +393,7 @@ def get_tasks_to_remind(user_id: str, today: str, since: str) -> list:
     if not task_extras_supported():
         return []
     resp = (
-        get_client().table("task").select("*")
+        _db().table("task").select("*")
         .eq("user_id", user_id).eq("status", "open")
         .gte("remind_on", since).lte("remind_on", today)
         .is_("reminded_on", "null")
@@ -394,7 +404,7 @@ def get_tasks_to_remind(user_id: str, today: str, since: str) -> list:
 
 def mark_tasks_reminded(task_ids: list, on_date: str) -> None:
     if task_ids:
-        get_client().table("task").update({"reminded_on": on_date}).in_("id", task_ids).execute()
+        _db().table("task").update({"reminded_on": on_date}).in_("id", task_ids).execute()
 
 
 def get_users_with_reminders(today: str, since: str) -> set:
@@ -402,7 +412,7 @@ def get_users_with_reminders(today: str, since: str) -> set:
     if not task_extras_supported():
         return set()
     resp = (
-        get_client().table("task").select("user_id")
+        _db().table("task").select("user_id")
         .eq("status", "open").gte("remind_on", since).lte("remind_on", today).is_("reminded_on", "null")
         .execute()
     )
@@ -410,17 +420,17 @@ def get_users_with_reminders(today: str, since: str) -> set:
 
 
 def update_task_owner(user_id: str, task_id: int, owner: str):
-    get_client().table("task").update({"owner": owner}).eq("id", task_id).eq("user_id", user_id).execute()
+    _db().table("task").update({"owner": owner}).eq("id", task_id).eq("user_id", user_id).execute()
 
 
 def get_task(user_id: str, task_id: int):
     """Single task by id (None-safe via .single() raising if absent)."""
-    resp = get_client().table("task").select("*").eq("id", task_id).eq("user_id", user_id).single().execute()
+    resp = _db().table("task").select("*").eq("id", task_id).eq("user_id", user_id).single().execute()
     return _decrypt_row("task", resp.data)
 
 
 def delete_task(user_id: str, task_id: int):
-    get_client().table("task").delete().eq("id", task_id).eq("user_id", user_id).execute()
+    _db().table("task").delete().eq("id", task_id).eq("user_id", user_id).execute()
 
 
 _remind_before_ok = False
@@ -452,7 +462,7 @@ def get_reminder_candidates(user_ids: list, until_date: str) -> list:
     if early:
         columns += ", remind_before"
     resp = (
-        get_client().table("task")
+        _db().table("task")
         .select(columns)
         .in_("user_id", list(user_ids)).eq("status", "open")
         .not_.is_("due_date", "null").lte("due_date", until_date)
@@ -463,7 +473,7 @@ def get_reminder_candidates(user_ids: list, until_date: str) -> list:
 
 
 def mark_task_reminded(task_id: int, key: str):
-    get_client().table("task").update({"reminded_key": key}).eq("id", task_id).execute()
+    _db().table("task").update({"reminded_key": key}).eq("id", task_id).execute()
 
 
 # ---------- Lists (schema.sql section 40) ----------
@@ -472,12 +482,12 @@ _UNIQUE_VIOLATION = "23505"
 
 
 def get_lists(user_id: str) -> list:
-    return (get_client().table("item_list").select("*").eq("user_id", user_id)
+    return (_db().table("item_list").select("*").eq("user_id", user_id)
             .order("position", nullsfirst=False).order("created_at").execute().data)
 
 
 def get_list(user_id: str, list_id: int):
-    rows = get_client().table("item_list").select("*").eq("id", list_id).eq("user_id", user_id).execute().data
+    rows = _db().table("item_list").select("*").eq("id", list_id).eq("user_id", user_id).execute().data
     return rows[0] if rows else None
 
 
@@ -485,7 +495,7 @@ def get_list_by_name(user_id: str, name: str, initiative_id=None, any_space: boo
     """Case-insensitive exact match (ilike with no wildcards), like get_initiative_by_name. A list belongs to one
     space, so with `any_space=False` only the list in `initiative_id` (None = the ones with no space) counts."""
     escaped = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    rows = get_client().table("item_list").select("*").eq("user_id", user_id).ilike("name", escaped).execute().data
+    rows = _db().table("item_list").select("*").eq("user_id", user_id).ilike("name", escaped).execute().data
     if not any_space and list_space_supported():
         rows = [r for r in rows if (r.get("initiative_id") or None) == (initiative_id or None)]
     return rows[0] if rows else None
@@ -506,7 +516,7 @@ def find_list(user_id: str, name: str, initiative_id=None, lists=None):
 def set_list_tasks_space(user_id: str, list_id: int, initiative_id) -> None:
     """Every entry of a list takes the list's space (an entry lives where its list lives)."""
     if task_extras_supported():
-        get_client().table("task").update({"initiative_id": initiative_id}).eq("list_id", list_id).eq("user_id", user_id).execute()
+        _db().table("task").update({"initiative_id": initiative_id}).eq("list_id", list_id).eq("user_id", user_id).execute()
 
 
 _list_space_ok = False
@@ -533,7 +543,7 @@ def create_list(user_id: str, name: str, emoji: str = None, initiative_id: int =
     if initiative_id is not None and list_space_supported():
         row["initiative_id"] = initiative_id
     try:
-        resp = get_client().table("item_list").insert(row).execute()
+        resp = _db().table("item_list").insert(row).execute()
         return resp.data[0]
     except APIError as e:
         if e.code != _UNIQUE_VIOLATION:
@@ -550,7 +560,7 @@ def get_list_initiative(user_id: str, list_id: int):
     if home:
         return home
     try:
-        rows = (get_client().table("task").select("initiative_id").eq("user_id", user_id).eq("list_id", list_id)
+        rows = (_db().table("task").select("initiative_id").eq("user_id", user_id).eq("list_id", list_id)
                 .not_.is_("initiative_id", "null").limit(50).execute().data)
     except Exception:
         return None
@@ -562,13 +572,13 @@ def get_list_initiative(user_id: str, list_id: int):
 
 def update_list(user_id: str, list_id: int, **fields):
     if fields:
-        get_client().table("item_list").update(fields).eq("id", list_id).eq("user_id", user_id).execute()
+        _db().table("item_list").update(fields).eq("id", list_id).eq("user_id", user_id).execute()
     return get_list(user_id, list_id)
 
 
 def delete_list(user_id: str, list_id: int):
     """Its items go with it (task.list_id is ON DELETE CASCADE)."""
-    get_client().table("item_list").delete().eq("id", list_id).eq("user_id", user_id).execute()
+    _db().table("item_list").delete().eq("id", list_id).eq("user_id", user_id).execute()
 
 
 # ---------- Interaction management (editing) ----------
@@ -577,13 +587,13 @@ def update_interaction(user_id: str, interaction_id: int, **fields):
     """Explicit overwrite of the given interaction fields - used by the
     Notes page's edit form to correct a mistake."""
     if fields:
-        get_client().table("interaction").update(_encrypt_fields("interaction", fields)).eq("id", interaction_id).eq("user_id", user_id).execute()
+        _db().table("interaction").update(_encrypt_fields("interaction", fields)).eq("id", interaction_id).eq("user_id", user_id).execute()
 
 
 def delete_interaction(user_id: str, interaction_id: int):
     """Deletes an Interaction row. Its task rows cascade-delete per the
     ON DELETE CASCADE constraint in schema.sql."""
-    get_client().table("interaction").delete().eq("id", interaction_id).eq("user_id", user_id).execute()
+    _db().table("interaction").delete().eq("id", interaction_id).eq("user_id", user_id).execute()
 
 
 # ---------- User preferences (theme, font size, Terms acceptance) ----------
@@ -592,10 +602,10 @@ def get_user_preference(user_id: str) -> dict:
     """Fetches the user's settings row, creating a default one on first
     read - simpler than a signup-time hook, and every existing account
     (which predates this table) needs to transparently get one too."""
-    resp = get_client().table("user_preference").select("*").eq("user_id", user_id).execute()
+    resp = _db().table("user_preference").select("*").eq("user_id", user_id).execute()
     if resp.data:
         return resp.data[0]
-    resp = get_client().table("user_preference").insert({"user_id": user_id}).execute()
+    resp = _db().table("user_preference").insert({"user_id": user_id}).execute()
     _announce_signup(user_id)
     return resp.data[0]
 
@@ -628,14 +638,14 @@ def update_user_preference(user_id: str, **fields) -> dict:
     """Upserts so this works whether or not get_user_preference() has
     already created the row for this user."""
     row = {"user_id": user_id, "updated_at": datetime.now(timezone.utc).isoformat(), **fields}
-    resp = get_client().table("user_preference").upsert(row).execute()
+    resp = _db().table("user_preference").upsert(row).execute()
     return resp.data[0]
 
 
 def get_mcp_revoked_at(user_id: str) -> int:
     """Unix time of the person's last "Disconnect Claude" (0 = never, or before migration 48 has run)."""
     try:
-        rows = get_client().table("user_preference").select("mcp_revoked_at").eq("user_id", user_id).execute().data
+        rows = _db().table("user_preference").select("mcp_revoked_at").eq("user_id", user_id).execute().data
     except Exception:  # noqa: BLE001 - the column isn't there yet
         return 0
     value = rows[0].get("mcp_revoked_at") if rows else None
@@ -647,14 +657,14 @@ def get_mcp_revoked_at(user_id: str) -> int:
 def revoke_mcp(user_id: str) -> None:
     """Cuts every Claude connection of this person off, now. Raises if migration 48 hasn't run."""
     get_user_preference(user_id)  # make sure the row exists
-    get_client().table("user_preference").update({"mcp_revoked_at": datetime.now(timezone.utc).isoformat()}).eq("user_id", user_id).execute()
+    _db().table("user_preference").update({"mcp_revoked_at": datetime.now(timezone.utc).isoformat()}).eq("user_id", user_id).execute()
 
 
 def get_user_email(user_id: str) -> str:
     """Looks up the account's login email via the Auth admin API (not
     stored redundantly in `user_preference`) - used by
     the admin alerts and the daily report to know where to send them."""
-    user = get_client().auth.admin.get_user_by_id(user_id)
+    user = _db().auth.admin.get_user_by_id(user_id)
     return user.user.email
 
 
@@ -662,7 +672,7 @@ def get_first_name(user_id: str) -> str:
     """The first word of the name the person gave ("What should we call you?"), kept in the account's own metadata, or ''.
     Only used to make a notification personal; any failure just means no name."""
     try:
-        meta = get_client().auth.admin.get_user_by_id(user_id).user.user_metadata or {}
+        meta = _db().auth.admin.get_user_by_id(user_id).user.user_metadata or {}
         return (str(meta.get("full_name") or meta.get("name") or "").split() or [""])[0]
     except Exception:  # noqa: BLE001
         return ""
@@ -681,7 +691,7 @@ def delete_account(user_id: str) -> None:
     admin-only operation - a user can never do this to anyone but
     themselves, enforced by api/auth.py resolving `user_id` from their
     own verified session token, never a client-supplied value."""
-    get_client().auth.admin.delete_user(user_id)
+    _db().auth.admin.delete_user(user_id)
 
 
 # ---------- Initiatives (user-managed note categories - schema.sql section 20) ----------
@@ -694,15 +704,15 @@ def get_initiatives(user_id: str) -> list:
     on first read if none exist yet - same create-default-on-first-read
     shape as get_user_preference(), so this works for the existing
     account and any future signup with no separate seed step needed."""
-    query = lambda: get_client().table("initiative").select("*").eq("user_id", user_id)
+    query = lambda: _db().table("initiative").select("*").eq("user_id", user_id)
     try:
         resp = query().order("position", nullsfirst=False).order("created_at").execute()
     except Exception:
         resp = query().order("created_at").execute()  # no `position` column until schema.sql section 34
-    if resp.data:
+    if resp.data or access.limited():
         return resp.data
     rows = [{"user_id": user_id, "name": name} for name in DEFAULT_INITIATIVES]
-    resp = get_client().table("initiative").insert(rows).execute()
+    resp = _db().table("initiative").insert(rows).execute()
     return resp.data
 
 
@@ -711,7 +721,7 @@ def reorder_initiatives(user_id: str, ids: list) -> bool:
     `position` column isn't there yet (schema.sql section 34)."""
     try:
         for position, initiative_id in enumerate(ids):
-            (get_client().table("initiative").update({"position": position})
+            (_db().table("initiative").update({"position": position})
              .eq("id", initiative_id).eq("user_id", user_id).execute())
     except Exception as e:
         print(f"[warn] couldn't save initiative order (run schema.sql section 34?): {e}")
@@ -733,7 +743,7 @@ def get_initiative(user_id: str, initiative_id: int):
     optional lookup."""
     try:
         resp = (
-            get_client().table("initiative").select("*")
+            _db().table("initiative").select("*")
             .eq("id", initiative_id).eq("user_id", user_id).single().execute()
         )
         return resp.data
@@ -749,14 +759,14 @@ def create_initiative(user_id: str, name: str, color: str = None) -> dict:
     existing = get_initiatives(user_id)
     if any(i["name"].strip().lower() == name.strip().lower() for i in existing):
         raise ValueError(f"An initiative named '{name}' already exists.")
-    resp = get_client().table("initiative").insert({"user_id": user_id, "name": name, "color": color}).execute()
+    resp = _db().table("initiative").insert({"user_id": user_id, "name": name, "color": color}).execute()
     return resp.data[0]
 
 
 def update_initiative(user_id: str, initiative_id: int, **fields) -> dict:
     if fields:
-        get_client().table("initiative").update(fields).eq("id", initiative_id).eq("user_id", user_id).execute()
-    resp = get_client().table("initiative").select("*").eq("id", initiative_id).eq("user_id", user_id).single().execute()
+        _db().table("initiative").update(fields).eq("id", initiative_id).eq("user_id", user_id).execute()
+    resp = _db().table("initiative").select("*").eq("id", initiative_id).eq("user_id", user_id).single().execute()
     return resp.data
 
 
@@ -764,7 +774,7 @@ def delete_initiative(user_id: str, initiative_id: int) -> None:
     """interaction.initiative_id is ON DELETE SET NULL, so every note
     tagged with this initiative falls back to Uncategorized rather than
     being deleted or left dangling."""
-    get_client().table("initiative").delete().eq("id", initiative_id).eq("user_id", user_id).execute()
+    _db().table("initiative").delete().eq("id", initiative_id).eq("user_id", user_id).execute()
 
 
 def get_initiative_by_name(user_id: str, name: str):
@@ -772,7 +782,7 @@ def get_initiative_by_name(user_id: str, name: str):
     behaves as case-insensitive equality) - used by capture.py to resolve
     extraction.py's classified initiative name back to an id. Returns
     None if there's no match."""
-    resp = get_client().table("initiative").select("*").eq("user_id", user_id).ilike("name", name).execute()
+    resp = _db().table("initiative").select("*").eq("user_id", user_id).ilike("name", name).execute()
     return resp.data[0] if resp.data else None
 
 
@@ -784,10 +794,10 @@ def get_subscription(user_id: str) -> dict:
     get_user_preference() above, so every existing account (which
     predates this table) transparently gets one without a migration
     backfill script."""
-    resp = get_client().table("subscription").select("*").eq("user_id", user_id).execute()
+    resp = _db().table("subscription").select("*").eq("user_id", user_id).execute()
     if resp.data:
         return resp.data[0]
-    resp = get_client().table("subscription").insert({"user_id": user_id}).execute()
+    resp = _db().table("subscription").insert({"user_id": user_id}).execute()
     return resp.data[0]
 
 
@@ -798,7 +808,7 @@ def upsert_subscription(user_id: str, **fields) -> dict:
     patch, so this mirrors that rather than offering field-by-field
     updaters."""
     row = {"user_id": user_id, "updated_at": datetime.now(timezone.utc).isoformat(), **fields}
-    resp = get_client().table("subscription").upsert(row).execute()
+    resp = _db().table("subscription").upsert(row).execute()
     return resp.data[0]
 
 
@@ -808,7 +818,7 @@ def get_usage_count(user_id: str, resource: str, period: str) -> int:
     rows yet rather than creating one, since a pure read shouldn't have a
     write side effect."""
     resp = (
-        get_client().table("usage_counter").select("count")
+        _db().table("usage_counter").select("count")
         .eq("user_id", user_id).eq("resource", resource).eq("period", period)
         .execute()
     )
@@ -823,7 +833,7 @@ def increment_usage(user_id: str, resource: str, period: str) -> int:
     Python, which would race under concurrent requests (e.g. two rapid
     captures) and could under-count. Returns the count AFTER
     incrementing."""
-    resp = get_client().rpc(
+    resp = _db().rpc(
         "increment_usage_counter", {"p_user_id": user_id, "p_resource": resource, "p_period": period}
     ).execute()
     return resp.data
@@ -839,62 +849,62 @@ def billing_supported() -> bool:
 
 
 def add_usage(user_id: str, resource: str, period: str, amount: int) -> int:
-    return get_client().rpc("add_usage", {"p_user_id": user_id, "p_resource": resource, "p_period": period, "p_amount": amount}).execute().data
+    return _db().rpc("add_usage", {"p_user_id": user_id, "p_resource": resource, "p_period": period, "p_amount": amount}).execute().data
 
 
 def get_billing_subscriptions(user_id: str) -> list:
-    return get_client().table("billing_subscription").select("*").eq("user_id", user_id).execute().data
+    return _db().table("billing_subscription").select("*").eq("user_id", user_id).execute().data
 
 
 def get_billing_subscription(subscription_id: str) -> Optional[dict]:
-    rows = get_client().table("billing_subscription").select("*").eq("id", subscription_id).execute().data
+    rows = _db().table("billing_subscription").select("*").eq("id", subscription_id).execute().data
     return rows[0] if rows else None
 
 
 def get_open_billing_subscriptions() -> list:
     """Every subscription that could still collect money. Someone who only opened the payment sheet is left out after two days."""
     recent = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
-    rows = _every(lambda: get_client().table("billing_subscription").select("*").in_("status", ["created", "authenticated", "active", "pending", "halted", "paused"]))
+    rows = _every(lambda: _db().table("billing_subscription").select("*").in_("status", ["created", "authenticated", "active", "pending", "halted", "paused"]))
     return [r for r in rows if r["status"] != "created" or r["created_at"] >= recent]
 
 
 def add_billing_subscription(**fields) -> None:
-    get_client().table("billing_subscription").insert({"last_event_at": 0, "paid_until": None, "created_at": datetime.now(timezone.utc).isoformat(), **fields}).execute()
+    _db().table("billing_subscription").insert({"last_event_at": 0, "paid_until": None, "created_at": datetime.now(timezone.utc).isoformat(), **fields}).execute()
 
 
 def update_billing_subscription(subscription_id: str, **fields) -> None:
-    get_client().table("billing_subscription").update(fields).eq("id", subscription_id).execute()
+    _db().table("billing_subscription").update(fields).eq("id", subscription_id).execute()
 
 
 def payment_event_done(event_id: str) -> bool:
-    rows = get_client().table("payment_event").select("done").eq("id", event_id).execute().data
+    rows = _db().table("payment_event").select("done").eq("id", event_id).execute().data
     return bool(rows and rows[0]["done"])
 
 
 def add_payment_event(event_id: str, **fields) -> None:
-    if not get_client().table("payment_event").select("id").eq("id", event_id).execute().data:
-        get_client().table("payment_event").upsert({"id": event_id, "done": False, **fields}, on_conflict="id").execute()
+    if not _db().table("payment_event").select("id").eq("id", event_id).execute().data:
+        _db().table("payment_event").upsert({"id": event_id, "done": False, **fields}, on_conflict="id").execute()
 
 
 def finish_payment_event(event_id: str) -> None:
-    get_client().table("payment_event").update({"done": True}).eq("id", event_id).execute()
+    _db().table("payment_event").update({"done": True}).eq("id", event_id).execute()
 
 
 def get_plan_grants() -> list:
-    return get_client().table("plan_grant").select("*").order("id", desc=True).execute().data
+    return _db().table("plan_grant").select("*").order("id", desc=True).execute().data
 
 
 def get_plan_grant(email: str) -> Optional[dict]:
-    rows = get_client().table("plan_grant").select("*").eq("email", email.lower()).execute().data
+    rows = _db().table("plan_grant").select("*").eq("email", email.lower()).execute().data
     return rows[0] if rows else None
 
 
 def set_plan_grant(email: str, until: Optional[str], note: str, granted_by: str) -> None:
-    get_client().table("plan_grant").upsert({"email": email.lower(), "until": until, "note": note, "granted_by": granted_by}, on_conflict="email").execute()
+    _db().table("plan_grant").upsert({"email": email.lower(), "until": until, "note": note, "granted_by": granted_by}, on_conflict="email").execute()
 
 
 def delete_plan_grant(grant_id: int) -> None:
-    get_client().table("plan_grant").delete().eq("id", grant_id).execute()
+    _db().table("plan_grant").delete().eq("id", grant_id).execute()
 
 
 # ---------- Meetings (schema.sql section 59, meetings.py) ----------
@@ -909,7 +919,7 @@ def meetings_supported() -> bool:
 def create_meeting(user_id: str, **fields) -> dict:
     row = _encrypt_fields("meeting", {"user_id": user_id, "status": "recording", "seconds": 0, "checked": False, **fields})
     try:
-        return _decrypt_row("meeting", get_client().table("meeting").insert(row).execute().data[0])
+        return _decrypt_row("meeting", _db().table("meeting").insert(row).execute().data[0])
     except Exception:  # noqa: BLE001 - two pieces at once: the other one made it
         if have := get_meeting_by_client(user_id, fields["client_id"]):
             return have
@@ -917,7 +927,7 @@ def create_meeting(user_id: str, **fields) -> dict:
 
 
 def _meetings(user_id: str, **match) -> list:
-    query = get_client().table("meeting").select("*").eq("user_id", user_id)
+    query = _db().table("meeting").select("*").eq("user_id", user_id)
     for key, value in match.items():
         query = query.eq(key, value)
     return _decrypt_rows("meeting", query.order("started_at", desc=True).limit(500).execute().data)
@@ -937,24 +947,26 @@ def get_meeting_by_client(user_id: str, client_id: str) -> Optional[dict]:
 
 
 def get_meetings_being_written() -> list:
-    return get_client().table("meeting").select("id, user_id").eq("status", "working").execute().data
+    return _db().table("meeting").select("id, user_id").eq("status", "working").execute().data
 
 
 def update_meeting(user_id: str, meeting_id: int, **fields) -> None:
-    get_client().table("meeting").update(_encrypt_fields("meeting", fields)).eq("user_id", user_id).eq("id", meeting_id).execute()
+    _db().table("meeting").update(_encrypt_fields("meeting", fields)).eq("user_id", user_id).eq("id", meeting_id).execute()
 
 
 def delete_meeting(user_id: str, meeting_id: int) -> None:
-    get_client().table("meeting").delete().eq("user_id", user_id).eq("id", meeting_id).execute()
+    _db().table("meeting").delete().eq("user_id", user_id).eq("id", meeting_id).execute()
 
 
 def get_piece_numbers(user_id: str, meeting_id: int) -> dict:
     """{number: seconds} of the pieces that are written down."""
-    rows = get_client().table("meeting_piece").select("seq, seconds").eq("user_id", user_id).eq("meeting_id", meeting_id).execute().data
+    rows = _db().table("meeting_piece").select("seq, seconds").eq("user_id", user_id).eq("meeting_id", meeting_id).execute().data
     return {r["seq"]: r["seconds"] for r in rows}
 
 
 def get_meeting_pieces(user_id: str, meeting_id: int) -> list:
+    if access.limited() and not get_meeting(user_id, meeting_id):
+        return []
     rows = get_client().table("meeting_piece").select("*").eq("user_id", user_id).eq("meeting_id", meeting_id).order("seq").execute().data
     return _decrypt_rows("meeting_piece", rows)
 
@@ -965,7 +977,7 @@ def add_meeting_piece(user_id: str, meeting_id: int, seq: int, seconds: int, tex
         return False
     row = _encrypt_fields("meeting_piece", {"user_id": user_id, "meeting_id": meeting_id, "seq": seq, "seconds": seconds, "text": text})
     try:
-        get_client().table("meeting_piece").insert(row).execute()
+        _db().table("meeting_piece").insert(row).execute()
         return True
     except Exception:  # noqa: BLE001 - the other copy won
         if seq in get_piece_numbers(user_id, meeting_id):
@@ -974,7 +986,125 @@ def add_meeting_piece(user_id: str, meeting_id: int, seq: int, seconds: int, tex
 
 
 def delete_meeting_pieces(user_id: str, meeting_id: int) -> None:
-    get_client().table("meeting_piece").delete().eq("user_id", user_id).eq("meeting_id", meeting_id).execute()
+    _db().table("meeting_piece").delete().eq("user_id", user_id).eq("meeting_id", meeting_id).execute()
+
+
+# ---------- Connected apps (schema.sql section 60, connections.py) ----------
+
+class NotSetUp(Exception):
+    """The tables of a migration aren't there (as opposed to: the database couldn't be reached)."""
+
+
+_connections_seen = {"ok": False, "asked": 0.0}
+
+
+def connections_supported() -> bool:
+    return _supported(_connections_seen, "connection_log", "said")
+
+
+def get_connection(user_id: str, connection_id: str) -> Optional[dict]:
+    """None when there is none. NotSetUp only when the database itself says the table doesn't exist: any other trouble is raised, so
+    that a hiccup is never mistaken for "no limits here"."""
+    try:
+        rows = get_client().table("connection").select("*").eq("user_id", user_id).eq("id", connection_id).execute().data
+    except APIError as e:
+        if e.code in ("PGRST205", "42P01"):
+            raise NotSetUp from e
+        raise
+    return rows[0] if rows else None
+
+
+def get_connections(user_id: str) -> list:
+    rows = get_client().table("connection").select("*").eq("user_id", user_id).order("created_at").execute().data
+    return [r for r in rows if not r.get("revoked_at") or (r.get("created_at") or "") > r["revoked_at"]]
+
+
+def save_connection(user_id: str, connection_id: str, **fields) -> dict:
+    """Makes it, or (connecting again) starts it over with what was chosen now. Sign-ins from before a disconnect stay dead."""
+    row = {"id": connection_id, "user_id": user_id, "created_at": datetime.now(timezone.utc).isoformat(), **fields}
+    return get_client().table("connection").upsert(row, on_conflict="id").execute().data[0]
+
+
+def update_connection(user_id: str, connection_id: str, **fields) -> bool:
+    return bool(get_client().table("connection").update(fields).eq("user_id", user_id).eq("id", connection_id).execute().data)
+
+
+def add_connection_log(user_id: str, connection_id: str, tool: str, said: str, refused: bool) -> None:
+    get_client().table("connection_log").insert(_encrypt_fields("connection_log", {
+        "user_id": user_id, "connection_id": connection_id, "tool": tool, "said": said, "refused": refused})).execute()
+    get_client().table("connection").update({"used_at": datetime.now(timezone.utc).isoformat()}).eq("user_id", user_id).eq("id", connection_id).execute()
+
+
+def get_connection_log(user_id: str, connection_id: str = None, before: int = None, limit: int = 50) -> list:
+    """Newest first; `before` an id for the next page."""
+    q = get_client().table("connection_log").select("*").eq("user_id", user_id)
+    if connection_id:
+        q = q.eq("connection_id", connection_id)
+    if before:
+        q = q.lt("id", before)
+    return _decrypt_rows("connection_log", q.order("id", desc=True).limit(limit).execute().data)
+
+
+def prune_connection_log(user_id: str, before: str) -> None:
+    get_client().table("connection_log").delete().eq("user_id", user_id).lt("created_at", before).execute()
+
+
+# ---------- Google, and mail sent to be filed (schema.sql section 61, google_link.py, inbound_email.py) ----------
+
+_google_seen = {"ok": False, "asked": 0.0}
+
+
+def google_supported() -> bool:
+    return _supported(_google_seen, "inbound_mail", "id")
+
+
+def get_google_grants(user_id: str) -> list:
+    return _decrypt_rows("google_grant", _db().table("google_grant").select("*").eq("user_id", user_id).execute().data)
+
+
+def get_google_grant(user_id: str, feature: str) -> Optional[dict]:
+    return next((g for g in get_google_grants(user_id) if g["feature"] == feature), None)
+
+
+def save_google_grant(user_id: str, feature: str, **fields) -> None:
+    _db().table("google_grant").upsert(_encrypt_fields("google_grant", {"user_id": user_id, "feature": feature, **fields}), on_conflict="user_id,feature").execute()
+
+
+def delete_google_grant(user_id: str, feature: str) -> None:
+    _db().table("google_grant").delete().eq("user_id", user_id).eq("feature", feature).execute()
+
+
+def get_inbound_address(user_id: str) -> Optional[str]:
+    rows = _db().table("inbound_address").select("address").eq("user_id", user_id).execute().data
+    return rows[0]["address"] if rows else None
+
+
+def set_inbound_address(user_id: str, address: str) -> None:
+    _db().table("inbound_address").upsert({"user_id": user_id, "address": address}, on_conflict="user_id").execute()
+
+
+def delete_inbound_address(user_id: str) -> None:
+    _db().table("inbound_address").delete().eq("user_id", user_id).execute()
+
+
+def get_inbound_user(address: str) -> Optional[str]:
+    rows = _db().table("inbound_address").select("user_id").eq("address", address).execute().data
+    return rows[0]["user_id"] if rows else None
+
+
+def claim_inbound_mail(user_id: str, email_id: str) -> bool:
+    """False when this email was filed already."""
+    try:
+        _db().table("inbound_mail").insert({"id": email_id, "user_id": user_id}).execute()
+        return True
+    except APIError as e:
+        if e.code == _UNIQUE_VIOLATION:
+            return False
+        raise
+
+
+def release_inbound_mail(user_id: str, email_id: str) -> None:
+    _db().table("inbound_mail").delete().eq("user_id", user_id).eq("id", email_id).execute()
 
 
 # ---------- Unified search index (schema.sql section 28, search_index.py) ----------
@@ -984,18 +1114,18 @@ def upsert_search_chunks(user_id: str, rows: list) -> None:
         return
     payload = [_encrypt_fields("search_chunk", {"user_id": user_id, **r}) for r in rows]
     for start in range(0, len(payload), 200):
-        get_client().table("search_chunk").upsert(
+        _db().table("search_chunk").upsert(
             payload[start:start + 200], on_conflict="user_id,kind,entity_id").execute()
 
 
 def delete_search_chunks(user_id: str, kind: str, entity_ids: list) -> None:
     if entity_ids:
-        get_client().table("search_chunk").delete().eq("user_id", user_id).eq("kind", kind) \
+        _db().table("search_chunk").delete().eq("user_id", user_id).eq("kind", kind) \
             .in_("entity_id", list(entity_ids)).execute()
 
 
 def get_search_chunk_keys(user_id: str) -> list:
-    return _every(lambda: get_client().table("search_chunk").select("kind, entity_id").eq("user_id", user_id))
+    return _every(lambda: _db().table("search_chunk").select("kind, entity_id").eq("user_id", user_id))
 
 
 def get_search_chunks(user_id: str, kinds=None, initiative_id=None,
@@ -1003,7 +1133,7 @@ def get_search_chunks(user_id: str, kinds=None, initiative_id=None,
     """All chunks matching the filters, decrypted, WITHOUT embeddings -
     the keyword (BM25) side of hybrid search scores these in Python."""
     def query():
-        q = (get_client().table("search_chunk")
+        q = (_db().table("search_chunk")
              .select("id, kind, entity_id, title, text, item_date, person_ids, initiative_id, meta")
              .eq("user_id", user_id))
         if kinds:
@@ -1017,12 +1147,19 @@ def get_search_chunks(user_id: str, kinds=None, initiative_id=None,
         if person_id is not None:
             q = q.contains("person_ids", [person_id])
         return q
-    return _decrypt_rows("search_chunk", _every(query))
+    rows = _decrypt_rows("search_chunk", _every(query))
+    for r in rows:
+        if r.pop("note_hidden", False):          # the note may be in a space that may not be seen
+            r["text"] = (r.get("text") or "").split("\nFrom a note on ")[0]
+    return rows
 
 
 def match_search_chunks(user_id: str, query_embedding, k: int = 40, kinds=None,
                         initiative_id=None, date_from=None, date_to=None, person_id=None) -> list:
-    return get_client().rpc("match_search_chunks", {
+    """The ids of the closest chunks, nothing of what they say. In a limited view some of them may not be seen (search_index.search
+    keeps only those get_search_chunks gave), so more are asked for."""
+    k = k if access.current().spaces is None else max(k, 400)
+    return _db().rpc("match_search_chunks", {
         "query_embedding": query_embedding, "filter_user_id": user_id, "match_count": k,
         "filter_kinds": list(kinds) if kinds else None, "filter_person_id": person_id,
         "filter_initiative_id": initiative_id, "date_from": date_from, "date_to": date_to,
@@ -1050,18 +1187,18 @@ def add_job(user_id: str, kind: str, payload: dict) -> Optional[int]:
     """Notes down work to do later. `payload` is readable in the database: ids only, never someone's words."""
     if not jobs_supported():
         return None
-    return get_client().table("job").insert({"user_id": user_id, "kind": kind, "payload": payload}).execute().data[0]["id"]
+    return _db().table("job").insert({"user_id": user_id, "kind": kind, "payload": payload}).execute().data[0]["id"]
 
 
 def get_jobs(kind: str) -> list:
     if not jobs_supported():
         return []
-    return _every(lambda: get_client().table("job").select("id, user_id, payload").eq("kind", kind))
+    return _every(lambda: _db().table("job").select("id, user_id, payload").eq("kind", kind))
 
 
 def delete_jobs(user_id: str, job_ids: list) -> None:
     for n in range(0, len(job_ids), 150):
-        get_client().table("job").delete().eq("user_id", user_id).in_("id", job_ids[n:n + 150]).execute()
+        _db().table("job").delete().eq("user_id", user_id).in_("id", job_ids[n:n + 150]).execute()
 
 
 # ---------- Boards: cards, what was logged on them, and what was put away on Home (schema.sql section 56) ----------
@@ -1083,49 +1220,51 @@ def boards_supported() -> bool:
 
 def get_widgets(user_id: str, initiative_id: int = None, everywhere: bool = False) -> list:
     def query():
-        q = get_client().table("widget").select("*").eq("user_id", user_id)
+        q = _db().table("widget").select("*").eq("user_id", user_id)
         return q if everywhere else q.is_("initiative_id", "null") if initiative_id is None else q.eq("initiative_id", initiative_id)
     return _decrypt_rows("widget", _every(query, order=("position", "id")))
 
 
 def get_widget(user_id: str, widget_id: int) -> Optional[dict]:
-    rows = get_client().table("widget").select("*").eq("user_id", user_id).eq("id", widget_id).execute().data
+    rows = _db().table("widget").select("*").eq("user_id", user_id).eq("id", widget_id).execute().data
     return _decrypt_row("widget", rows[0]) if rows else None
 
 
 def add_widgets(user_id: str, initiative_id: Optional[int], cards: list) -> list:
     rows = [_encrypt_fields("widget", {**c, "user_id": user_id, "initiative_id": initiative_id}) for c in cards]
-    return _decrypt_rows("widget", get_client().table("widget").insert(rows).execute().data) if rows else []
+    return _decrypt_rows("widget", _db().table("widget").insert(rows).execute().data) if rows else []
 
 
 def update_widget(user_id: str, widget_id: int, **fields) -> None:
-    get_client().table("widget").update(_encrypt_fields("widget", fields)).eq("user_id", user_id).eq("id", widget_id).execute()
+    _db().table("widget").update(_encrypt_fields("widget", fields)).eq("user_id", user_id).eq("id", widget_id).execute()
 
 
 def delete_widget(user_id: str, widget_id: int) -> None:
-    get_client().table("widget").delete().eq("user_id", user_id).eq("id", widget_id).execute()
+    _db().table("widget").delete().eq("user_id", user_id).eq("id", widget_id).execute()
 
 
 def get_item_logs(user_id: str, widget_ids: list, since: str) -> list:
+    if access.limited():
+        widget_ids = sorted(set(widget_ids) & {w["id"] for w in get_widgets(user_id, everywhere=True)})
     return _decrypt_rows("item_log", _every(lambda: get_client().table("item_log").select("id, widget_id, value, logged_on, created_at")
                                             .eq("user_id", user_id).in_("widget_id", widget_ids).gte("logged_on", since)))
 
 
 def add_item_log(user_id: str, widget_id: int, value: list, logged_on: str) -> dict:
     row = _encrypt_fields("item_log", {"user_id": user_id, "widget_id": widget_id, "value": value, "logged_on": logged_on})
-    return _decrypt_row("item_log", get_client().table("item_log").insert(row).execute().data[0])
+    return _decrypt_row("item_log", _db().table("item_log").insert(row).execute().data[0])
 
 
 def delete_item_log(user_id: str, log_id: int) -> None:
-    get_client().table("item_log").delete().eq("user_id", user_id).eq("id", log_id).execute()
+    _db().table("item_log").delete().eq("user_id", user_id).eq("id", log_id).execute()
 
 
 def get_surfaced(user_id: str) -> list:
-    return _every(lambda: get_client().table("surfaced").select("kind, entity_id, hidden_until").eq("user_id", user_id))
+    return _every(lambda: _db().table("surfaced").select("kind, entity_id, hidden_until").eq("user_id", user_id))
 
 
 def set_surfaced(user_id: str, kind: str, entity_id: int, hidden_until: Optional[str]) -> None:
-    get_client().table("surfaced").upsert({"user_id": user_id, "kind": kind, "entity_id": entity_id, "hidden_until": hidden_until},
+    _db().table("surfaced").upsert({"user_id": user_id, "kind": kind, "entity_id": entity_id, "hidden_until": hidden_until},
                                           on_conflict="user_id,kind,entity_id").execute()
 
 
@@ -1157,44 +1296,46 @@ def links_supported() -> bool:
 
 def get_documents(user_id: str, everything: bool = False) -> list:
     """Newest first. Files that live somewhere else (an old Drive import) are left out unless `everything`."""
-    rows = _decrypt_rows("document", _every(lambda: get_client().table("document").select("*").eq("user_id", user_id)))
+    rows = _decrypt_rows("document", _every(lambda: _db().table("document").select("*").eq("user_id", user_id)))
     return sorted((d for d in rows if everything or (d.get("storage_path") and not d.get("hidden"))), key=lambda d: -d["id"])
 
 
 def get_document(user_id: str, document_id: int) -> Optional[dict]:
-    rows = get_client().table("document").select("*").eq("user_id", user_id).eq("id", document_id).execute().data
+    rows = _db().table("document").select("*").eq("user_id", user_id).eq("id", document_id).execute().data
     return _decrypt_row("document", rows[0]) if rows and rows[0].get("storage_path") and not rows[0].get("hidden") else None
 
 
 def create_document(user_id: str, **fields) -> dict:
     row = _encrypt_fields("document", {"user_id": user_id, **fields})
-    return _decrypt_row("document", get_client().table("document").insert(row).execute().data[0])
+    return _decrypt_row("document", _db().table("document").insert(row).execute().data[0])
 
 
 def update_document(user_id: str, document_id: int, **fields) -> Optional[dict]:
-    rows = get_client().table("document").update(_encrypt_fields("document", fields)).eq("user_id", user_id).eq("id", document_id).execute().data
+    rows = _db().table("document").update(_encrypt_fields("document", fields)).eq("user_id", user_id).eq("id", document_id).execute().data
     return _decrypt_row("document", rows[0]) if rows else None
 
 
 def delete_document(user_id: str, document_id: int) -> None:
-    get_client().table("document").delete().eq("user_id", user_id).eq("id", document_id).execute()
+    _db().table("document").delete().eq("user_id", user_id).eq("id", document_id).execute()
 
 
 def get_bundles(user_id: str) -> list:
-    return _decrypt_rows("bundle", _every(lambda: get_client().table("bundle").select("*").eq("user_id", user_id)))
+    if access.limited():
+        return []        # a checklist names documents of every space
+    return _decrypt_rows("bundle", _every(lambda: _db().table("bundle").select("*").eq("user_id", user_id)))
 
 
 def add_bundle(user_id: str, title: str, items: list) -> dict:
     row = _encrypt_fields("bundle", {"user_id": user_id, "title": title, "items": items})
-    return _decrypt_row("bundle", get_client().table("bundle").insert(row).execute().data[0])
+    return _decrypt_row("bundle", _db().table("bundle").insert(row).execute().data[0])
 
 
 def update_bundle(user_id: str, bundle_id: int, title: str, items: list) -> None:
-    get_client().table("bundle").update(_encrypt_fields("bundle", {"title": title, "items": items})).eq("user_id", user_id).eq("id", bundle_id).execute()
+    _db().table("bundle").update(_encrypt_fields("bundle", {"title": title, "items": items})).eq("user_id", user_id).eq("id", bundle_id).execute()
 
 
 def delete_bundle(user_id: str, bundle_id: int) -> None:
-    get_client().table("bundle").delete().eq("user_id", user_id).eq("id", bundle_id).execute()
+    _db().table("bundle").delete().eq("user_id", user_id).eq("id", bundle_id).execute()
 
 
 # ---------- Web Push subscriptions (schema.sql section 36, push_notify.py) ----------
@@ -1206,28 +1347,28 @@ def upsert_push_subscription(user_id: str, endpoint: str, p256dh: str, auth: str
     """One row per device endpoint. Re-subscribing from the same device updates its keys and
     time zone (and re-assigns it if the browser is now signed in as someone else)."""
     now = datetime.now(timezone.utc).isoformat()
-    get_client().table("push_subscription").upsert(
+    _db().table("push_subscription").upsert(
         {"user_id": user_id, "endpoint": endpoint, "p256dh": p256dh, "auth": auth,
          "timezone": timezone_name, "updated_at": now},
         on_conflict="endpoint",
     ).execute()
     # Keep the newest few devices per user - an old phone that was replaced shouldn't pile up.
-    rows = (get_client().table("push_subscription").select("id")
+    rows = (_db().table("push_subscription").select("id")
             .eq("user_id", user_id).order("updated_at", desc=True).execute().data)
     stale = [r["id"] for r in rows[MAX_PUSH_SUBSCRIPTIONS_PER_USER:]]
     if stale:
-        get_client().table("push_subscription").delete().in_("id", stale).execute()
+        _db().table("push_subscription").delete().in_("id", stale).execute()
 
 
 def delete_push_subscription(endpoint: str, user_id: Optional[str] = None) -> None:
-    q = get_client().table("push_subscription").delete().eq("endpoint", endpoint)
+    q = _db().table("push_subscription").delete().eq("endpoint", endpoint)
     if user_id:
         q = q.eq("user_id", user_id)
     q.execute()
 
 
 def get_push_subscriptions(user_id: Optional[str] = None) -> list:
-    q = get_client().table("push_subscription").select("*")
+    q = _db().table("push_subscription").select("*")
     if user_id:
         q = q.eq("user_id", user_id)
     return q.execute().data
@@ -1248,7 +1389,7 @@ def push_prefs_supported() -> bool:
 def get_push_prefs(user_id: str, endpoint: str) -> Optional[dict]:
     """This device's summary times and alarm choice (the defaults when the migration hasn't run), or None when the
     device isn't subscribed."""
-    rows = (get_client().table("push_subscription").select("*")
+    rows = (_db().table("push_subscription").select("*")
             .eq("user_id", user_id).eq("endpoint", endpoint).execute().data)
     if not rows:
         return None
@@ -1258,34 +1399,34 @@ def get_push_prefs(user_id: str, endpoint: str) -> Optional[dict]:
 
 
 def set_push_prefs(user_id: str, endpoint: str, fields: dict) -> None:
-    (get_client().table("push_subscription").update(
+    (_db().table("push_subscription").update(
         {**fields, "updated_at": datetime.now(timezone.utc).isoformat()})
      .eq("user_id", user_id).eq("endpoint", endpoint).execute())
 
 
 def mark_push_sent(subscription_id: int, slot: str, local_date: str) -> None:
     """slot is '9am' or '5pm'."""
-    get_client().table("push_subscription").update({f"last_{slot}": local_date}).eq("id", subscription_id).execute()
+    _db().table("push_subscription").update({f"last_{slot}": local_date}).eq("id", subscription_id).execute()
 
 
 def get_last_activity_day(user_id: str) -> Optional[str]:
     """The most recent day (YYYY-MM-DD, UTC) this person used the app, or None when none is recorded (schema.sql
     section 49). Used to see who has gone quiet (push_notify.send_inactivity_nudges)."""
-    rows = (get_client().table("user_activity_day").select("day").eq("user_id", user_id)
+    rows = (_db().table("user_activity_day").select("day").eq("user_id", user_id)
             .order("day", desc=True).limit(1).execute().data)
     return rows[0]["day"] if rows else None
 
 
 def mark_nudged(user_id: str, local_date: str) -> None:
     """Remembers, on every device of this person, the day the come-back nudge was sent (schema.sql section 51)."""
-    get_client().table("push_subscription").update({"nudged_on": local_date}).eq("user_id", user_id).execute()
+    _db().table("push_subscription").update({"nudged_on": local_date}).eq("user_id", user_id).execute()
 
 
 # ---------- Observability events (schema.sql section 35, observability.py) ----------
 
 def insert_app_events(rows: list) -> None:
     for start in range(0, len(rows), 500):
-        get_client().table("app_event").insert(rows[start:start + 500]).execute()
+        _db().table("app_event").insert(rows[start:start + 500]).execute()
 
 
 def get_app_events(since_iso: str) -> list:
@@ -1294,7 +1435,7 @@ def get_app_events(since_iso: str) -> list:
     out, start = [], 0
     while True:
         page = (
-            get_client().table("app_event").select("*")
+            _db().table("app_event").select("*")
             .gte("created_at", since_iso).order("created_at").range(start, start + 999).execute().data
         )
         out += page
@@ -1304,14 +1445,14 @@ def get_app_events(since_iso: str) -> list:
 
 
 def delete_app_events_before(before_iso: str) -> None:
-    get_client().table("app_event").delete().lt("created_at", before_iso).execute()
+    _db().table("app_event").delete().lt("created_at", before_iso).execute()
 
 
 def get_all_user_emails() -> dict:
     """{user_id: email} for every account - the admin page labels usage with it."""
     users, page = {}, 1
     while True:
-        batch = get_client().auth.admin.list_users(page=page, per_page=1000)
+        batch = _db().auth.admin.list_users(page=page, per_page=1000)
         for u in batch:
             users[u.id] = u.email
         if len(batch) < 1000:
@@ -1324,7 +1465,7 @@ def get_all_users() -> dict:
     "who isn't using it" list."""
     users, page = {}, 1
     while True:
-        batch = get_client().auth.admin.list_users(page=page, per_page=1000)
+        batch = _db().auth.admin.list_users(page=page, per_page=1000)
         for u in batch:
             users[u.id] = {"email": u.email, "created_at": str(u.created_at or ""),
                            "last_sign_in_at": str(u.last_sign_in_at or "") or None}
@@ -1336,13 +1477,13 @@ def get_all_users() -> dict:
 def upsert_activity_days(rows: list) -> None:
     """[{user_id, day}] - a person used the app on that day (schema.sql section 49)."""
     for start in range(0, len(rows), 500):
-        get_client().table("user_activity_day").upsert(rows[start:start + 500], on_conflict="user_id,day").execute()
+        _db().table("user_activity_day").upsert(rows[start:start + 500], on_conflict="user_id,day").execute()
 
 
 def get_activity_days() -> list:
     out, start = [], 0
     while True:
-        page = get_client().table("user_activity_day").select("user_id, day").range(start, start + 999).execute().data
+        page = _db().table("user_activity_day").select("user_id, day").range(start, start + 999).execute().data
         out += page
         if len(page) < 1000:
             return out
@@ -1354,7 +1495,7 @@ def get_note_dates() -> list:
     (how many days each person has actually used the app)."""
     out, start = [], 0
     while True:
-        page = (get_client().table("interaction").select("user_id, created_at")
+        page = (_db().table("interaction").select("user_id, created_at")
                 .order("created_at").range(start, start + 999).execute().data)
         out += page
         if len(page) < 1000:
@@ -1365,7 +1506,7 @@ def get_note_dates() -> list:
 def _paged(table: str, columns: str, *, since_iso=None, eq=None, order="created_at") -> list:
     out, start = [], 0
     while True:
-        q = get_client().table(table).select(columns)
+        q = _db().table(table).select(columns)
         if since_iso:
             q = q.gte("created_at", since_iso)
         for k, v in (eq or {}).items():
@@ -1394,13 +1535,13 @@ def get_monthly_usage(resource: str) -> list:
 
 def get_storage_by_user() -> list:
     """Per-user row counts and byte sizes (migration 43). Counts/sizes only, never content."""
-    return get_client().rpc("admin_storage_by_user").execute().data or []
+    return _db().rpc("admin_storage_by_user").execute().data or []
 
 
 if __name__ == "__main__":
     # Quick connectivity check: confirms env vars are set and the tables
     # from schema.sql exist.
-    client = get_client()
+    client = _db()
     resp = client.table("interaction").select("id").limit(1).execute()
     print("Connected to Supabase successfully. `interaction` table is reachable.")
 
@@ -1408,38 +1549,38 @@ if __name__ == "__main__":
 # ---------- Feedback (schema.sql section 47) ----------
 
 def insert_feedback(row: dict) -> dict:
-    return get_client().table("feedback").insert(row).execute().data[0]
+    return _db().table("feedback").insert(row).execute().data[0]
 
 
 def count_feedback_since(user_id: str, since_iso: str, kinds: list) -> int:
-    resp = (get_client().table("feedback").select("id", count="exact").eq("user_id", user_id)
+    resp = (_db().table("feedback").select("id", count="exact").eq("user_id", user_id)
             .in_("kind", kinds).gte("created_at", since_iso).limit(1).execute())
     return resp.count or 0
 
 
 def get_last_feedback(user_id: str, kinds: list):
     """The newest feedback row of these kinds for this person, or None."""
-    rows = (get_client().table("feedback").select("kind, created_at, context").eq("user_id", user_id)
+    rows = (_db().table("feedback").select("kind, created_at, context").eq("user_id", user_id)
             .in_("kind", kinds).order("created_at", desc=True).limit(1).execute().data)
     return rows[0] if rows else None
 
 
 def count_interactions(user_id: str) -> int:
-    resp = get_client().table("interaction").select("id", count="exact").eq("user_id", user_id).limit(1).execute()
+    resp = _db().table("interaction").select("id", count="exact").eq("user_id", user_id).limit(1).execute()
     return resp.count or 0
 
 
 def get_feedback(since_iso: str, include_snoozes: bool = False) -> list:
     """Every rating and reported problem since `since_iso`, newest first (snoozes - "Not now" taps - are bookkeeping, not
     feedback, unless `include_snoozes`: the admin page counts them)."""
-    query = get_client().table("feedback").select("*")
+    query = _db().table("feedback").select("*")
     if not include_snoozes:
         query = query.neq("kind", "snooze")
     return query.gte("created_at", since_iso).order("created_at", desc=True).limit(1000).execute().data
 
 
 def update_feedback_status(feedback_id: int, status: str) -> None:
-    get_client().table("feedback").update({"status": status}).eq("id", feedback_id).execute()
+    _db().table("feedback").update({"status": status}).eq("id", feedback_id).execute()
 
 
 # ---------- People (schema.sql section 52, people.py) ----------
@@ -1470,9 +1611,29 @@ _PERSON_COLUMNS = "id, name, aliases, relation, role, company, first_met_date, c
 
 def get_people(user_id: str) -> list:
     rows = get_client().table("person").select(_PERSON_COLUMNS).eq("user_id", user_id).order("name").execute().data
-    return [{**r, "aliases": r.get("aliases") if isinstance(r.get("aliases"), list) else [],
-             "relation": r.get("relation") or "", "role": r.get("role") or "", "company": r.get("company") or ""}
-            for r in rows]
+    everyone = [{**r, "aliases": r.get("aliases") if isinstance(r.get("aliases"), list) else [],
+                 "relation": r.get("relation") or "", "role": r.get("role") or "", "company": r.get("company") or ""}
+                for r in rows]
+    return everyone if access.current().spaces is None else _people_in_view(user_id, everyone)
+
+
+def _people_in_view(user_id: str, everyone: list) -> list:
+    """The people who are mentioned in a space that may be seen (or in nothing at all, when things without a space may be). What is
+    kept on the person themselves ("Sister", other names) has no source, so it is shown only when every mention of them may be seen."""
+    everywhere: dict = {}
+    for source, table, key in (("interaction", "interaction_person", "interaction_id"), ("task", "task_person", "task_id")):
+        for item, person in _all_links(user_id, table, source, key, None):
+            everywhere.setdefault(person, set()).add((source, item))
+    seen = {(t, i) for t in ("interaction", "task") for i in get_ids(user_id, t)}
+    loose = access.current().allows(None)
+    out = []
+    for p in everyone:
+        where = everywhere.get(p["id"], set())
+        if where <= seen and (where or loose):
+            out.append(p if loose else {**p, "aliases": [], "relation": "", "role": "", "company": "", "first_met_date": None})
+        elif where & seen:
+            out.append({**p, "aliases": [], "relation": "", "role": "", "company": "", "first_met_date": None})
+    return out
 
 
 def get_person(user_id: str, person_id: int) -> Optional[dict]:
@@ -1483,27 +1644,35 @@ def create_person(user_id: str, name: str, relation: str = "", first_met_date: s
     row = {"user_id": user_id, "name": name, "relation": relation or ""}
     if first_met_date:
         row["first_met_date"] = first_met_date
-    made = get_client().table("person").insert(row).execute().data[0]
+    made = _db().table("person").insert(row).execute().data[0]
     return {**made, "aliases": made.get("aliases") or [], "relation": made.get("relation") or "",
             "role": made.get("role") or "", "company": made.get("company") or ""}
 
 
 def update_person(user_id: str, person_id: int, **fields) -> None:
     if fields:
-        get_client().table("person").update(fields).eq("id", person_id).eq("user_id", user_id).execute()
+        _db().table("person").update(fields).eq("id", person_id).eq("user_id", user_id).execute()
 
 
 def delete_person(user_id: str, person_id: int) -> None:
     """Removes the person, their facts and their links. Notes and to-dos stay. The two old direct columns are
     cleared first, so this is safe even on a database whose old "on delete cascade" link wasn't changed."""
     for table in ("interaction", "task"):
-        get_client().table(table).update({"person_id": None}).eq("person_id", person_id).eq("user_id", user_id).execute()
+        _db().table(table).update({"person_id": None}).eq("person_id", person_id).eq("user_id", user_id).execute()
     for table in ("interaction_person", "task_person", "person_fact"):
-        get_client().table(table).delete().eq("person_id", person_id).eq("user_id", user_id).execute()
-    get_client().table("person").delete().eq("id", person_id).eq("user_id", user_id).execute()
+        _db().table(table).delete().eq("person_id", person_id).eq("user_id", user_id).execute()
+    _db().table("person").delete().eq("id", person_id).eq("user_id", user_id).execute()
 
 
 def _links(user_id: str, table: str, source: str, source_key: str, person_id: Optional[int], item_ids=None) -> list:
+    pairs = _all_links(user_id, table, source, source_key, person_id, item_ids)
+    if access.current().spaces is None:
+        return pairs
+    seen = get_ids(user_id, source)
+    return [x for x in pairs if x[0] in seen]
+
+
+def _all_links(user_id: str, table: str, source: str, source_key: str, person_id: Optional[int], item_ids=None) -> list:
     """[(item_id, person_id)] from the link table plus the old direct person_id column: one person's, some items', or all."""
     def rows(name, key):
         def query(part=None):
@@ -1534,22 +1703,22 @@ def link_notes(user_id: str, person_id: int, note_ids: list) -> None:
     have = {i for i, _ in get_note_links(user_id, person_id)}
     rows = [{"user_id": user_id, "interaction_id": i, "person_id": person_id} for i in sorted(set(note_ids) - have)]
     if rows:
-        get_client().table("interaction_person").insert(rows).execute()
+        _db().table("interaction_person").insert(rows).execute()
 
 
 def link_tasks(user_id: str, person_id: int, task_ids: list) -> None:
     have = {i for i, _ in get_task_links(user_id, person_id)}
     rows = [{"user_id": user_id, "task_id": i, "person_id": person_id} for i in sorted(set(task_ids) - have)]
     if rows:
-        get_client().table("task_person").insert(rows).execute()
+        _db().table("task_person").insert(rows).execute()
 
 
 def unlink_person(user_id: str, person_id: int, note_ids: list = None, task_ids: list = None) -> None:
     for ids, table, source, key in ((note_ids, "interaction_person", "interaction", "interaction_id"),
                                     (task_ids, "task_person", "task", "task_id")):
         if ids:
-            get_client().table(table).delete().eq("user_id", user_id).eq("person_id", person_id).in_(key, list(ids)).execute()
-            get_client().table(source).update({"person_id": None}).eq("user_id", user_id).eq("person_id", person_id) \
+            _db().table(table).delete().eq("user_id", user_id).eq("person_id", person_id).in_(key, list(ids)).execute()
+            _db().table(source).update({"person_id": None}).eq("user_id", user_id).eq("person_id", person_id) \
                 .in_("id", list(ids)).execute()
 
 
@@ -1557,7 +1726,7 @@ def existing_ids(user_id: str, table: str, ids: list) -> list:
     """Which of `ids` are this user's own rows - links are only ever made to those."""
     if not ids:
         return []
-    rows = get_client().table(table).select("id").eq("user_id", user_id).in_("id", list(ids)).execute().data
+    rows = _db().table(table).select("id").eq("user_id", user_id).in_("id", list(ids)).execute().data
     return [r["id"] for r in rows]
 
 
@@ -1590,6 +1759,9 @@ def get_facts(user_id: str, person_id: int = None, history: bool = False) -> lis
         return q if person_id is None else q.eq("person_id", person_id)
     today = date.today().isoformat()
     rows = _decrypt_rows("person_fact", _every(query))
+    if access.current().spaces is not None:      # a fact is as open as the note it came from; typed in by hand, it has no space
+        seen, loose = get_ids(user_id, "interaction"), access.current().allows(None)
+        rows = [r for r in rows if (r.get("source_id") in seen if r.get("source_type") == "interaction" else loose)]
     if history:
         return [r for r in rows if r.get("valid_to") and str(r["valid_to"])[:10] <= today]
     return [r for r in rows if not r.get("valid_to") or str(r["valid_to"])[:10] > today]
@@ -1605,23 +1777,23 @@ def add_fact(user_id: str, person_id: int, attribute: str, value: str, subject: 
         row["valid_to"] = valid_to
     if facts_v2_supported():
         row.update({"kind": kind, "valid_from": valid_from or observed_on, "task_id": task_id})
-    return get_client().table("person_fact").insert(_encrypt_fields("person_fact", row)).execute().data[0]["id"]
+    return _db().table("person_fact").insert(_encrypt_fields("person_fact", row)).execute().data[0]["id"]
 
 
 def update_fact_value(user_id: str, fact_id: int, value: str) -> None:
-    get_client().table("person_fact").update(_encrypt_fields("person_fact", {"value": value})) \
+    _db().table("person_fact").update(_encrypt_fields("person_fact", {"value": value})) \
         .eq("id", fact_id).eq("user_id", user_id).execute()
 
 
 def update_fact(user_id: str, fact_id: int, **fields) -> None:
     """Plain (unencrypted) columns only: valid_to, task_id..."""
     if fields:
-        get_client().table("person_fact").update(fields).eq("id", fact_id).eq("user_id", user_id).execute()
+        _db().table("person_fact").update(fields).eq("id", fact_id).eq("user_id", user_id).execute()
 
 
 def supersede_fact(user_id: str, fact_id: int, by_id: Optional[int], on_date: str) -> None:
     """Closes a fact as of `on_date`; `by_id` is the fact that replaced it (None when it simply ended)."""
-    get_client().table("person_fact").update({"valid_to": on_date, "superseded_by": by_id}) \
+    _db().table("person_fact").update({"valid_to": on_date, "superseded_by": by_id}) \
         .eq("id", fact_id).eq("user_id", user_id).execute()
 
 
@@ -1629,59 +1801,61 @@ def delete_facts(user_id: str, fact_ids: list) -> None:
     """Deletes facts; anything one of them had replaced becomes current again."""
     if not fact_ids:
         return
-    get_client().table("person_fact").update({"valid_to": None, "superseded_by": None}) \
+    _db().table("person_fact").update({"valid_to": None, "superseded_by": None}) \
         .eq("user_id", user_id).in_("superseded_by", list(fact_ids)).execute()
-    get_client().table("person_fact").delete().eq("user_id", user_id).in_("id", list(fact_ids)).execute()
+    _db().table("person_fact").delete().eq("user_id", user_id).in_("id", list(fact_ids)).execute()
 
 
 def get_fact_ids_from_notes(user_id: str, note_ids: list) -> list:
     if not note_ids:
         return []
-    rows = get_client().table("person_fact").select("id").eq("user_id", user_id).eq("source_type", "interaction") \
+    rows = _db().table("person_fact").select("id").eq("user_id", user_id).eq("source_type", "interaction") \
         .in_("source_id", list(note_ids)).execute().data
     return [r["id"] for r in rows]
 
 
 def move_facts(user_id: str, from_person: int, to_person: int) -> None:
-    get_client().table("person_fact").update({"person_id": to_person}).eq("user_id", user_id) \
+    _db().table("person_fact").update({"person_id": to_person}).eq("user_id", user_id) \
         .eq("person_id", from_person).execute()
 
 
 def add_pending(user_id: str, kind: str, name: str, payload: str) -> int:
     row = {"user_id": user_id, "kind": kind, "name": name, "payload": payload}
-    return get_client().table("person_pending").insert(_encrypt_fields("person_pending", row)).execute().data[0]["id"]
+    return _db().table("person_pending").insert(_encrypt_fields("person_pending", row)).execute().data[0]["id"]
 
 
 def get_pending(user_id: str) -> list:
-    rows = get_client().table("person_pending").select("id, kind, name, payload, created_at").eq("user_id", user_id) \
+    if access.limited():
+        return []
+    rows = _db().table("person_pending").select("id, kind, name, payload, created_at").eq("user_id", user_id) \
         .order("id").execute().data
     return _decrypt_rows("person_pending", rows)
 
 
 def update_pending(user_id: str, pending_id: int, payload: str) -> None:
-    get_client().table("person_pending").update(_encrypt_fields("person_pending", {"payload": payload})) \
+    _db().table("person_pending").update(_encrypt_fields("person_pending", {"payload": payload})) \
         .eq("id", pending_id).eq("user_id", user_id).execute()
 
 
 def delete_pending(user_id: str, pending_id: int) -> None:
-    get_client().table("person_pending").delete().eq("id", pending_id).eq("user_id", user_id).execute()
+    _db().table("person_pending").delete().eq("id", pending_id).eq("user_id", user_id).execute()
 
 
 def get_follower_note_ids(user_id: str, note_ids: list) -> list:
     """The notes that point at these ones (one message, several spaces) - deleted along with them."""
     if not note_ids or not source_links_supported():
         return []
-    rows = get_client().table("interaction").select("id").eq("user_id", user_id).in_("source_id", list(note_ids)).execute().data
+    rows = _db().table("interaction").select("id").eq("user_id", user_id).in_("source_id", list(note_ids)).execute().data
     return [r["id"] for r in rows]
 
 
 def get_note_date_map(user_id: str) -> dict:
-    rows = _every(lambda: get_client().table("interaction").select("id, date").eq("user_id", user_id))
+    rows = _every(lambda: _db().table("interaction").select("id, date").eq("user_id", user_id))
     return {r["id"]: r.get("date") for r in rows}
 
 
 def get_open_task_ids(user_id: str) -> set:
-    rows = _every(lambda: get_client().table("task").select("*").eq("user_id", user_id).eq("status", "open"))
+    rows = _every(lambda: _db().table("task").select("*").eq("user_id", user_id).eq("status", "open"))
     return {r["id"] for r in rows if r.get("repeat") != "yearly"}   # birthdays are dates, not things to do
 
 
@@ -1693,28 +1867,28 @@ def get_seat_claims() -> list:
 
 
 def get_seat_claim(user_id: str):
-    rows = get_client().table("seat_claim").select("kind").eq("user_id", user_id).limit(1).execute().data
+    rows = _db().table("seat_claim").select("kind").eq("user_id", user_id).limit(1).execute().data
     return rows[0]["kind"] if rows else None
 
 
 def count_new_seats() -> int:
-    resp = get_client().table("seat_claim").select("user_id", count="exact").eq("kind", "new").limit(1).execute()
+    resp = _db().table("seat_claim").select("user_id", count="exact").eq("kind", "new").limit(1).execute()
     return resp.count or 0
 
 
 def claim_seat(user_id: str, email: str, kind: str, cap: int) -> dict:
     """Takes a seat (or finds the one the person already has), under a lock. {"ok", "kind", "used", "new"}."""
-    return get_client().rpc("claim_seat", {"p_user": user_id, "p_email": email or "", "p_kind": kind, "p_cap": cap}).execute().data
+    return _db().rpc("claim_seat", {"p_user": user_id, "p_email": email or "", "p_kind": kind, "p_cap": cap}).execute().data
 
 
 def add_waitlist(email: str, source: str) -> bool:
     """Adds an email to the waitlist. False if it was already there (one row per address, ignoring case)."""
     email = (email or "").strip().lower()
-    existing = get_client().table("waitlist").select("id").ilike("email", email).limit(1).execute().data
+    existing = _db().table("waitlist").select("id").ilike("email", email).limit(1).execute().data
     if existing:
         return False
     try:
-        get_client().table("waitlist").insert({"email": email, "source": source}).execute()
+        _db().table("waitlist").insert({"email": email, "source": source}).execute()
     except Exception as e:  # noqa: BLE001 - two requests at once: the unique index says it is already there
         if "duplicate" in str(e).lower() or "23505" in str(e):
             return False
@@ -1729,15 +1903,15 @@ def get_waitlist() -> list:
 def set_waitlist_admitted(email: str, admitted: bool) -> bool:
     """Marks an address as let in (or takes it back). False if it is not on the waitlist."""
     email = (email or "").strip().lower()
-    rows = get_client().table("waitlist").select("id").ilike("email", email).limit(1).execute().data
+    rows = _db().table("waitlist").select("id").ilike("email", email).limit(1).execute().data
     if not rows:
         return False
     stamp = datetime.now(timezone.utc).isoformat() if admitted else None
-    get_client().table("waitlist").update({"admitted_at": stamp}).eq("id", rows[0]["id"]).execute()
+    _db().table("waitlist").update({"admitted_at": stamp}).eq("id", rows[0]["id"]).execute()
     return True
 
 
 def is_waitlist_admitted(email: str) -> bool:
     email = (email or "").strip().lower()
-    rows = get_client().table("waitlist").select("admitted_at").ilike("email", email).limit(1).execute().data
+    rows = _db().table("waitlist").select("admitted_at").ilike("email", email).limit(1).execute().data
     return bool(rows and rows[0].get("admitted_at"))

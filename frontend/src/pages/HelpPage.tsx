@@ -192,6 +192,31 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     ],
   },
   {
+    title: 'Connected apps',
+    items: [
+      {
+        q: 'How do I use MyConfía inside Claude or ChatGPT?',
+        a: 'Settings → Claude and ChatGPT shows an address. Add it there as a custom connector; you are sent back here to sign in and choose what it may see. Then ask it for your to-dos, or tell it to save something.',
+      },
+      {
+        q: 'What can a connected app see?',
+        a: 'Only the spaces you switch on. Spaces that look private (Health, Money, Family…), things in no space and your documents start off, and the files themselves and locked documents are never given. You also choose whether it may add and change things or only read. What it reads goes to the company behind it, under that company’s terms. An app you connected before this choice existed keeps seeing everything except documents until you narrow it.',
+      },
+      {
+        q: 'How do I see what it read, or stop it?',
+        a: 'Settings → Claude and ChatGPT → tap the app. “What it did” lists each time it read or changed something, for 90 days. Pause stops it until you resume it; Disconnect cuts it off for good.',
+      },
+      {
+        q: 'What does Google Calendar do here?',
+        a: 'Your next meeting today shows on Home with who is coming and, if you met before, what was said. Tap it to record it with the people already filled in. It only looks: nothing in your calendar is changed or saved. Turn it on in Settings → Google and email.',
+      },
+      {
+        q: 'What about Google Drive and email?',
+        a: 'From Drive you pick single files. They show up in Documents and stay in Drive, and nothing else in your Drive can be opened. For email you get a private address: forward a bill or a ticket from the email you sign in with, and attachments go to Documents while a plain email becomes a note. Mail from anyone else is dropped. You can change or stop the address in Settings.',
+      },
+    ],
+  },
+  {
     title: 'Plans and paying',
     items: [
       {

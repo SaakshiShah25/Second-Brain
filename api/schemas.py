@@ -196,3 +196,13 @@ class InitiativeCreate(BaseModel):
 class InitiativeUpdate(BaseModel):
     name: Optional[str] = None
     color: Optional[str] = None
+
+
+class ConnectionChoice(BaseModel):
+    """What a connected app may see and do (connections.py). Only what is sent changes."""
+    all_spaces: Optional[bool] = None
+    spaces: Optional[list[int]] = Field(None, max_length=500)
+    others: Optional[bool] = None
+    can_write: Optional[bool] = None
+    documents: Optional[bool] = None
+    paused: Optional[bool] = None

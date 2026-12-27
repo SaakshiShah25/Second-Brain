@@ -22,11 +22,10 @@ found inside it, same stance as retrieval.synthesize_answer.
 import hashlib
 import json
 import re
-import contextvars
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from typing import Callable, Optional
 
+import access
 import db
 import people
 import people_context
@@ -594,11 +593,8 @@ def run(user_id: str, question: str, history: list, on_stage: Optional[Callable[
                     fresh.append((c, a))
             if not fresh:
                 break  # nothing new to look up - answer with what we have
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                found = dict(zip([id(c) for c, _ in fresh],
-                                 # copy_context: the lookups stay attributed to this user/request
-                                 pool.map(lambda ca: contextvars.copy_context().run(rt.call, ca[0].function.name, ca[1]),
-                                          fresh)))
+            with access.Pool(max_workers=4) as pool:     # keeps what this request may see, and whose request it is
+                found = dict(zip([id(c) for c, _ in fresh], pool.map(lambda ca: rt.call(ca[0].function.name, ca[1]), fresh)))
             for c, a in calls:
                 result = found.get(id(c), {"note": "already run - see the earlier result"})
                 messages.append({"role": "tool", "tool_call_id": c.id, "content": _compact(result)})

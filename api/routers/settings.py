@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 import billing
 import db
 import documents
+import google_link
 import meetings
 import people
 from api.auth import get_current_user_id
@@ -107,4 +108,7 @@ def delete_account(user_id: str = Depends(get_current_user_id)):
         documents.remove_all_files(user_id)     # stored files don't go with the rows on their own
     except Exception as e:
         raise HTTPException(503, "Your files couldn't be removed just now, so nothing was deleted. Please try again in a moment.") from e
+    if db.google_supported():
+        for grant in db.get_google_grants(user_id):
+            google_link.disconnect(user_id, grant["feature"])        # so Google forgets us too
     db.delete_account(user_id)

@@ -485,3 +485,15 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 6. Add a to-do "Call with Priya" for today, within two hours: its card on Home says when you last met and what you promised.
 7. Read the transcript → Delete transcript: the page stays. Delete meeting: its note and to-dos stay.
 8. Real phone: 45 minutes with the screen on; check the battery, and what happens when a call comes in (it stops, and the page is made from what was heard).
+
+### Connected apps, Google and email (needs migrations 60 and 61)
+
+1. Connect Claude (Settings shows the address). The page lists your spaces; Family, Health and Money start off, and so do “Everything in no space” and documents. Allow only Work.
+2. In Claude: “what’s in my Family space?” It says it can’t see it. “What’s due at Work?” works. Ask about someone who is only in a Family note: nothing comes back.
+3. Settings → Claude and ChatGPT → Claude → What it did: a line for each question, in plain words, with the refused one too.
+4. “What it may do”: switch Work off, Save, ask again in Claude: refused. Choose “Only read”: “add a to-do” is refused.
+5. Pause: every question is refused. Resume: works again. Disconnect: Claude has to sign in again.
+6. An app connected before migration 60: it still works, and after its next use it is listed as “Sees everything”. Narrow it.
+7. Google Calendar on: the next meeting of today is on Home with who is coming. “Record it” opens the meeting sheet with those people filled in. A declined, cancelled or all-day event never shows. Remove MyConfía at myaccount.google.com/permissions: Home still works, and Settings shows the calendar as off.
+8. Pick two files from Drive: both are in Documents. Open one. Delete it here: it is still in Drive.
+9. Forward an email with a PDF from the address you sign in with: it is in Documents within a minute. Forward one without a file: it is a note. Send one from another address: nothing is filed.

@@ -40,7 +40,7 @@ import voice
 from llm_client import get_client as get_llm_client
 from api.auth import get_current_user_id
 from api.rate_limit import limiter, token_subject
-from api.routers import admin, ask, billing, boards, capture, chat, documents, feedback, initiatives, launch, lists, mcp, mcp_oauth, meetings, notes, people, push, settings, tasks, whatsapp
+from api.routers import admin, ask, billing, boards, capture, chat, connections, documents, feedback, google, initiatives, launch, lists, mcp, mcp_oauth, meetings, notes, people, push, settings, tasks, whatsapp
 
 # Error tracking (Sentry, free Developer plan) - only when SENTRY_DSN is
 # set. Notes are private, so nothing personal is sent: no request bodies,
@@ -257,6 +257,9 @@ app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
 app.include_router(whatsapp.router, prefix="/api/whatsapp", tags=["whatsapp"])
 # "Connect MyConfía to Claude": the MCP server at /mcp, its sign-in under /mcp/oauth, and the discovery documents Claude
 # looks for at the root of the host (see docs/MCP.md).
+app.include_router(connections.router, prefix="/api/connections", tags=["connections"])
+app.include_router(google.router, prefix="/api/google", tags=["google"])
+app.include_router(google.inbound, prefix="/api/inbound", tags=["google"])
 app.include_router(mcp.router, prefix="/mcp", tags=["mcp"])
 app.include_router(mcp_oauth.router, prefix="/mcp/oauth", tags=["mcp"])
 app.include_router(mcp_oauth.well_known, tags=["mcp"])

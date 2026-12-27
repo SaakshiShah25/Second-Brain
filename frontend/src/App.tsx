@@ -15,6 +15,7 @@ import MemoryPage from './pages/MemoryPage'
 import { ContactPage, PricingPage, RefundsPage } from './pages/PublicPages'
 import MeetingPage from './pages/MeetingPage'
 import MeetingsPage from './pages/MeetingsPage'
+import GoogleConnectedPage from './pages/GoogleConnectedPage'
 import PlanPage from './pages/PlanPage'
 import DocumentsPage from './pages/DocumentsPage'
 import SharePage from './pages/SharePage'
@@ -94,6 +95,7 @@ export default function App() {
           <Route path="/lists/:listId" element={<RedirectToToday />} />
           <Route path="/digest" element={<Navigate to="/today" replace />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/google-connected" element={<GoogleConnectedPage />} />
           <Route path="/help" element={<HelpPage />} />
           <Route path="/admin" element={<AdminPage />} />
         </Route>
