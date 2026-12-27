@@ -19,6 +19,8 @@ import GoogleConnectedPage from './pages/GoogleConnectedPage'
 import PlanPage from './pages/PlanPage'
 import DocumentsPage from './pages/DocumentsPage'
 import SharePage from './pages/SharePage'
+import JoinPage from './pages/JoinPage'
+import SharedSpacePage from './pages/SharedSpacePage'
 import HelpPage from './pages/HelpPage'
 import AdminPage from './pages/AdminPage'
 import AccountDeletionInfoPage from './pages/AccountDeletionInfoPage'
@@ -96,6 +98,8 @@ export default function App() {
           <Route path="/digest" element={<Navigate to="/today" replace />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/google-connected" element={<GoogleConnectedPage />} />
+          <Route path="/join" element={<JoinPage />} />
+          <Route path="/shared/:spaceId" element={<SharedSpacePage />} />
           <Route path="/help" element={<HelpPage />} />
           <Route path="/admin" element={<AdminPage />} />
         </Route>

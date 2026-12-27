@@ -198,7 +198,11 @@ def remove_bundle(bundle_id: int, user_id: str = Depends(get_current_user_id)):
 
 @router.get("/{document_id}/file")
 def file_of(document_id: int, user_id: str = Depends(get_current_user_id)):
-    doc = _get(user_id, document_id)
+    return send_file(_get(user_id, document_id))
+
+
+def send_file(doc: dict) -> Response:
+    """Also used for a file in a shared space (api/routers/sharing.py), after its own check."""
     data = _bytes(doc)
     show = doc["mime_type"] in _SAFE_TO_SHOW
     return Response(data, media_type=doc["mime_type"] if show else "application/octet-stream", headers={

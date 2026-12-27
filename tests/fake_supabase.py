@@ -72,6 +72,10 @@ class _Query:
         self.filters.append(lambda r: r.get(k) is not None and r[k] >= v)
         return self
 
+    def gt(self, k, v):
+        self.filters.append(lambda r: r.get(k) is not None and r[k] > v)
+        return self
+
     def lte(self, k, v):
         self.filters.append(lambda r: r.get(k) is not None and r[k] <= v)
         return self
@@ -127,6 +131,8 @@ class _Query:
                 if row.get("id") is not None and any(r["id"] == row["id"] for r in rows):
                     raise APIError({"code": "23505", "message": "duplicate key value violates unique constraint"})
                 new = {"id": next(self.store.ids), "created_at": "2026-12-09T10:00:00+00:00", **copy.deepcopy(row)}
+                if self.table == "space_invite":
+                    new = {"used_at": None, "used_by": None, **new}
                 if self.table == "task":
                     new.setdefault("status", "open")
                 if self.table == "person_fact":

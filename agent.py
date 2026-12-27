@@ -154,6 +154,7 @@ class _Run:
         for n in notes:
             ref = self.cite("note", n["id"], f"Note · {n.get('date')}", n.get("date"), space_id=n.get("initiative_id"))
             out.append({"ref": ref, "date": n.get("date"), "space": space_names.get(n.get("initiative_id"), "Others"), "summary": n.get("summary"),
+                        **({"written_by": f"{n['added_by_name']}, not the user"} if n.get("added_by_name") else {}),
                         "decisions": n.get("decisions"), "concerns": n.get("concerns"),
                         "location": n.get("location"), "what_was_said": (n.get("raw_text") or "")[:1800],
                         "tasks": [{"description": t["description"], "status": t.get("status"),
@@ -213,7 +214,7 @@ class _Run:
             if wanted_list and (list_name or "tasks").lower() != wanted_list and not (
                     list_name is None and wanted_list in text_utils.MAIN_LIST_NAMES):
                 continue
-            if owner in ("me", "them") and t.get("owner") != owner:
+            if owner in ("me", "them") and ("them" if t.get("assignee") else t.get("owner")) != owner:
                 continue
             due = t.get("due_date")
             if overdue_only and not (due and due < today and t.get("status") == "open"):
@@ -226,7 +227,8 @@ class _Run:
                         "space": spaces.get(t.get("initiative_id") or ((t.get("interaction") or {}).get("initiative") or {}).get("id")),
                         **({"detail": t["detail"]} if t.get("detail") else {}),
                         **({"repeat": t["repeat"]} if t.get("repeat") else {}),
-                        "owner": "user" if t.get("owner") == "me" else "someone else",
+                        "owner": t.get("assignee_name") or ("user" if t.get("owner") == "me" else "someone else"),
+                        **({"added_by": t["added_by_name"]} if t.get("added_by_name") else {}),
                         "due": due, "due_time": str(t["due_time"])[:5] if t.get("due_time") else None,
                         "overdue": bool(due and due < today and t.get("status") == "open")})
         return {"count": len(out), "tasks": out[:25]}

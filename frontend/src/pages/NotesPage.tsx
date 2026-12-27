@@ -14,6 +14,7 @@ import NewSpaceSheet from '../components/NewSpaceSheet'
 import SpaceGrid from '../components/SpaceGrid'
 import SpaceTile from '../components/SpaceTile'
 import ItemRow from '../components/ItemRow'
+import SharedWithYou from '../components/sharing/SharedWithYou'
 import ItemSheet from '../components/ItemSheet'
 import InteractionCard from '../components/InteractionCard'
 import PageHeader from '../components/PageHeader'
@@ -371,6 +372,8 @@ export default function NotesPage() {
           )}
         />
       )}
+
+      {!q && focusId === null && <SharedWithYou />}
 
       {newSpace && <NewSpaceSheet onClose={() => setNewSpace(false)} />}
 

@@ -216,7 +216,7 @@ def cards(user_id: str, now: Optional[datetime] = None) -> list:
     def hidden(kind: str, entity_id: int) -> bool:
         return put_away.get((kind, entity_id), "") > today.isoformat()
 
-    tasks = db.get_all_tasks_with_context(user_id, "open")
+    tasks = [t for t in db.get_all_tasks_with_context(user_id, "open") if not t.get("assignee")]      # given to someone else: theirs
     due = [c for c in _due(tasks, today, now.hour * 60 + now.minute) if not hidden("todo", c["id"])]
     papers, renewals = _papers(user_id, today, hidden)
     due = [c for c in due if c["id"] not in renewals]

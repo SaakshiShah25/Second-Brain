@@ -497,3 +497,14 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 7. Google Calendar on: the next meeting of today is on Home with who is coming. “Record it” opens the meeting sheet with those people filled in. A declined, cancelled or all-day event never shows. Remove MyConfía at myaccount.google.com/permissions: Home still works, and Settings shows the calendar as off.
 8. Pick two files from Drive: both are in Documents. Open one. Delete it here: it is still in Drive.
 9. Forward an email with a PDF from the address you sign in with: it is in Documents within a minute. Forward one without a file: it is a note. Send one from another address: nothing is filed.
+
+### Shared spaces (needs migration 62; two accounts, best on two phones)
+
+1. Open a space → the person with a + → it says how many notes, to-dos and documents people will see. Make a link, send it to the second person.
+2. They open it signed out, sign up or sign in (try Google too), and land on “Join …?”, not on Home. Join. The same link opened by a third person says it has been used.
+3. On their Spaces page it is under “Shared with you”. They see only that space: no other spaces, no People, no locked document.
+4. They add a note and a to-do. You see both with their name. Ask your own chat “do I love tea?” after they wrote “I love tea”: it must say it was them.
+5. Give them a to-do with a time in five minutes (“Who does it”). The reminder rings on their phone, not on yours, and opens the space.
+6. In the space's ask box they ask about something that is only in another space of yours: it says it isn't in this space.
+7. Switch them to “Can look”: adding and ticking are gone. Remove them: the space says they aren't in it any more; what they added is still there with their name.
+8. They leave by themselves (the arrow at the top): same result.

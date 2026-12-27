@@ -53,6 +53,8 @@ When a note mentions someone in your life, the App keeps a page for them: their 
 
 **Apps you connect.** If you connect Claude or ChatGPT, you choose which spaces it may see and whether it may change anything. What it reads goes to the company behind it (Anthropic or OpenAI) and is handled under that company's terms, not ours. Settings lists what each app read or changed for the last 90 days, and lets you pause or disconnect it.
 
+**Spaces you share.** People you invite into a space see everything in it, including what was there before they joined, and your name. You see their name and email; members see each other's names. They don't see the rest of your account. What someone adds to a space belongs to that space and stays there when they leave. Whoever asks a question in a shared space sends that space's notes to our AI providers, as with your own questions.
+
 **Google.** If you connect Google Calendar, we read your events to show the next one and who is coming. We do not store them, change them, or send them to an AI provider or to an app you connected. From Google Drive we can open only the files you pick. We keep their names, and fetch a file from your Drive when you open it. Our use of information received from Google follows the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including its Limited Use requirements. Disconnecting deletes our access.
 
 **Emails you forward.** If you turn on your forwarding address, emails you send to it pass through Resend, our email provider, and are filed as documents or notes. No AI reads one when it arrives; after that it is treated like any other note or document. Emails that you did not send yourself are dropped.

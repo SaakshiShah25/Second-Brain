@@ -180,7 +180,7 @@ def test_every_table_is_accounted_for():
 
 def test_only_these_functions_go_round_the_check():
     may = {"_db", "get_client", "get_people", "get_facts", "_all_links", "get_item_logs", "get_meeting_pieces", "get_connection", "get_connections", "save_connection", "update_connection",
-           "add_connection_log", "get_connection_log", "prune_connection_log", "_part_closed", "facts_v2_supported", "_supported"}
+           "add_connection_log", "get_connection_log", "prune_connection_log", "_part_closed", "_signed", "facts_v2_supported", "_supported"}
     for node in ast.parse((ROOT / "db.py").read_text()).body:
         if isinstance(node, ast.FunctionDef) and not node.name.endswith("_supported") and node.name not in may:
             assert "get_client()" not in ast.unparse(node) if hasattr(ast, "unparse") else True, node.name

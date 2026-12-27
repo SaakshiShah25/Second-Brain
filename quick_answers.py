@@ -233,7 +233,7 @@ def _todos(user_id: str, question: str, space_id: Optional[int] = None) -> Optio
     if _left_over(question, _TODO_WORDS, *[p for p, _a, _b in _WHEN.values()]):
         return None                # "for work", "with Priya": narrower than this knows how to be
     today = date.today()
-    rows = [t for t in db.get_all_tasks_with_context(user_id, "open") if not t.get("list_id") and t.get("repeat") != "yearly"
+    rows = [t for t in db.get_all_tasks_with_context(user_id, "open") if not t.get("list_id") and t.get("repeat") != "yearly" and not t.get("assignee")
             and (space_id is None or space_id == t.get("initiative_id"))]
     late = [t for t in rows if t.get("due_date") and t["due_date"] < today.isoformat()]
     if overdue:

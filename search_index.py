@@ -56,6 +56,7 @@ def _note_chunk(n: dict, involved: list = None) -> dict:
     title = f"Note · {n.get('date') or 'undated'}" + (f" · {initiative}" if initiative else "")
     text = "\n".join(p for p in [
         title,
+        f"Written by {n['added_by_name']}, not by you" if n.get("added_by_name") else "",
         _who(involved),
         f"Location: {n['location']}" if n.get("location") else "",
         f"Summary: {n.get('summary') or ''}",
@@ -75,7 +76,7 @@ def _task_chunk(t: dict, involved: list = None) -> dict:
         title = f"{lst.get('name')} · {t.get('description', '')[:60]}"
         head = f"Item in the list \"{lst.get('name')}\" ({'done' if t.get('status') == 'done' else 'open'})"
     else:
-        owner = "I owe this" if t.get("owner") == "me" else "Someone else owes this to me"
+        owner = f"{t['assignee_name']} is to do this" if t.get("assignee_name") else "I owe this" if t.get("owner") == "me" else "Someone else owes this to me"
         title = f"Task · {t.get('description', '')[:60]}"
         head = f"Task ({t.get('status')}) - {owner}"
     when = (f", due {t['due_date']}" + (f" at {str(t['due_time'])[:5]}" if t.get("due_time") else "")
@@ -84,6 +85,7 @@ def _task_chunk(t: dict, involved: list = None) -> dict:
         head + when + (f", repeats {t['repeat']}" if t.get("repeat") else ""),
         t.get("description", ""),
         t.get("detail") or "",
+        f"Added by {t['added_by_name']}" if t.get("added_by_name") else "",
         _join("Link", [str(x) for x in ((t.get("link") or {}).get("source"), f"{t['link']['minutes']} minutes" if (t.get("link") or {}).get("minutes") else "",
                                         f"suggested by {t['link']['by']}" if (t.get("link") or {}).get("by") else "") if x]),
         _who(involved),

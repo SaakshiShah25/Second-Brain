@@ -1,12 +1,14 @@
 import { useState } from 'react'
-import { Check, ChevronLeft, FileText, NotebookText, Pencil } from 'lucide-react'
+import { Check, ChevronLeft, FileText, NotebookText, Pencil, UserPlus } from 'lucide-react'
 import { useUpdateInitiative } from '../api/initiatives'
+import { useSharing } from '../api/sharing'
 import type { Interaction, ItemList as ListLabel, Task } from '../api/types'
 import { getInitiativeStyle, initiativeBadgeStyle } from '../lib/initiativeStyle'
 import AddToSpace from './AddToSpace'
 import BoardView from './board/BoardView'
 import ExportInitiativeButton from './ExportInitiativeButton'
 import Segmented from './Segmented'
+import ShareSheet from './sharing/ShareSheet'
 import InteractionCard from './InteractionCard'
 import InitiativeThings, { SectionHeader, thingCounts } from './InitiativeThings'
 import { noteCounts, noteSections } from '../lib/noteSections'
@@ -58,6 +60,9 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
   // The Notes part has two views: the extracted key points, and the notes exactly as written (open one to change or delete it).
   const [noteView, setNoteView] = useState<'points' | 'source'>('points')
   const updateInitiative = useUpdateInitiative()
+  const { data: sharing } = useSharing()
+  const members = (initiative && sharing?.spaces[initiative.id]) || []
+  const [sharingOpen, setSharingOpen] = useState(false)
   // The board of cards, or everything as it was: notes, to-dos and lists side by side. Remembered on this device.
   const [view, setViewState] = useState<'board' | 'all'>(() => (localStorage.getItem('confia.space-view') === 'all' ? 'all' : 'board'))
   const setView = (v: 'board' | 'all') => {
@@ -192,6 +197,11 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
             <Heading initiative={initiative} size="lg" />
           )}
           <span className="ml-auto flex items-center gap-2">
+            {initiative && sharing?.ready && (
+              <button type="button" onClick={() => setSharingOpen(true)} aria-label="Share this space" className={`pressable flex h-9 w-9 items-center justify-center rounded-full ${members.length ? 'text-accent' : 'text-text-muted'}`}>
+                <UserPlus size={18} strokeWidth={2} />
+              </button>
+            )}
             <ExportInitiativeButton name={spaceName} notes={notes} />
             <button
               type="button"
@@ -210,9 +220,15 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
         <p className="mt-2 pl-[3.125rem] text-[0.8125rem] text-text-faint">
           {editingSpace ? (initiative ? 'Rename the space, or move Notes, To-dos and Lists left and right. Tap ✓ when done.' : 'Move Notes, To-dos and Lists up and down. Tap ✓ when done.') : [notes.length ? noteCounts(notes) : '', thingCounts(items)].filter(Boolean).join(' · ') || 'Nothing yet'}
         </p>
+        {members.length > 0 && !editingSpace && (
+          <button type="button" onClick={() => setSharingOpen(true)} className="pressable mt-1 pl-[3.125rem] text-left text-[0.8125rem] font-medium text-accent">
+            Shared with {members.map((m) => m.name).join(', ')}
+          </button>
+        )}
       </div>
 
 
+      {sharingOpen && initiative && <ShareSheet spaceId={initiative.id} spaceName={spaceName} onClose={() => setSharingOpen(false)} />}
       <Segmented
         className="mb-4 lg:max-w-sm"
         value={view}

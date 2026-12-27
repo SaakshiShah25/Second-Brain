@@ -16,8 +16,18 @@ os.environ["SEAT_CAP"] = "0"  # the free-seat cap is off unless a test turns it 
 
 @pytest.fixture(autouse=True)
 def _no_event_persistence(monkeypatch):
+    import db
     import observability
 
+    import api.routers.push
+    import push_notify
+
+    # Some tests swap these for stand-ins and don't put them back.
+    monkeypatch.setattr(push_notify, "db", db)
+    monkeypatch.setattr(api.routers.push, "push_notify", push_notify)
+    # What one test's made-up database answered ("that table is there") says nothing about the next test's.
+    for name in [n for n in vars(db) if n.endswith("_seen") and isinstance(getattr(db, n), dict)]:
+        monkeypatch.setattr(db, name, {"ok": False, "asked": 0.0})
     monkeypatch.setattr(observability, "_ensure_worker", lambda: None)  # events stay in memory, nothing is flushed
     yield
     observability._pending.clear()

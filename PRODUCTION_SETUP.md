@@ -195,6 +195,12 @@ These are measured numbers. The admin page shows the live figures.
 - [ ] Run `scripts/migration_60_connections.sql`. Until then a connected app sees everything, as it always did, and there is no log.
 - [ ] Apps connected before it keep full access (documents excepted) until their owner narrows them in Settings.
 
+## Shared spaces
+
+- [ ] Run `scripts/migration_62_sharing.sql`. Until then the Share button isn't shown.
+- [ ] `FRONTEND_URL` on Render must be set: its address is the one in the invite links.
+- [ ] Someone invited still needs an account, so the seat limit and the waitlist apply to them too.
+
 ## Google and email
 
 Everything here is off until its settings exist. Run `scripts/migration_61_google_email.sql` first.

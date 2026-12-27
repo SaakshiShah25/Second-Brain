@@ -217,6 +217,35 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     ],
   },
   {
+    title: 'Sharing a space',
+    items: [
+      {
+        q: 'How do I share a space with someone?',
+        a: 'Open the space and tap the person with a + at the top. Choose whether they can add and edit or only look, make a link, and send it to them. Each link lets in one person and works for 7 days.',
+      },
+      {
+        q: 'What will they see?',
+        a: 'Everything in that space, including notes from before they joined. The Share screen tells you how much that is. They never see your other spaces, what you have saved about people, locked documents, or files that are in your Google Drive. If one message of yours was about two spaces, they see only the part that belongs to this one.',
+      },
+      {
+        q: 'Who can change what?',
+        a: 'People who can edit may add notes and to-dos, and tick, reword or hand out any to-do. They can change or delete only the notes they wrote, and delete only what they added. You can do everything, and you can change what someone may do or remove them at any time.',
+      },
+      {
+        q: 'How do I give a to-do to someone?',
+        a: 'Open the to-do and choose their name under “Who does it”. The reminder then goes to them instead of you, and it moves to their to-do page. You still find it in the space and under All.',
+      },
+      {
+        q: 'What happens when someone leaves?',
+        a: 'What they added stays in the space, and to-dos they were given go back to the owner. Nothing from the rest of their MyConfía was ever in there.',
+      },
+      {
+        q: 'Can I ask questions about a space shared with me?',
+        a: 'Yes, in the box at the top of that space. The answer comes from that space only and counts as one of your questions. Your own chat on Home, and a Claude or ChatGPT you connected, answer from your own things and don’t look into spaces of other people.',
+      },
+    ],
+  },
+  {
     title: 'Plans and paying',
     items: [
       {

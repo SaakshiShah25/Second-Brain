@@ -50,6 +50,10 @@ export interface Task {
   detail?: string | null
   // A saved link (needs migration 57).
   link?: TaskLink | null
+  // In a space shared with others (api/sharing.ts): who added it, and who it was given to. Empty = you.
+  added_by_name?: string
+  assignee?: string | null
+  assignee_name?: string
   created_at: string
   interaction?: {
     id: number
@@ -87,6 +91,7 @@ export interface Interaction {
   initiative_id: number | null // which user-managed initiative this note belongs to, if any - null = Uncategorized
   initiative?: { id: number; name: string; color: string | null } | null
   raw_text: string
+  added_by_name?: string // written by someone the space is shared with
   date: string | null
   location: string | null
   summary: string

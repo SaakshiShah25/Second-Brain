@@ -6,6 +6,7 @@ no real database, no sign-in, no AI keys. Only for this computer (it listens on 
     cd frontend && VITE_API_URL=http://localhost:8010 VITE_SUPABASE_URL=http://localhost:8010 VITE_SUPABASE_ANON_KEY=demo \
         npx vite --port 5180                                        # the app
     open http://localhost:8010/demo                                 # signs in as the demo person and opens it
+    open http://localhost:8010/demo?as=rohan                        # ...or as Rohan, who is in one of their spaces
 """
 import base64
 import json
@@ -30,6 +31,8 @@ import crypto_utils  # noqa: E402
 import db  # noqa: E402
 from api.auth import get_current_user_id  # noqa: E402
 from api.main import app  # noqa: E402
+from api.rate_limit import token_subject  # noqa: E402
+from fastapi import Query, Request  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import HTMLResponse  # noqa: E402
 
@@ -41,7 +44,7 @@ PERSON = {"id": world.USER, "aud": "authenticated", "role": "authenticated", "em
 
 def _seed() -> None:
     world.build()
-    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen", "_meetings_seen", "_connections_seen", "_google_seen"):
+    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen", "_meetings_seen", "_connections_seen", "_google_seen", "_sharing_seen"):
         getattr(db, seen)["ok"] = True
     family = db.get_initiative_by_name(world.USER, "Family")["id"]
     db.get_client().table("user_preference").update({"theme": "light", "font_size": "default", "terms_accepted_at": "2026-01-01T00:00:00Z",
@@ -92,29 +95,51 @@ def _seed_documents(family: int) -> None:
             "url": "https://example.com/" + title.replace(" ", "-").lower(), "title": title, "image": None, "source": source, "kind": "watch", "minutes": minutes, "by": by})
 
 
-def _token() -> str:
+ROHAN = {**PERSON, "id": "rohan", "email": "rohan@example.test", "user_metadata": {"full_name": "Rohan"}}
+PEOPLE = {p["id"]: p for p in (PERSON, ROHAN)}
+
+
+def _pretend_sharing() -> None:
+    """Asha's Family space is shared with Rohan, and Rohan's "Goa trip" with Asha."""
+    import sharing
+
+    db.get_client().table("user_preference").insert({"user_id": ROHAN["id"], "theme": "light", "font_size": "default", "terms_accepted_at": "2026-01-01T00:00:00Z",
+                                                     "tour_completed_at": "2026-01-01T00:00:00Z"}).execute()
+    family = db.get_initiative_by_name(world.USER, "Family")["id"]
+    sharing.join(ROHAN["id"], sharing.invite(world.USER, family, "edit"))
+    sharing.add_note(ROHAN["id"], family, "Took Dad to Dr Rao. BP is better, keep the same tablets till March.")
+    sharing.add_todo(ROHAN["id"], family, "Buy Dad's BP tablets", due_date=(date.today() + timedelta(days=2)).isoformat(), assignee=ROHAN["id"])
+    goa = db.create_initiative(ROHAN["id"], "Goa trip")["id"]
+    db.create_interaction(ROHAN["id"], raw_text="Hotel is booked for 14 to 17 January, two rooms.", summary="Hotel booked", date=date.today().isoformat(), initiative_id=goa)
+    db.create_interaction(ROHAN["id"], raw_text="PRIVATE: only Rohan may read this", summary="PRIVATE", date=date.today().isoformat())
+    sharing.join(world.USER, sharing.invite(ROHAN["id"], goa, "edit"))
+    sharing.add_todo(world.USER, goa, "Book the train tickets", due_date=(date.today() + timedelta(days=1)).isoformat(), assignee=world.USER)
+    db.create_task(ROHAN["id"], None, "Rent two scooters", initiative_id=goa)
+
+
+def _token(user: str) -> str:
     part = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")      # noqa: E731
-    return f"{part({'alg': 'none', 'typ': 'JWT'})}.{part({'sub': world.USER, 'exp': int(time.time()) + 86400, 'aud': 'authenticated'})}.ZGVtbw"
+    return f"{part({'alg': 'none', 'typ': 'JWT'})}.{part({'sub': user, 'exp': int(time.time()) + 86400, 'aud': 'authenticated'})}.ZGVtbw"
 
 
-def _session() -> dict:
-    return {"access_token": _token(), "refresh_token": "demo", "token_type": "bearer", "expires_in": 86400, "expires_at": int(time.time()) + 86400, "user": PERSON}
+def _session(user: str) -> dict:
+    return {"access_token": _token(user), "refresh_token": user, "token_type": "bearer", "expires_in": 86400, "expires_at": int(time.time()) + 86400, "user": PEOPLE[user]}
 
 
 @app.get("/auth/v1/user")
-def _user():
-    return PERSON
+def _user(request: Request):
+    return PEOPLE[token_subject(request)]
 
 
 @app.post("/auth/v1/token")
-def _refresh():
-    return _session()
+async def _refresh(request: Request):
+    return _session((await request.json()).get("refresh_token") if request.headers.get("content-type", "").startswith("application/json") else world.USER)
 
 
 @app.get("/demo", response_class=HTMLResponse)
-def _demo():
-    s = _session()
-    return HTMLResponse(f"<script>location.href={json.dumps(APP)}+'/#access_token={s['access_token']}&refresh_token=demo&expires_in=86400&expires_at={s['expires_at']}&token_type=bearer&type=magiclink'</script>")
+def _demo(who: str = Query("asha", alias="as")):
+    s = _session("rohan" if who == "rohan" else world.USER)
+    return HTMLResponse(f"<script>location.href={json.dumps(APP)}+'/#access_token={s['access_token']}&refresh_token={s['refresh_token']}&expires_in=86400&expires_at={s['expires_at']}&token_type=bearer&type=magiclink'</script>")
 
 
 def _pretend_connections() -> None:
@@ -206,17 +231,22 @@ def _pretend_payments() -> None:
     billing._call = call
 
 
-app.dependency_overrides[get_current_user_id] = lambda: world.USER
+def _who(request: Request) -> str:
+    return token_subject(request) or world.USER
+
+
+app.dependency_overrides[get_current_user_id] = _who
 app.add_middleware(CORSMiddleware, allow_origins=[APP], allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
 
 if __name__ == "__main__":
     import uvicorn
 
     _seed()
-    db.get_user_email = lambda uid: PERSON["email"]
-    db.get_first_name = lambda uid: "Asha"
+    db.get_user_email = lambda uid: PEOPLE[uid]["email"]
+    db.get_first_name = lambda uid: PEOPLE[uid]["user_metadata"]["full_name"]
     _pretend_meetings()
     _pretend_connections()
+    _pretend_sharing()
     if os.environ.get("DEMO_PLANS"):
         _pretend_payments()
     uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "8010")), log_level="warning")

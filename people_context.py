@@ -149,7 +149,8 @@ def note_lines(note: dict, person: dict, others: list, sole: bool, wanted: set) 
                 continue
             keep.append(line)
     keep.sort(key=lambda l: -_overlap(l, wanted))     # stable: the note's own order breaks ties
-    return keep[:LINES_PER_NOTE]
+    by = note.get("added_by_name")                    # someone the space is shared with: their "I" is not the user's
+    return [f"{by} wrote: {line}" if by else line for line in keep[:LINES_PER_NOTE]]
 
 
 # ---------------------------------------------------------------- the pieces

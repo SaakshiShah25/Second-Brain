@@ -109,6 +109,7 @@ _ENCRYPTED_TEXT_FIELDS = {
     "meeting_piece": ["text"],
     "connection_log": ["said"],
     "google_grant": ["access_token", "refresh_token", "email"],
+    "space_member": ["name", "email"],
 }
 _ENCRYPTED_JSON_FIELDS = {
     "interaction": ["sentiment", "topics", "extracted_facts", "decisions", "concerns"],
@@ -162,7 +163,7 @@ def _decrypt_rows(table: str, rows: list) -> list:
 def create_interaction(user_id: str, raw_text="", date=None, location=None, appearance="",
                         summary="", sentiment=None, topics=None, extracted_facts=None,
                         embedding=None, geo_lat=None, geo_lng=None, geo_address=None, maps_url=None,
-                        decisions=None, concerns=None, initiative_id=None, source_id=None):
+                        decisions=None, concerns=None, initiative_id=None, source_id=None, added_by=None):
     row = {
         "user_id": user_id,
         "raw_text": raw_text,
@@ -188,6 +189,8 @@ def create_interaction(user_id: str, raw_text="", date=None, location=None, appe
         # One message that touched several initiatives is saved as one note per initiative; the first holds the
         # original text and the others point at it (and are deleted with it) instead of repeating it.
         row["source_id"] = source_id
+    if added_by:
+        row["added_by"] = added_by              # someone the space is shared with (sharing.py); nobody written = its owner
     resp = _db().table("interaction").insert(_encrypt_fields("interaction", row)).execute()
     return resp.data[0]["id"]
 
@@ -251,7 +254,25 @@ def _own_part(user_id: str, notes: list) -> list:
     for n in notes:
         if n["id"] in closed:
             n["raw_text"] = ""
-    return notes
+    return _signed(user_id, notes)
+
+
+def _signed(user_id: str, rows: list) -> list:
+    """In a space shared with others (sharing.py): the names of who added a row and who it was given to. Nothing is read when all of
+    it is the owner's own, which is nearly always. A to-do given to someone who is no longer in its space is the owner's again."""
+    if not any(r.get("added_by") or r.get("assignee") for r in rows):
+        return rows
+    members = _decrypt_rows("space_member", get_client().table("space_member").select("initiative_id, user_id, name, left_at").eq("owner_id", user_id).execute().data)
+    names = {m["user_id"]: m["name"] for m in members}
+    inside = {(m["initiative_id"], m["user_id"]) for m in members if not m["left_at"]}
+    for r in rows:
+        if r.get("added_by"):
+            r["added_by_name"] = names.get(r["added_by"], "Someone who left")
+        if r.get("assignee") and (r.get("initiative_id"), r["assignee"]) in inside:
+            r["assignee_name"] = names[r["assignee"]]
+        else:
+            r["assignee"] = None
+    return rows
 
 
 def get_ids(user_id: str, table: str) -> set:
@@ -324,7 +345,7 @@ def reminder_time_supported() -> bool:
 
 def create_task(user_id: str, interaction_id, description, due_date=None, owner="me", due_time=None, initiative_id=None,
                 list_id=None, repeat=None, detail=None, priority=None, remind_before=None, remind_on=None,
-                remind_time=None, link=None):
+                remind_time=None, link=None, added_by=None):
     """One item. `interaction_id` is the note it came from, or None for an item captured on its own
     ("add Dune to my reading list"); `list_id` None means the main Tasks list."""
     row = {
@@ -344,6 +365,8 @@ def create_task(user_id: str, interaction_id, description, due_date=None, owner=
             row[key] = value
     if link and links_supported():
         row["link"] = link
+    if added_by:
+        row["added_by"] = added_by
     # Priority and reminders need their migrations (38, 41, 45); without them the item still saves, minus these.
     if priority in ("high", "low") and task_extras_supported():
         row["priority"] = priority
@@ -371,7 +394,7 @@ def get_tasks_for_interactions(user_id: str, interaction_ids: list):
     if not interaction_ids:
         return []
     resp = _db().table("task").select("*").in_("interaction_id", interaction_ids).eq("user_id", user_id).execute()
-    return _decrypt_rows("task", resp.data)
+    return _signed(user_id, _decrypt_rows("task", resp.data))
 
 
 def get_all_tasks_with_context(user_id: str, status: str = None, ids=None):
@@ -387,7 +410,7 @@ def get_all_tasks_with_context(user_id: str, status: str = None, ids=None):
              .eq("user_id", user_id))
         return q.eq("status", status) if status else q
     rows = _every(lambda: query().order("due_date", nullsfirst=False)) if ids is None else _by_ids(query, ids)
-    return _decrypt_rows("task", rows)
+    return _signed(user_id, _decrypt_rows("task", rows))
 
 
 def update_task_status(user_id: str, task_id: int, status: str):
@@ -413,14 +436,14 @@ def get_tasks_to_remind(user_id: str, today: str, since: str) -> list:
     and that haven't been reminded yet."""
     if not task_extras_supported():
         return []
-    resp = (
-        _db().table("task").select("*")
-        .eq("user_id", user_id).eq("status", "open")
-        .gte("remind_on", since).lte("remind_on", today)
-        .is_("reminded_on", "null")
-        .execute()
-    )
-    return _decrypt_rows("task", resp.data)
+    def asked_of(column):
+        return (_db().table("task").select("*").eq(column, user_id).eq("status", "open")
+                .gte("remind_on", since).lte("remind_on", today).is_("reminded_on", "null").execute().data)
+    rows = asked_of("user_id")
+    if sharing_supported():
+        have = {r["id"] for r in rows}
+        rows += [r for r in asked_of("assignee") if r["id"] not in have]
+    return _decrypt_rows("task", rows)
 
 
 def mark_tasks_reminded(task_ids: list, on_date: str) -> None:
@@ -429,15 +452,16 @@ def mark_tasks_reminded(task_ids: list, on_date: str) -> None:
 
 
 def get_users_with_reminders(today: str, since: str) -> set:
-    """Users who have at least one open task with a reminder due (so the scheduler only builds messages for them)."""
+    """Users who have at least one open task with a reminder due, their own or given to them (so the scheduler only builds messages
+    for them)."""
     if not task_extras_supported():
         return set()
     resp = (
-        _db().table("task").select("user_id")
+        _db().table("task").select("user_id, assignee" if sharing_supported() else "user_id")
         .eq("status", "open").gte("remind_on", since).lte("remind_on", today).is_("reminded_on", "null")
         .execute()
     )
-    return {r["user_id"] for r in resp.data}
+    return {who for r in resp.data for who in (r["user_id"], r.get("assignee")) if who}
 
 
 def update_task_owner(user_id: str, task_id: int, owner: str):
@@ -482,15 +506,19 @@ def get_reminder_candidates(user_ids: list, until_date: str) -> list:
     early = remind_before_supported()
     if early:
         columns += ", remind_before"
-    resp = (
-        _db().table("task")
-        .select(columns)
-        .in_("user_id", list(user_ids)).eq("status", "open")
-        .not_.is_("due_date", "null").lte("due_date", until_date)
-        .or_("due_time.not.is.null,repeat.not.is.null" + (",remind_before.not.is.null" if early else ""))
-        .execute()
-    )
-    return _decrypt_rows("task", resp.data)
+    shared = sharing_supported()
+    if shared:
+        columns += ", assignee, initiative_id"
+
+    def asked_of(column):
+        return (_db().table("task").select(columns).in_(column, list(user_ids)).eq("status", "open")
+                .not_.is_("due_date", "null").lte("due_date", until_date)
+                .or_("due_time.not.is.null,repeat.not.is.null" + (",remind_before.not.is.null" if early else "")).execute().data)
+    rows = asked_of("user_id")
+    if shared:
+        have = {r["id"] for r in rows}
+        rows += [r for r in asked_of("assignee") if r["id"] not in have]
+    return _decrypt_rows("task", rows)
 
 
 def mark_task_reminded(task_id: int, key: str):
@@ -1068,6 +1096,82 @@ def get_connection_log(user_id: str, connection_id: str = None, before: int = No
 
 def prune_connection_log(user_id: str, before: str) -> None:
     get_client().table("connection_log").delete().eq("user_id", user_id).lt("created_at", before).execute()
+
+
+# ---------- Shared spaces (schema.sql section 62; sharing.py decides who may do what) ----------
+
+_sharing_seen = {"ok": False, "asked": 0.0}
+
+
+def sharing_supported() -> bool:
+    return _supported(_sharing_seen, "task", "assignee")
+
+
+def get_membership(space_id: int, user_id: str) -> Optional[dict]:
+    rows = _db().table("space_member").select("*").eq("initiative_id", space_id).eq("user_id", user_id).execute().data
+    return _decrypt_row("space_member", rows[0]) if rows else None
+
+
+def get_memberships(user_id: str) -> list:
+    """The spaces of other people this person is in now."""
+    return _db().table("space_member").select("initiative_id, owner_id, role").eq("user_id", user_id).is_("left_at", "null").execute().data
+
+
+def get_members(owner_id: str, space_id: int = None) -> list:
+    """Everyone who is or was in the owner's spaces, or in one of them."""
+    if not sharing_supported():
+        return []
+    q = _db().table("space_member").select("*").eq("owner_id", owner_id)
+    if space_id is not None:
+        q = q.eq("initiative_id", space_id)
+    return _decrypt_rows("space_member", q.order("joined_at").execute().data)
+
+
+def get_active_members() -> set:
+    """{(space id, user id)} of everyone in anybody's space now: for the reminders."""
+    if not sharing_supported():
+        return set()
+    return {(r["initiative_id"], r["user_id"]) for r in _every(
+        lambda: _db().table("space_member").select("initiative_id, user_id").is_("left_at", "null"), order=("initiative_id", "user_id"))}
+
+
+def save_membership(space_id: int, user_id: str, owner_id: str, role: str, name: str, email: str) -> None:
+    _db().table("space_member").upsert(_encrypt_fields("space_member", {
+        "initiative_id": space_id, "user_id": user_id, "owner_id": owner_id, "role": role, "name": name, "email": email, "left_at": None,
+        "joined_at": datetime.now(timezone.utc).isoformat()}), on_conflict="initiative_id,user_id").execute()
+
+
+def update_membership(owner_id: str, space_id: int, user_id: str, **fields) -> bool:
+    """False when that person isn't in the space."""
+    return bool(_db().table("space_member").update(fields).eq("owner_id", owner_id).eq("initiative_id", space_id).eq("user_id", user_id)
+                .is_("left_at", "null").execute().data)
+
+
+def unassign(owner_id: str, space_id: int, user_id: str) -> None:
+    _db().table("task").update({"assignee": None}).eq("user_id", owner_id).eq("initiative_id", space_id).eq("assignee", user_id).execute()
+
+
+def add_invite(owner_id: str, space_id: int, role: str, token_hash: str, expires_at: str) -> None:
+    _db().table("space_invite").insert({"initiative_id": space_id, "owner_id": owner_id, "role": role, "token_hash": token_hash, "expires_at": expires_at}).execute()
+
+
+def get_invites(owner_id: str, space_id: int) -> list:
+    return _db().table("space_invite").select("id, role, expires_at, used_at").eq("owner_id", owner_id).eq("initiative_id", space_id).order("id").execute().data
+
+
+def get_invite(token_hash: str) -> Optional[dict]:
+    rows = _db().table("space_invite").select("*").eq("token_hash", token_hash).execute().data
+    return rows[0] if rows else None
+
+
+def use_invite(token_hash: str, user_id: str, now: str) -> bool:
+    """Takes the link, once: of two people at the same moment only one gets a row back."""
+    return bool(_db().table("space_invite").update({"used_by": user_id, "used_at": now}).eq("token_hash", token_hash).is_("used_at", "null")
+                .gt("expires_at", now).execute().data)
+
+
+def delete_invite(owner_id: str, space_id: int, invite_id: int) -> None:
+    _db().table("space_invite").delete().eq("owner_id", owner_id).eq("initiative_id", space_id).eq("id", invite_id).execute()
 
 
 # ---------- Google, and mail sent to be filed (schema.sql section 61, google_link.py, inbound_email.py) ----------

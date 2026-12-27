@@ -78,6 +78,11 @@ export default function ItemRow({
         Due {midSentence(when)}
       </span>
     ) : null,
+    task.assignee_name ? (
+      <span key="w" className="flex-shrink-0 whitespace-nowrap">
+        For {task.assignee_name}
+      </span>
+    ) : null,
     task.repeat ? (
       <span key="r" className="flex flex-shrink-0 items-center gap-1 whitespace-nowrap">
         <RepeatIcon size={12} strokeWidth={2.2} />
@@ -93,6 +98,11 @@ export default function ItemRow({
       <span key="l" className="min-w-0 truncate">
         {list.emoji ? `${list.emoji} ` : ''}
         {list.name}
+      </span>
+    ) : null,
+    task.added_by_name ? (
+      <span key="b" className="min-w-0 truncate">
+        by {task.added_by_name}
       </span>
     ) : null,
   ].filter(Boolean)

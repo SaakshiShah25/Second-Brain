@@ -77,10 +77,16 @@ export async function share(docs: Doc[]) {
 }
 
 /** Opens it in the browser's own viewer. The empty tab is opened during the tap, or it would be blocked. */
-export async function openDocument(doc: Doc) {
+export const openDocument = (doc: Doc) => openWith(async () => (await getFiles([doc]))[0])
+
+/** The same for a file in someone else's shared space, which comes from its own address. */
+export const openFile = (title: string, type: string, get: () => Promise<Blob>) =>
+  openWith(async () => new File([await get()], `${title.replace(/[\\/:*?"<>|]+/g, '-')}${{ 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png' }[type] ?? ''}`, { type }))
+
+async function openWith(get: () => Promise<File>) {
   const win = window.open('', '_blank')
   try {
-    const [file] = await getFiles([doc])
+    const file = await get()
     // Only a picture or a PDF is shown: a saved web page would run as if it were the app.
     if (!win || !/^(image\/(png|jpeg|webp|gif)|application\/pdf)$/.test(file.type)) {
       win?.close()
