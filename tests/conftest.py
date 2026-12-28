@@ -4,6 +4,7 @@ called "m1", "m3" - into the live app_event table, where they showed up as "nvid
 import os
 import pathlib
 import sys
+import types
 
 import pytest
 
@@ -16,6 +17,23 @@ os.environ["SUPABASE_URL"] = "http://127.0.0.1:9"
 os.environ["SUPABASE_KEY"] = "test-key-not-real"
 os.environ["SUPABASE_SERVICE_KEY"] = "test-key-not-real"
 os.environ["SEAT_CAP"] = "0"  # the free-seat cap is off unless a test turns it on (tests/test_seats.py)
+
+
+try:                                     # Newer Supabase libraries try a dead address again after 1, 2 and 4 seconds, and the address above is dead
+    import postgrest._sync.request_builder as _requests_to_supabase
+    if hasattr(_requests_to_supabase, "get_retry_delay"):
+        _requests_to_supabase.get_retry_delay = lambda attempt: 0
+except ImportError:
+    pass
+
+
+def every_route(app):
+    """(method, path) of every address under /api/. Read from the app's own description: what `app.routes` holds differs between
+    versions of FastAPI. A route left out of the description isn't here; tests/test_wiring.py knows which those are."""
+    for path, methods in app.openapi()["paths"].items():
+        for method in sorted(m.upper() for m in methods):
+            if path.startswith("/api/") and method not in ("HEAD", "OPTIONS"):
+                yield method, path
 
 
 def _own_modules():
@@ -34,7 +52,7 @@ def _every_module_put_back():
     yield
     for module, names in before:
         now = vars(module)
-        for name in [n for n in now if n not in names]:
+        for name in [n for n in now if n not in names and not isinstance(now[n], types.ModuleType)]:      # (a part loaded meanwhile stays)
             del now[name]
         now.update(names)
 

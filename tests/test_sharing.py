@@ -22,6 +22,7 @@ import sharing
 from api.auth import get_current_user_id
 from api.main import app
 from api.rate_limit import limiter
+from conftest import every_route
 from test_access import house  # noqa: F401 - the fixture
 from test_people import U, world  # noqa: F401 - the fixture
 
@@ -92,10 +93,7 @@ def _model(monkeypatch, said="It was 142."):
 
 def _routes():
     """Every route in the app that a signed-in person can call."""
-    for route in app.routes:
-        for method in sorted(getattr(route, "methods", None) or ()):
-            if route.path.startswith("/api/") and method not in ("HEAD", "OPTIONS"):
-                yield method, route.path
+    return every_route(app)
 
 
 @pytest.mark.parametrize("who", [ROHAN, MEERA, STRANGER])

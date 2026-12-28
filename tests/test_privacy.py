@@ -32,6 +32,7 @@ import voice
 from api.auth import get_current_user_id
 from api.main import app
 from api.rate_limit import limiter
+from conftest import every_route
 from test_access import house  # noqa: F401 - the fixture
 from test_people import U, world  # noqa: F401 - the fixture
 
@@ -133,21 +134,20 @@ def test_nothing_from_a_private_space_leaves_for_an_ai_whatever_is_done_in_the_a
     assert h.log and not leaks(h)                                    # the index of everything was built: the open spaces were sent, this was not
     numbers = sorted({r["id"] for t in access.SPACED | access.DERIVED | {"initiative", "person"} for r in h.store.tables.get(t, []) if isinstance(r.get("id"), int)})
     skip = ("/api/admin", "/api/billing", "/api/account", "/api/push", "/api/google", "/api/inbound", "/api/whatsapp", "/api/launch")
-    for route in app.routes:
-        for method in sorted((getattr(route, "methods", None) or set()) - {"HEAD", "OPTIONS", "DELETE"}):       # (deleting has its own test)
-            if not route.path.startswith("/api/") or route.path.startswith(skip):
-                continue
-            slots = [p for p in route.path.split("/") if p.startswith("{")]
-            for n in numbers if slots else [0]:
-                url = route.path
-                for slot in slots:
-                    url = url.replace(slot, str(h.diary if slot == "{space_id}" and len(slots) > 1 else n), 1)
-                body = {"text": "What did Priya say about the plan?", "query": "What did Priya say about the plan?", "question": "What did Priya say about the plan?", "name": "x", "description": "call mom",
-                        "initiative_id": h.diary, "space_id": h.diary, "raw_text": "Priya likes tea", "summary": "Priya likes tea", "ids": numbers[:30], "value": "Likes tea", "title": "x"}
-                if route.path == "/api/initiatives/{initiative_id}":
-                    body.pop("name")
-                h.app.request(method, url, **({} if method == "GET" else {"json": body}))
-                tried += 1
+    for method, path in every_route(app):
+        if method == "DELETE" or path.startswith(skip):                                                          # (deleting has its own test)
+            continue
+        slots = [p for p in path.split("/") if p.startswith("{")]
+        for n in numbers if slots else [0]:
+            url = path
+            for slot in slots:
+                url = url.replace(slot, str(h.diary if slot == "{space_id}" and len(slots) > 1 else n), 1)
+            body = {"text": "What did Priya say about the plan?", "query": "What did Priya say about the plan?", "question": "What did Priya say about the plan?", "name": "x", "description": "call mom",
+                    "initiative_id": h.diary, "space_id": h.diary, "raw_text": "Priya likes tea", "summary": "Priya likes tea", "ids": numbers[:30], "value": "Likes tea", "title": "x"}
+            if path == "/api/initiatives/{initiative_id}":
+                body.pop("name")
+            h.app.request(method, url, **({} if method == "GET" else {"json": body}))
+            tried += 1
     assert tried > 500 and not leaks(h)
 
 
