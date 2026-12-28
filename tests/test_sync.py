@@ -169,7 +169,7 @@ def test_a_message_the_ai_could_not_take_is_kept_to_send_again(app, monkeypatch)
     monkeypatch.setattr(chat, "chat", busy)
     assert app.post("/api/sync/message", json=m).status_code == 503 and db.get_sync_op(U, m["id"]) is None
     db.claim_sync_op(U, m["id"])
-    app.store.tables["sync_op"][-1].update(done=False, created_at="2026-01-01T00:00:00+00:00")
+    app.store.tables["sync_op"][-1].update(done=False, created_at=(datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat())    # (after 90 days it is cleared away)
     assert app.post("/api/sync/message", json=m).json() == {"status": "unsure"}      # never saved twice behind the person's back
 
 
