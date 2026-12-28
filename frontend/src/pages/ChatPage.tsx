@@ -414,7 +414,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
         <span className="flex-1" />
         {messages.length > 0 && nowCount > 0 && (
           <button type="button" onClick={() => setShowNow(true)} className="pressable h-8 flex-shrink-0 rounded-full bg-accent-soft px-3 text-[0.8125rem] font-semibold text-accent">
-            {nowCount} now
+            {nowCount} {nowCount === 1 ? 'reminder' : 'reminders'}
           </button>
         )}
         {messages.length > 0 && (
@@ -608,7 +608,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
       )}
 
       {showNow && (
-        <Sheet onClose={() => setShowNow(false)} title="Now">
+        <Sheet onClose={() => setShowNow(false)} title="Reminders">
           <NowCards />
         </Sheet>
       )}

@@ -8,7 +8,7 @@ import StartMeetingSheet from './meetings/StartMeetingSheet'
 
 const ICON = { todo: ListTodo, old_todo: Lightbulb, note: Lightbulb, person_date: Cake, todo_date: Cake, document: FileClock, meeting: AudioLines, event: CalendarDays }
 
-// The few things on Home that need you now, and at most one forgotten one. Each says why it is there; the server picks them
+// Reminders on Home: the few things that need you now, and at most one forgotten one. Each says why it is there; the server picks them
 // by rules (now_cards.py). Tapping one opens it.
 export default function NowCards({ limit = 5 }: { limit?: number }) {
   const { data } = useNow()
@@ -34,7 +34,7 @@ export default function NowCards({ limit = 5 }: { limit?: number }) {
   }
 
   return (
-    <section aria-label="Now" className="flex flex-col gap-2.5">
+    <section aria-label="Reminders" className="flex flex-col gap-2.5">
       {cards.map((c) => {
         const Icon = ICON[c.kind]
         const task = c.kind === 'todo' || c.kind === 'old_todo' ? tasks.find((t) => t.id === c.task_id) : undefined

@@ -83,7 +83,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'How do I keep a document?',
-        a: 'You → Documents → +, or the + next to the chat box. Take a photo or choose a file (up to 15 MB), say what it is (“Mom’s passport”) and save. Every file is encrypted before it is stored.',
+        a: 'You → Documents → +, or the + next to the chat box. Take a photo or choose a file (up to 15 MB), say what it is (“Mom’s passport”, “Sem 2 marksheet”) and save. It is called what you called it; to rename it, open it and tap the pencil. Every file is encrypted before it is stored.',
       },
       {
         q: 'How do I get it back?',
@@ -121,6 +121,10 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       {
         q: 'Does each space have its own chat?',
         a: 'Yes: the box at the foot of a space. What you say there is saved in that space, and a question looks there first. If the answer is somewhere else, it says so.',
+      },
+      {
+        q: 'What does “2 reminders” at the top of Home mean?',
+        a: 'Things that need you soon: an overdue to-do, a meeting about to start, a birthday, a document about to expire, or a note you may have forgotten. Tap it to see them. Done ticks one off, Later brings it back tomorrow.',
       },
       {
         q: 'Why is this card on Home?',

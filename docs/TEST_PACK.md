@@ -204,7 +204,7 @@ Log "Rekha is my mom's sister" and "Rekha's birthday is 4 March", then ask (each
 ### Boards, Home cards and You (needs `scripts/migration_56_boards.sql`)
 
 1. **Menu:** three places, Home, Spaces, You. No Today or People tab; `/today` still opens from "All to-dos" on Home, People from You.
-2. **Home cards:** with an overdue to-do, a card says "3 days overdue". **Done** ticks it, **Later** hides it until tomorrow. With a conversation on screen, "2 now" at the top opens the same cards.
+2. **Home cards:** with an overdue to-do, a card says "3 days overdue". **Done** ticks it, **Later** hides it until tomorrow. With a conversation on screen, "2 reminders" at the top opens the same cards.
 3. **Board:** open Family: cards for to-dos, birthdays, people, coming up, notes. Before migration 56 there is no "Add a card" or "Arrange".
 4. **Add a card:** type "a tracker for Dad's BP" -> preview -> Add. Tap it, log 130 and 85 twice: a line appears. Say "Dad BP 128/84" on Home: "Logged **Dad's BP**: 128/84 mmHg." and the card shows it. "What was Dad's BP?" must not log anything.
 5. **Water:** "8 glasses of water a day" -> + adds one; the bar fills. **Habit:** the tick counts today once only.
@@ -453,7 +453,7 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 - **"Sorted into the right spaces" box (phone):** the four space panels have the same small margin on top, bottom and both sides, and the same gap between them.
 
 ### Documents and links (needs migration 57)
-1. You → Documents → + → Choose files: pick a photo, type "my passport", leave **Just keep it locked** on, Save. Add a second one as "mom's PAN card". Both show with a small picture and a lock.
+1. You → Documents → + → Choose files: pick a photo, type "my passport", leave **Just keep it locked** on, Save. Add a second one as "mom's PAN card". Both show with a small picture and a lock. Add two more as "sem2 marksheet" and "sem4 marksheet": they are called "Sem 2 marksheet" and "Sem 4 marksheet", and asking for "sem 2 marksheet" gives only that one.
 2. On Home type "my passport and my mom's PAN card": exactly those two files come up, ticked. **Download ZIP** gives one file holding "Passport" and "Mom's PAN card". On a phone, **Share** opens the phone's share sheet with the files.
 3. Type "renew my passport": it is saved as a to-do, not treated as a request. Ask for something you don't have ("my visa"): it says so.
 4. Open the passport → pencil → set an expiry date 12 days away: Home shows "Expires in 12 days". Do the same on a file saved with **Read and file it**: a "Renew ..." to-do appears; change the date and the to-do moves; clear it and the to-do goes.
