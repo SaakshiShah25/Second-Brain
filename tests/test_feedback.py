@@ -1,5 +1,5 @@
 """Feedback: when the rating card is asked, what is accepted, and the admin summary."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -9,10 +9,16 @@ import db
 from api.routers import admin, feedback
 
 
+def _days_ago(n):
+    return (datetime.now(timezone.utc) - timedelta(days=n)).isoformat()
+
+
 @pytest.fixture
 def store(monkeypatch):
-    s = SimpleNamespace(notes=10, rows=[], alerts=[])
+    s = SimpleNamespace(notes=10, done=0, first=_days_ago(9), rows=[], alerts=[])
     monkeypatch.setattr(db, "count_interactions", lambda uid: s.notes)
+    monkeypatch.setattr(db, "count_done_tasks", lambda uid: s.done)
+    monkeypatch.setattr(db, "get_first_note_time", lambda uid: s.first)
 
     def count(uid, since, kinds):
         return sum(1 for r in s.rows if r["user_id"] == uid and r["kind"] in kinds and r["created_at"] >= since)
@@ -42,31 +48,39 @@ def send(kind, **kw):
     return feedback.send.__wrapped__(None, body, "u1")
 
 
-def test_not_asked_until_a_few_notes_are_saved(store):
-    store.notes = 2
+def test_someone_new_looks_around_first(store):
+    store.notes, store.done = 2, 1
     assert feedback.prompt("u1") == {"ask": False}
-    store.notes = 5
+    store.done = 2                                       # 2 notes and 2 to-dos ticked off: four things went well
+    assert feedback.prompt("u1") == {"ask": True}
+    store.first = datetime.now(timezone.utc).isoformat()
+    assert feedback.prompt("u1") == {"ask": False}       # but never on the first day
+    store.first = None
+    assert feedback.prompt("u1") == {"ask": False}
+
+
+def test_not_now_asks_again_after_five_more_successes_and_a_few_days(store):
+    store.notes = 6
+    send("snooze")
+    store.notes, store.done = 9, 2
+    assert feedback.prompt("u1") == {"ask": False}       # just said not now
+    store.rows[-1]["created_at"] = _days_ago(4)
+    assert feedback.prompt("u1") == {"ask": True}        # 5 more
+    store.done = 1
+    assert feedback.prompt("u1") == {"ask": False}       # 4 more
+    store.rows[-1]["context"] = {"notes_at": 4}          # answered before to-dos counted: only notes are compared
     assert feedback.prompt("u1") == {"ask": True}
 
 
-def test_not_now_asks_again_after_five_more_notes_not_thirty_days(store):
-    store.notes = 6
-    send("snooze")
-    store.notes = 10
-    assert feedback.prompt("u1") == {"ask": False}       # 4 more notes
-    store.notes = 11
-    assert feedback.prompt("u1") == {"ask": True}        # 5 more notes
-
-
-def test_after_a_rating_the_next_ask_is_25_notes_and_30_days_later(store):
+def test_after_a_rating_the_next_ask_is_25_successes_and_30_days_later(store):
     store.notes = 6
     send("rating", rating=3)
     store.notes = 40
-    assert feedback.prompt("u1") == {"ask": False}       # plenty of notes, but only just rated
-    store.rows[-1]["created_at"] = "2026-01-01T00:00:00+00:00"   # a month and more ago
+    assert feedback.prompt("u1") == {"ask": False}       # plenty since, but only just rated
+    store.rows[-1]["created_at"] = _days_ago(31)
     assert feedback.prompt("u1") == {"ask": True}
     store.notes = 20
-    assert feedback.prompt("u1") == {"ask": False}       # old enough, but only 14 notes since
+    assert feedback.prompt("u1") == {"ask": False}       # old enough, but only 14 since
 
 
 def test_choosing_something_else_needs_a_few_words(store):
@@ -88,7 +102,7 @@ def test_unknown_reasons_are_dropped_and_context_is_trimmed(store):
     send("issue", message="It lost my note", tags=["broke", "<script>"], context={"app_version": "1.2", "secret": "x", "included": "a reply"})
     row = store.rows[0]
     assert row["tags"] == ["broke"]
-    assert set(row["context"]) == {"app_version", "included", "notes_at"}
+    assert set(row["context"]) == {"app_version", "included", "successes_at"}
 
 
 def test_only_poor_ratings_and_problems_email_the_admin(store):
@@ -146,5 +160,5 @@ def test_admin_feedback_says_how_many_people_have_been_asked_and_skipped(store, 
     send("snooze")
     send("rating", rating=4)
     out = admin._feedback(30)
-    assert out["asking"] == {"after_notes": 5, "accounts": 2, "reached": 1, "not_now": 1}     # the test account is left out
+    assert out["asking"] == {"after_notes": 4, "accounts": 2, "reached": 1, "not_now": 1}     # the test account is left out
     assert [i["kind"] for i in out["items"]] == ["rating"]                                    # "Not now" taps are not feedback

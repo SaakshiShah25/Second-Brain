@@ -908,3 +908,78 @@ def test_the_ask_box_uses_the_days_allowance_and_the_safety_check(world, monkeyp
 
     monkeypatch.setattr(route.ask_router, "_enforce", lambda *a: None)
     assert route.ask_about(pid, PersonAsk(question="anything"), user_id=U)["answered"] and len(ran) == 1
+
+
+# ---------------------------------------------------------------- one current answer, never two
+
+def _moved(world):
+    capture(world, "Met Neha, she lives in Mumbai and loves golf.", [person("Neha", facts=[fact("Mumbai", "lives_in")])], summary="- Neha lives in Mumbai")
+    capture(world, "Neha stays in Mumbai near the sea.", [person("Neha", "about")], summary="- Neha stays in Mumbai")
+    pid = db.get_people(U)[0]["id"]
+    city = next(f for f in db.get_facts(U) if f["attribute"] == "lives_in")
+    people.edit_fact(U, city["id"], "Lives in Bangalore")             # put right by hand: the notes still say Mumbai
+    return pid
+
+
+def test_an_older_note_never_brings_back_the_old_city(world):
+    import people_context
+    pid = _moved(world)
+    for question in ("Where does Neha live?", "Tell me about Neha"):
+        text = people_context.as_text(people_context.build(U, question, pid))
+        assert "Bangalore" in text and "Mumbai" not in text, question
+    rt = agent._Run(U, db.get_people(U), "Which city is Neha in?")
+    rt.person("Neha")
+    note = db.get_all_interactions(U)[0]
+    assert "Mumbai" not in rt.up_to_date(note["raw_text"], note["date"]) and "Mumbai" not in str(rt.read_notes([f"note:{note['id']}"]))
+    # about the past, the old notes count again
+    assert "Mumbai" in people_context.as_text(people_context.build(U, "Where did Neha live before?", pid))
+
+
+def test_a_newer_note_is_not_hidden_by_an_older_fact(world):
+    import people_context
+    facts = [{"type": "lives_in", "value": "Bangalore", "noted_on": "2026-01-01", "own": True}]
+    assert people_context.outdated("Neha lives in Mumbai", "2025-12-01", facts, [])
+    assert not people_context.outdated("Neha has moved to Pune", "2026-02-01", facts, [])
+    for other in ("The meeting moved to Friday", "She joined the call late", "Is working on the pricing deck in March", "Neha lives in Bangalore, near the lake"):
+        assert not people_context.outdated(other, "2025-12-01", facts, []), other
+
+
+def test_someone_elses_city_in_the_same_note_is_left_alone(world):
+    import people_context
+    facts = [{"type": "lives_in", "value": "Bangalore", "noted_on": "2026-01-01", "own": True}]
+    neha, rohan = {"id": 1, "name": "Neha", "aliases": []}, {"id": 2, "name": "Rohan", "aliases": []}
+    assert people_context.without_outdated("Neha lives in Mumbai. Rohan lives in Mumbai.", "2025-12-01", neha, [rohan], facts, []) == "Rohan lives in Mumbai."
+
+
+def test_a_saved_fact_is_answered_on_the_persons_page_without_ai(world, monkeypatch):
+    import api.routers.people as route
+    from api.schemas import PersonAsk
+    pid = _moved(world)
+    def never(*_a, **_k):
+        raise AssertionError("no AI for this")
+    monkeypatch.setattr(route.moderation, "check", never)
+    monkeypatch.setattr(route.ask_router, "_enforce", never)
+    for question in ("Where does Neha live?", "where does she live"):
+        out = route.ask_about(pid, PersonAsk(question=question), user_id=U)
+        assert out["answered"] and "Bangalore" in out["answer"] and "Mumbai" not in out["answer"]
+
+
+def test_a_city_typed_by_hand_takes_the_place_of_the_old_one(world):
+    import api.routers.people as route
+    from api.schemas import PersonFactCreate
+    capture(world, "Met Neha, she lives in Mumbai", [person("Neha", facts=[fact("Mumbai", "lives_in")])], summary="- Met Neha")
+    pid = db.get_people(U)[0]["id"]
+    route.add_fact(pid, PersonFactCreate(text="Lives in Bangalore"), user_id=U)
+    prof = people.profile(U, pid)
+    assert [f["text"] for f in prof["facts"]] == ["Lives in Bangalore"] and [f["text"] for f in prof["history"]] == ["Lives in Mumbai"]
+    assert people.typed_fact("Works at Acme") == ("company", "Acme") and people.typed_fact("Works as a designer") == ("role", "Designer")
+    for free in ("Works on weekends", "Lives with her parents", "Allergic to nuts"):
+        assert people.typed_fact(free) == ("other", free)
+
+
+def test_merging_two_people_leaves_one_city(world):
+    a, b = people.add_person(U, "Neha Rao"), people.add_person(U, "Neha R")
+    db.add_fact(U, a["id"], "lives_in", "Mumbai", observed_on="2026-01-01", kind="current")
+    db.add_fact(U, b["id"], "lives_in", "Bangalore", observed_on="2026-02-01", kind="current")
+    people.merge(U, a["id"], b["id"])
+    assert [f["value"] for f in db.get_facts(U, b["id"])] == ["Bangalore"]

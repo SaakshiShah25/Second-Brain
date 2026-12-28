@@ -1,9 +1,10 @@
 """
 api/routers/feedback.py — "How is MyConfía working for you?" ratings and "Report a problem".
 
-  GET  /api/feedback/prompt   {"ask": bool} - whether to show the rating card now. Counted in NOTES, not days:
-                              asked once the person has saved 5 notes; after "not now", again after 5 more notes;
-                              after a rating, again after 25 more notes (and not within 30 days)
+  GET  /api/feedback/prompt   {"ask": bool} - whether to show the rating card now. The app asks right after something went well
+                              (a note saved, a to-do ticked off). Yes once the person has looked around a little: 4 such
+                              successes, and not on their first day. After "not now", again after 5 more and 3 days; after
+                              a rating, after 25 more and 30 days
   POST /api/feedback          a rating, a reported problem, or "not now" (kind = rating | issue | snooze)
 
 Stored in the `feedback` table (schema.sql section 47) and shown on the admin page. A rating of "poor" or any
@@ -24,10 +25,11 @@ from api.rate_limit import limiter
 
 router = APIRouter()
 
-MIN_NOTES_BEFORE_ASKING = 5
-NOTES_AFTER_NOT_NOW = 5       # skipped it? ask again after this many more notes
-NOTES_AFTER_RATING = 25       # rated it? ask again after this many more notes...
-DAYS_AFTER_RATING = 30        # ...and not before this many days
+# A success: a note saved, or a to-do ticked off.
+MIN_BEFORE_ASKING = 4         # let them look around first...
+FIRST_DAY_HOURS = 20          # ...and come back at least once
+AFTER_NOT_NOW, DAYS_AFTER_NOT_NOW = 5, 3
+AFTER_RATING, DAYS_AFTER_RATING = 25, 30
 DAILY_CAP = 20  # per account - feedback is a few taps, never a stream
 
 RATING_WORDS = {1: "poor", 2: "okay", 3: "good", 4: "loving it"}
@@ -50,29 +52,34 @@ class FeedbackIn(BaseModel):
     context: dict = Field(default_factory=dict)
 
 
-def _ago(days: int) -> str:
+def _ago(days: float) -> str:
     return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
 
 
-def _asked_how_many_notes_ago(row: dict, total: int) -> int:
+def _successes(user_id: str) -> int:
+    return db.count_interactions(user_id) + db.count_done_tasks(user_id)
+
+
+def _since_asked(row: dict, user_id: str) -> int:
+    """How many things went well since the card was last answered. (Older answers counted only notes.)"""
+    then = row.get("context") or {}
     try:
-        return total - int((row.get("context") or {}).get("notes_at", 0))
+        if "successes_at" in then:
+            return _successes(user_id) - int(then["successes_at"])
+        return db.count_interactions(user_id) - int(then.get("notes_at", 0))
     except (TypeError, ValueError):
-        return total
+        return 0
 
 
 @router.get("/prompt")
 def prompt(user_id: str = Depends(get_current_user_id)):
     try:
-        total = db.count_interactions(user_id)
         last = db.get_last_feedback(user_id, ["rating", "snooze"])
         if last is None:
-            return {"ask": total >= MIN_NOTES_BEFORE_ASKING}
-        since = _asked_how_many_notes_ago(last, total)
-        if last["kind"] == "snooze":
-            return {"ask": since >= NOTES_AFTER_NOT_NOW}
-        old_enough = last["created_at"] <= _ago(DAYS_AFTER_RATING)
-        return {"ask": since >= NOTES_AFTER_RATING and old_enough}
+            first = db.get_first_note_time(user_id)
+            return {"ask": bool(first) and str(first) <= _ago(FIRST_DAY_HOURS / 24) and _successes(user_id) >= MIN_BEFORE_ASKING}
+        more, days = (AFTER_NOT_NOW, DAYS_AFTER_NOT_NOW) if last["kind"] == "snooze" else (AFTER_RATING, DAYS_AFTER_RATING)
+        return {"ask": str(last["created_at"]) <= _ago(days) and _since_asked(last, user_id) >= more}
     except Exception:
         return {"ask": False}  # table not created yet (schema.sql section 47): never nag
 
@@ -86,10 +93,10 @@ def _clean_context(ctx: dict) -> dict:
     return out
 
 
-def _notes_now(user_id: str) -> int:
-    """How many notes the person has saved right now - remembered so the next ask can be 'N notes later'."""
+def _successes_now(user_id: str) -> int:
+    """Remembered with the answer, so the next ask can be 'so many more later'."""
     try:
-        return db.count_interactions(user_id)
+        return _successes(user_id)
     except Exception:
         return 0
 
@@ -98,9 +105,9 @@ def _notes_now(user_id: str) -> int:
 @limiter.limit("10/minute")
 def send(request: Request, body: FeedbackIn, user_id: str = Depends(get_current_user_id)):
     if body.kind not in ("rating", "issue", "snooze"):
-        raise HTTPException(400, "kind must be rating, issue or snooze")
+        raise HTTPException(400, "That kind of feedback isn't known.")
     if body.kind == "rating" and body.rating is None:
-        raise HTTPException(400, "A rating needs a rating from 1 to 4.")
+        raise HTTPException(400, "Pick one of the faces first.")
     message = (body.message or "").strip() or None
     if body.kind == "issue" and not message:
         raise HTTPException(400, "Please say what went wrong.")
@@ -116,7 +123,7 @@ def send(request: Request, body: FeedbackIn, user_id: str = Depends(get_current_
             "tags": [t for t in body.tags if t in TAGS],
             "message": message[:1500] if message else None,
             "screen": (body.screen or "")[:60] or None,
-            "context": {**_clean_context(body.context), "notes_at": _notes_now(user_id)},
+            "context": {**_clean_context(body.context), "successes_at": _successes_now(user_id)},
         })
     except HTTPException:
         raise

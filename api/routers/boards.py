@@ -61,7 +61,7 @@ class PutAway(BaseModel):
 
 def _ready() -> None:
     if not db.boards_supported():
-        raise HTTPException(503, "Cards aren't set up yet: run scripts/migration_56_boards.sql in Supabase.")
+        raise HTTPException(503, "Cards aren't available yet.")
 
 
 def _space(user_id: str, space_id: int) -> Optional[int]:

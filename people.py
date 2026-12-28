@@ -631,6 +631,8 @@ def edit_fact(user_id: str, fact_id: int, text: Optional[str] = None, since: Opt
     if not value:
         return None
     db.update_fact_value(user_id, fact_id, value)
+    if fact_rules.kind_of(kind) == fact_rules.CURRENT and value != fact["value"]:
+        db.update_fact(user_id, fact_id, observed_on=date.today().isoformat())   # said by the user today: newer than any note
     if kind in ("role", "company") and fact["subject"] == "self":
         db.update_person(user_id, fact["person_id"], **{kind: value})
     if kind in fact_rules.DATE_TYPES and fact.get("task_id"):   # the reminder follows the date
@@ -1127,8 +1129,43 @@ def overview(user_id: str) -> list:
     return rows
 
 
+def one_of_each(facts: list) -> tuple:
+    """(what is true now, what is not any more). A job, a city: only one can be true at a time. Two can still be open - two people
+    merged into one, a value typed by hand - and then the newest is the true one."""
+    newest: dict = {}
+    for f in facts:
+        if fact_rules.kind_of(f["attribute"]) == fact_rules.CURRENT:
+            slot = (f["person_id"], f["attribute"], f.get("subject") or "self", (f.get("subject_name") or "").lower())
+            if slot not in newest or (str(f.get("observed_on") or ""), f["id"]) > (str(newest[slot].get("observed_on") or ""), newest[slot]["id"]):
+                newest[slot] = f
+    keep = {f["id"] for f in newest.values()}
+    old = [f for f in facts if fact_rules.kind_of(f["attribute"]) == fact_rules.CURRENT and f["id"] not in keep]
+    gone = {f["id"] for f in old}
+    return [f for f in facts if f["id"] not in gone], old
+
+
+# What is typed by hand on a person's page, when it says plainly which kind of fact it is.
+_TYPED = (
+    ("lives_in", re.compile(r"^(?:(?:s?he|they|now)\s+)*(?:lives?|living|stays?|staying|based|moved|shifted|relocated)\s+(?:in|to|at)\s+(.+)$", re.I)),
+    ("company", re.compile(r"^(?:(?:s?he|they|now)\s+)*(?:works?|working|joined|employed)\s+(?:(?:at|for|with)\s+)?(?!as\b|on\b|in\b|from\b|a\b|an\b|the\b)(.+)$", re.I)),
+    ("role", re.compile(r"^(?:(?:s?he|they|now)\s+)*works?\s+as\s+(?:an?\s+|the\s+)?(.+)$", re.I)),
+)
+
+
+def typed_fact(text: str) -> tuple:
+    """(type, value) of something typed by hand: "Lives in Bangalore" is a city, and takes the place of the one before."""
+    for attribute, pattern in _TYPED:
+        m = pattern.match(text)
+        if m and len(m.group(1).split()) <= 5:
+            value = re.sub(r"\s+now$", "", m.group(1), flags=re.I).strip(" .")
+            if value:
+                return attribute, value[:1].upper() + value[1:]
+    return "other", text
+
+
 def _fact_row(f: dict) -> dict:
-    return {"id": f["id"], "text": fact_text(f), "type": f["attribute"], "noted_on": f.get("observed_on"),
+    return {"id": f["id"], "text": fact_text(f), "type": f["attribute"], "noted_on": f.get("observed_on"), "value": f.get("value") or "",
+            "own": (f.get("subject") or "self") == "self",
             "note_id": f.get("source_id") if f.get("source_type") == "interaction" else None,
             "kind": f.get("kind") or fact_rules.kind_of(f["attribute"]),
             "since": f.get("valid_from"), "until": f.get("valid_to"), "task_id": f.get("task_id")}
@@ -1145,8 +1182,9 @@ def profile(user_id: str, person_id: int) -> Optional[dict]:
                    key=lambda n: (n.get("date") or "", n["id"]), reverse=True)
     task_ids = {i for i, _ in db.get_task_links(user_id, person_id)}
     tasks = [t for t in db.get_all_tasks_with_context(user_id) if t["id"] in task_ids]
-    facts = [_fact_row(f) for f in db.get_facts(user_id, person_id)]
-    history = [_fact_row(f) for f in db.get_facts(user_id, person_id, history=True)]
+    true_now, replaced = one_of_each(db.get_facts(user_id, person_id))
+    facts = [_fact_row(f) for f in true_now]
+    history = [_fact_row(f) for f in [*replaced, *db.get_facts(user_id, person_id, history=True)]]
     open_dates = [{"task_id": t["id"], "description": t["description"], "date": t.get("due_date")}
                   for t in tasks if t.get("repeat") == "yearly" and t.get("status") == "open"]
     reminded = {d["task_id"] for d in open_dates}
@@ -1226,6 +1264,8 @@ def merge(user_id: str, from_id: int, into_id: int) -> dict:
     db.link_notes(user_id, into_id, note_ids)
     db.link_tasks(user_id, into_id, task_ids)
     db.move_facts(user_id, from_id, into_id)
+    for old in one_of_each(db.get_facts(user_id, into_id))[1]:       # two cities, two jobs: the newer one is the true one
+        db.supersede_fact(user_id, old["id"], None, date.today().isoformat())
     aliases = list(dict.fromkeys(a for a in [*target["aliases"], source["name"], *source["aliases"]]
                                  if a and a.lower() != target["name"].lower()))
     changes = {"aliases": aliases}

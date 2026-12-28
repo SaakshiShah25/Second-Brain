@@ -74,7 +74,7 @@ def put_prefs(body: PushPrefsRequest, user_id: str = Depends(get_current_user_id
         if value is not None:
             valid = date_utils.to_valid_time(value)
             if not valid:
-                raise HTTPException(400, f"{name} must look like 07:30")
+                raise HTTPException(400, "That time can't be read. Write it like 07:30.")
             fields[name] = valid[:5]
     for name in ("morning_on", "evening_on", "alarm_style"):
         value = getattr(body, name)
@@ -83,7 +83,7 @@ def put_prefs(body: PushPrefsRequest, user_id: str = Depends(get_current_user_id
     if not fields:
         return db.get_push_prefs(user_id, body.endpoint) or {}
     if not db.push_prefs_supported():
-        raise HTTPException(503, "Choosing reminder times isn't available yet - run scripts/migration_46_reminder_prefs.sql first.")
+        raise HTTPException(503, "Choosing reminder times isn't available yet.")
     if db.get_push_prefs(user_id, body.endpoint) is None:
         raise HTTPException(404, "This device isn't subscribed - turn reminders on first.")
     db.set_push_prefs(user_id, body.endpoint, fields)

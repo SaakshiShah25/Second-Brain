@@ -378,7 +378,7 @@ def test_task_priority_reminder_and_category_are_validated_and_need_the_migratio
         call(priority="low")
         assert False
     except Exception as e:
-        assert getattr(e, "status_code", None) == 503 and "migration_38" in e.detail
+        assert getattr(e, "status_code", None) == 503 and "available yet" in e.detail
     # without the migration the usual edits still work
     call(description="Call the bank")
     assert saved[-1] == {"description": "Call the bank"}

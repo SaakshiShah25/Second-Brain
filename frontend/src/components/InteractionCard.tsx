@@ -14,6 +14,7 @@ import Button from './Button'
 import ConfirmDialog from './ConfirmDialog'
 import Sheet from './Sheet'
 import { Input, Label, Select, Textarea } from './fields'
+import { sayError } from '../lib/plainWords'
 
 function Section({ icon: Icon, title, items }: { icon: typeof CheckCircle2; title: string; items: string[] }) {
   if (items.length === 0) return null
@@ -98,7 +99,7 @@ export default function InteractionCard({
       const items = (taskData?.tasks ?? []).filter((t) => t.interaction_id === interaction.id)
       await shareOrDownload(await buildNotePdf(interaction, items))
     } catch (err) {
-      setExportError(err instanceof Error ? err.message : "Couldn't make the PDF - please try again.")
+      setExportError(sayError(err, "Couldn't make the PDF - please try again."))
     } finally {
       setExporting(false)
     }

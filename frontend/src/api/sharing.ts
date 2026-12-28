@@ -14,9 +14,9 @@ export interface Member {
 
 export interface ShareSettings {
   members: Member[]
-  invites: { id: number; role: Role; expires_at: string }[]
-  // What everyone in the space can see, so the owner knows before sending a link.
-  seen: { notes: number; todos: number; documents: number; hidden_documents: number }
+  invites: { id: number; role: Role }[]
+  // Some papers in it are locked or in the owner's Drive: those are never shared.
+  keeps_documents: boolean
 }
 
 export interface Invitation {
@@ -106,13 +106,14 @@ function useChange<T>(run: (input: T) => Promise<unknown>) {
 export function useInvite(spaceId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (role: Role) => api.post<{ link: string; days: number }>(`/api/sharing/${spaceId}/invites`, { role }),
+    mutationFn: (role: Role) => api.post<{ link: string }>(`/api/sharing/${spaceId}/invites`, { role }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [...MINE, spaceId] }),
   })
 }
 export const useCancelInvite = (spaceId: number) => useChange((id: number) => api.delete(`/api/sharing/${spaceId}/invites/${id}`))
 export const useSetRole = (spaceId: number) => useChange(({ id, role }: { id: string; role: Role }) => api.patch(`/api/sharing/${spaceId}/people/${encodeURIComponent(id)}`, { role }))
 export const useRemoveMember = (spaceId: number) => useChange((id: string) => api.delete(`/api/sharing/${spaceId}/people/${encodeURIComponent(id)}`))
+export const useStopSharing = (spaceId: number) => useChange<void>(() => api.delete(`/api/sharing/${spaceId}`))
 export const useAssign = () => useChange(({ spaceId, taskId, who }: { spaceId: number; taskId: number; who: string | null }) => api.put(`/api/sharing/${spaceId}/todos/${taskId}`, { who }))
 
 // ---- someone invited

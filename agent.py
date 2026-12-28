@@ -115,6 +115,7 @@ class _Run:
         self.question = question
         self.known = known or []      # the user's people
         self.sources: dict = {}       # ref -> {kind, id, title, date}
+        self.now: dict = {}           # person id -> what is true about them now (people_context), so old notes don't contradict it
         self.space_id = None          # asked inside a space: look only there (run() widens it when that finds nothing)
 
     def resolve_initiative(self, name: Optional[str]):
@@ -142,8 +143,15 @@ class _Run:
         for h in hits:
             ref = self.cite(h["kind"], h["entity_id"], h["title"], h.get("item_date"), space_id=h.get("initiative_id"),
                             in_list=bool((h.get("meta") or {}).get("list")))
-            out.append({"ref": ref, "title": h["title"], "date": h.get("item_date"), "snippet": h["text"][:600]})
+            text = self.up_to_date(h["text"], h.get("item_date")) if h["kind"] == "note" else h["text"]
+            out.append({"ref": ref, "title": h["title"], "date": h.get("item_date"), "snippet": text[:600]})
         return {"results": out} if out else {"results": [], "note": "nothing matched - try other words or fewer filters"}
+
+    def up_to_date(self, text: str, noted_on) -> str:
+        """A note without what has since changed about the people asked about ("lives in Mumbai", when it is Bangalore now)."""
+        for person, facts, history in self.now.values():
+            text = people_context.without_outdated(text, noted_on, person, [p for p in self.known if p["id"] != person["id"]], facts, history)
+        return text
 
     def read_notes(self, refs):
         ids = [int(str(r).split(":")[-1]) for r in refs[:5] if str(r).split(":")[-1].isdigit()]
@@ -153,10 +161,10 @@ class _Run:
         out = []
         for n in notes:
             ref = self.cite("note", n["id"], f"Note · {n.get('date')}", n.get("date"), space_id=n.get("initiative_id"))
-            out.append({"ref": ref, "date": n.get("date"), "space": space_names.get(n.get("initiative_id"), "Others"), "summary": n.get("summary"),
+            out.append({"ref": ref, "date": n.get("date"), "space": space_names.get(n.get("initiative_id"), "Others"), "summary": self.up_to_date(n.get("summary") or "", n.get("date")),
                         **({"written_by": f"{n['added_by_name']}, not the user"} if n.get("added_by_name") else {}),
                         "decisions": n.get("decisions"), "concerns": n.get("concerns"),
-                        "location": n.get("location"), "what_was_said": (n.get("raw_text") or "")[:1800],
+                        "location": n.get("location"), "what_was_said": self.up_to_date(n.get("raw_text") or "", n.get("date"))[:1800],
                         "tasks": [{"description": t["description"], "status": t.get("status"),
                                    "owner": t.get("owner"), "due": t.get("due_date")}
                                   for t in tasks if t.get("interaction_id") == n["id"]]})
@@ -167,6 +175,9 @@ class _Run:
         needs, the lines of their notes that name them, open to-dos, key dates. One pack for each person with that name."""
         question = " ".join(str(about or "").split()) or self.question
         packs = [pk for pk in (people_context.build(self.user_id, question, i) for i in self.person_ids(name)[:3]) if pk]
+        if not people_context.wants_history(self.question):
+            for pack in packs:
+                self.now[pack["person"]["id"]] = (pack["person"], pack["now"], pack["replaced"])
         if not packs:
             return {"people": [], "note": f"no saved person called {name} - try search"}
         return {"people": [self.person_card(pack) for pack in packs]}
@@ -323,6 +334,9 @@ Never put refs like note:12 or [task:3] in the answer text - the app shows sourc
 When you rely on what is saved about a person, cite their ref (person:5). If the evidence shows two different people
 with the name asked about, say which is which and answer for each - never mix their details. If a person's evidence
 says nothing more is saved, say that it is not saved (their name and relation alone do not answer the question).
+A person's details change. For anything that has one value at a time (where someone lives, where they work, their job, how many
+children) give ONLY the current one: what is listed as known about them, and between two notes the one with the newer date.
+Never give the older value, never say that two are saved, and don't mention that it changed - unless the question is about the past.
 Never show internal details: no ids or numbers like "note 3231", no field names, and never say a value is null or
 empty ("location is null"). Say where something is by the space it is filed in and its date ("It's in your Work
 space, from Monday 16 November"), and simply leave out anything the evidence doesn't have.

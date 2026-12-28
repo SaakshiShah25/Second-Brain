@@ -10,6 +10,7 @@ import date_utils
 import db
 import llm_budget
 import moderation
+import sent
 import sync
 from api.auth import get_current_user_id
 from api.routers import chat
@@ -41,7 +42,7 @@ class Message(BaseModel):
 
 def _ready() -> None:
     if not db.offline_supported():
-        raise HTTPException(503, "Saving offline isn't set up yet (scripts/migration_65_offline.sql).")
+        raise HTTPException(503, "Saving without internet isn't available yet.")
 
 
 @router.post("")
@@ -50,7 +51,7 @@ def send(body: Ops, user_id: str = Depends(get_current_user_id)):
     try:
         return {"results": sync.apply(user_id, [op.model_dump() for op in body.ops])}
     except ValidationError as e:
-        raise HTTPException(422, f"One of the changes can't be read: {e.errors()[0]['msg']}")
+        raise HTTPException(422, "One of the changes can't be read.")
 
 
 @router.post("/message")
@@ -58,6 +59,14 @@ async def send_message(body: Message, request: Request, user_id: str = Depends(g
     """Something written in the chat box offline: sorted now, as if it had been sent on the day it was written. It is saved, never
     answered: a question asked offline was answered on the phone."""
     await run_in_threadpool(_ready)
+    # It was sent with a connection that then dropped: it may have been saved the first time (sent.py).
+    before = await sent.reply(user_id, body.id, wait=25)
+    if before and before["state"] == "working":
+        return {"status": "busy"}
+    if before and before["state"] == "done" and before["result"].get("answer") not in (moderation.UNAVAILABLE_MESSAGE, llm_budget.BUSY_MESSAGE):
+        if (await run_in_threadpool(sync.claim, user_id, body.id))["state"] == "new":
+            await run_in_threadpool(db.finish_sync_op, user_id, body.id, None)
+        return {"status": "done", "result": before["result"]}
     claimed = await run_in_threadpool(sync.claim, user_id, body.id)
     if claimed["state"] != "new":
         return {"status": {"done": "again", "busy": "busy", "broken": "unsure"}[claimed["state"]]}

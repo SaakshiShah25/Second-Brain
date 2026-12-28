@@ -281,9 +281,9 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 
 - **Settings → Help → Take the tour again:** five steps, each with a picture of what you are about to see. *Log anything* types a sample note ("Team sync with Priya and Anita. Launch meeting moved to Friday at 3... call the plumber about the tap tomorrow morning" - the same story as the welcome page) and shows it filed into **two spaces** (Work and Home) with its key points and dated to-dos; *Ask anything* types "What is happening with the launch?" and shows the answer with its source chip; *Today* shows a mock of the Overdue / Today / High priority lists; *Spaces* shows mock space cards; *Settings* shows what is behind your initial. The outline round each tab or the profile button is **fully inside the screen** (including Spaces at the right edge) and a tall example scrolls inside its card. Nothing is saved and no AI is called.
 - **Settings → Help → Help & FAQ:** collapsible questions in five groups; the last group answers privacy ("Groq and Cohere, and NVIDIA when Groq is busy").
-- **Rating card:** once you have saved 5 notes in total, the next successful save shows "How is MyConfía working for you?" with four faces under the reply. Tap a face → a short form (Okay / Poor also ask what got in the way) → Send → "Thank you" and it comes back only after **25 more notes and at least 30 days**. **Not now** brings it back after **5 more notes**. Choosing "Something else" as the reason makes the text box required. **Good / Loving it** asks **"What went well?"** (Quick to log things, Understood what I meant, Dates and reminders, Helpful answers, Kept me organised, Looks and feels good, Something else); **Okay / Poor** asks "What got in the way?". The admin Feedback card counts both kinds of reason. It never appears after an error or an undone note. Settings → Help → **Send feedback** asks "Rate MyConfía" or "Report a problem" (one entry, two clearly different things).
+- **Rating card:** once 4 things have gone well (notes saved + to-dos ticked off) and the first note is about a day old, the next success shows a slim "How is MyConfía working for you?" card with four faces at the top of the screen, a second after the tick or the saved note. It goes by itself after 12 seconds (that counts as "Not now"), comes at most once per visit, and never covers an open sheet. Tap a face → a short form (Okay / Poor also ask what got in the way) → Send → "Thank you" and it comes back only after **25 more successes and at least 30 days**. **Not now** (the ✕) brings it back after **5 more and 3 days**. Choosing "Something else" as the reason makes the text box required. **Good / Loving it** asks **"What went well?"** (Quick to log things, Understood what I meant, Dates and reminders, Helpful answers, Kept me organised, Looks and feels good, Something else); **Okay / Poor** asks "What got in the way?". The admin Feedback card counts both kinds of reason. It never appears after an error or an undone note. Settings → Help → **Send feedback** asks "Rate MyConfía" or "Report a problem" (one entry, two clearly different things).
 - **Report a problem:** Settings → Help → **Send feedback → Report a problem**, or the **flag** under a reply (its category is pre-picked). Needs a category (optional) and a description. The box "Include this reply…" is **off** unless you tick it - nothing from your notes is attached otherwise.
-- **Admin → Feedback:** "When people are asked" explains the rule in words and says how many people have saved 5+ notes so far, how many rated and how many tapped "Not now" (this is why feedback is rare early on). Then the average rating out of 4 with a bar per face and **who gave each rating** listed under it (name and date), the common reasons, and **Comments and reports** - each written comment, reason or reported problem with who sent it, where, and **New / Seen / Fixed** buttons on reports. Feedback covers all time. A Poor rating or a report also emails the admin (throttled). Before the migration, the card says to run it.
+- **Admin → Feedback:** "When people are asked" explains the rule in words and says how many people have saved 4+ notes so far, how many rated and how many tapped "Not now" (this is why feedback is rare early on). Then the average rating out of 4 with a bar per face and **who gave each rating** listed under it (name and date), the common reasons, and **Comments and reports** - each written comment, reason or reported problem with who sent it, where, and **New / Seen / Fixed** buttons on reports. Feedback covers all time. A Poor rating or a report also emails the admin (throttled). Before the migration, the card says to run it.
 
 ### Saved work survives a restart (needs `scripts/migration_55_jobs.sql`)
 
@@ -311,35 +311,37 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 How the answer is chosen is in `people_context.py` (the question's topic picks which facts, notes and to-dos are looked up; every
 part has a cap; the lines kept from a note are the ones that name the person).
 
-A person's page: Before you meet, Ask about, last conversation (people with at least one note and one dated item, e.g. Priya with a birthday in 10 days and a to-do due in 3):
+People, laid out like the phone's contacts (people with at least one note and one dated item, e.g. Priya with a birthday in 10 days and a to-do due in 3):
 
 | Do this | What should happen |
 |---|---|
-| Open Priya's page | The top card **Before you meet** lists, highlighted, the birthday ("In 10 days") and the to-do ("In 3 days"); a date 40 days away is not listed. Tapping the to-do opens it |
-| Tap **Summarise** | A few sentences and up to five points about Priya, mentioning what is coming up; nothing that is not in her notes; button reads "Refresh" afterwards |
-| Tap **Refresh** straight away | Same text, no extra question used (check Admin > questions, or the free-tier count); after a new note about her, a fresh summary |
-| Someone added by hand, nothing noted | Summarise says nothing is saved yet, and uses no question |
-| Type `Does she have kids?` in **Ask about Priya** | One answer from her saved facts with her page/notes as chips; asking "what is Rohan's job?" there gives "I couldn't find that" (Rohan is not hers) |
-| Use up the day's questions, then Summarise or Ask | The same "You've used today's free allowance" message as chat |
-| People tab: tap the speech icon on Priya's row | A sheet: her newest note's date ("Today · today · Work"), the lines that name her only, and **See everything about Priya**; a person with no notes says no note has anything about them |
+| You → People | A to Z under letters, a search box, + to add. With 12 or more people, letters down the right side: tap or slide to jump. Names to sort out are one line at the top that opens a sheet |
+| Open Priya | Picture, name and one line about her in the middle; Ask, Recap, Last talk, Add; then Coming up, About, To-dos, Notes. No text boxes on the page |
+| **Coming up** | The birthday ("In 10 days") and the to-do ("In 3 days"), and that to-do is not repeated under To-dos; a date 40 days away is not listed. Tapping the to-do opens it |
+| **Recap** | A few sentences and up to five points about Priya; nothing that is not in her notes. Close and open it again: the same text, no extra question used. Someone with nothing noted: it says so and uses no question |
+| **Ask**: `Does she have kids?` | One answer from her saved facts; "what is Rohan's job?" there gives "I couldn't find that" (Rohan is not hers) |
+| **Last talk** | Her newest note's date and the lines that name her only; **Open the note** opens it |
+| **Add**: `Lives in Pune` | "Saved", and About shows Lives in: Pune in place of the old city |
+| **…** | Edit, Merge, Something here isn't about Priya (a cross on each to-do and note, until Done), Remove |
+| Log `Neha lives in Mumbai`, later `Neha has moved to Bangalore`, then ask on Home `Where does Neha live?` | Bangalore only. `Where did Neha live before?` gives Mumbai |
 
 Four kinds of fact (migration 54 run):
 
 | Type this on Home | What should happen |
 |---|---|
-| `Met Neha, she has two children`, then `Neha now has three children` | Remembered shows only "Has three children"; **Earlier** on her page lists "Has two children" |
-| `Met Neha, she likes tea and plays golf`, then `Neha no longer plays golf` | Golf moves to **Earlier**; "Likes tea" stays |
-| `Neha doesn't like tea any more` | "Likes tea" moves to Earlier; "Dislikes: tea" appears |
-| `Neha is on vacation till 4 January` (a date within a year) | "On vacation (until 4 Jan ...)" under Remembered; after that day it is no longer shown or used in answers |
+| `Met Neha, she has two children`, then `Neha now has three children` | About shows only "Has three children"; **What changed** on her page lists "Has two children" |
+| `Met Neha, she likes tea and plays golf`, then `Neha no longer plays golf` | Golf moves to **What changed**; "Likes tea" stays |
+| `Neha doesn't like tea any more` | "Likes tea" moves to What changed; "Dislikes: tea" appears |
+| `Neha is on vacation till 4 January` (a date within a year) | "On vacation (until 4 Jan ...)" under About; after that day it is no longer shown or used in answers |
 | `Neha has worked at Acme since 2019` | "Works at Acme · since 2019" |
-| `Met Priya, her birthday is 12 March`, then `Priya said her birthday is 14 March` | Still 12 March, plus a card "Priya's birthday is saved as 12 March. This note says 14 March. Update it?" - **Update** moves the birthday and its yearly reminder (12 March goes to Earlier); **Keep as is** leaves it |
+| `Met Priya, her birthday is 12 March`, then `Priya said her birthday is 14 March` | Still 12 March, plus a card "Priya's birthday is saved as 12 March. This note says 14 March. Update it?" - **Update** moves the birthday and its yearly reminder (12 March goes to What changed); **Keep as is** leaves it |
 | `Their wedding anniversary is 3 June` (about Priya) | "Anniversary: 3 June" and a yearly **Priya's anniversary** reminder |
 | `Where did Neha work before?` (after a job change) | Includes the old job with its dates; `Where does Neha work?` gives only the current one |
 
 Also check: on a person's page each remembered fact has an icon (briefcase for a job, pin for a city, cake for a birthday...) and no date beside it; tapping it opens details - when it was noted, a "True since" date you can change (not in the future), Edit and Forget.
 Also check: `Neha's birthday is on 5th October` gives one yearly reminder in the Birthdays list (no extra "Neha" entry), and it does not appear under Today > Upcoming until it is within 7 days.
 Also check: editing "Birthday: 12 March" to "Birthday: 20 April" moves its yearly reminder; "Birthday: soon" is refused.
-Also check: on a person's page, the pencil beside a remembered fact edits it ("Lives in Mumbai" to "Lives in Pune"); saving keeps it as a city, so a later "Neha moved to Delhi" still replaces it. Log "Neha lives in Mumbai", then "Neha has shifted to Bangalore now": Remembered shows only Bangalore.
+Also check: on a person's page, the pencil beside a remembered fact edits it ("Lives in Mumbai" to "Lives in Pune"); saving keeps it as a city, so a later "Neha moved to Delhi" still replaces it. Log "Neha lives in Mumbai", then "Neha has shifted to Bangalore now": About shows only Bangalore.
 Also check: tapping a note source chip under an answer opens that space on its Notes part (not To-dos).
 Also check: edit that note's "two children" to "three" - **Remembered** changes too, and other facts stay.
 Also check: on a person's page each note is one line, tapping it opens the note and closing it returns to the person;
@@ -498,16 +500,23 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 8. Pick two files from Drive: both are in Documents. Open one. Delete it here: it is still in Drive.
 9. Forward an email with a PDF from the address you sign in with: it is in Documents within a minute. Forward one without a file: it is a note. Send one from another address: nothing is filed.
 
+### The connection drops while saving
+
+1. On the phone, send a note on Home and switch on flight mode within a second or two. No error: the message has a small line under it (“Kept on this phone…” or “Saving…”).
+2. Switch it off again: the saved note appears under the message, once. Look in the space: it is there once.
+3. Do it again and go to another screen: a short “Saved: …” appears there.
+
 ### Shared spaces (needs migration 62; two accounts, best on two phones)
 
-1. Open a space → the person with a + → it says how many notes, to-dos and documents people will see. Make a link, send it to the second person.
+1. Open a space → the person with a + → one line says they'll see everything in it and whatever you add later. Choose Edit or View only, Invite, send the link to the second person.
 2. They open it signed out, sign up or sign in (try Google too), and land on “Join …?”, not on Home. Join. The same link opened by a third person says it has been used.
 3. On their Spaces page it is under “Shared with you”. They see only that space: no other spaces, no People, no locked document.
 4. They add a note and a to-do. You see both with their name. Ask your own chat “do I love tea?” after they wrote “I love tea”: it must say it was them.
 5. Give them a to-do with a time in five minutes (“Who does it”). The reminder rings on their phone, not on yours, and opens the space.
 6. In the space's ask box they ask about something that is only in another space of yours: it says it isn't in this space.
-7. Switch them to “Can look”: adding and ticking are gone. Remove them: the space says they aren't in it any more; what they added is still there with their name.
+7. Switch them to “View only”: adding and ticking are gone. Remove them: the space says they aren't in it any more; what they added is still there with their name.
 8. They leave by themselves (the arrow at the top): same result.
+9. Share it again, make one more link, then **Stop sharing**: they lose the space at once, the unused link says it can't be used, and what they added is still there.
 
 ### Private spaces (needs migration 63)
 

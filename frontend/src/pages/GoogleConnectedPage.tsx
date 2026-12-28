@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { finishGoogle } from '../api/connections'
 import PageHeader from '../components/PageHeader'
 import { toast } from '../components/Toast'
+import { sayError } from '../lib/plainWords'
 
 // Where Google sends the person back after they said yes (or no). The code it gives is only good together with their own sign-in here.
 export default function GoogleConnectedPage() {
@@ -28,7 +29,7 @@ export default function GoogleConnectedPage() {
         toast(feature === 'calendar' ? 'Your calendar is connected' : added === 0 ? 'No new files were added' : `${added} file${added === 1 ? '' : 's'} added from Drive`)
         navigate(feature === 'calendar' ? '/' : '/documents', { replace: true })
       })
-      .catch((e) => setError(e instanceof Error ? e.message : 'That didn’t work. Please try again.'))
+      .catch((e) => setError(sayError(e, 'That didn’t work. Please try again.')))
   }, [params, navigate, queryClient])
 
   return (

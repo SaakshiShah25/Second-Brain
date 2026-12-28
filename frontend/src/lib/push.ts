@@ -1,4 +1,5 @@
 import { api, ApiError } from '../api/client'
+import { PlainError } from './plainWords'
 
 // Task reminders (Web Push). The pieces: the service worker (public/push-sw.js) shows the
 // notification, the browser's PushManager holds this device's subscription, and the backend
@@ -114,7 +115,7 @@ export async function getReminderPrefs(): Promise<ReminderPrefs | null> {
 
 export async function saveReminderPrefs(changes: Partial<ReminderPrefs>): Promise<ReminderPrefs> {
   const sub = await currentSubscription()
-  if (!sub) throw new Error('Turn reminders on first.')
+  if (!sub) throw new PlainError('Turn reminders on first.')
   return api.put<ReminderPrefs>('/api/push/prefs', { endpoint: sub.endpoint, ...changes })
 }
 

@@ -8,6 +8,7 @@ import ConfiaLogo from '../components/ConfiaLogo'
 import { Input, Label, PasswordInput } from '../components/fields'
 import Segmented from '../components/Segmented'
 import GoogleIcon from '../components/GoogleIcon'
+import { saySignInError } from '../lib/plainWords'
 
 type Mode = 'signin' | 'signup' | 'forgot'
 
@@ -63,7 +64,7 @@ export default function LoginPage() {
       options: { emailRedirectTo: `${window.location.origin}/login` },
     })
     setResending(false)
-    if (error) setError(error.message)
+    if (error) setError(saySignInError(error))
     else setResend('sent')
   }
 
@@ -76,7 +77,7 @@ export default function LoginPage() {
       options: { redirectTo: window.location.origin },
     })
     if (error) {
-      setError(error.message)
+      setError(saySignInError(error))
       setGoogleSubmitting(false)
     }
     // On success Supabase redirects to Google, so there's nothing else to do here.
@@ -126,13 +127,12 @@ export default function LoginPage() {
         setResetSent(true)
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Something went wrong.'
-      if (/not confirmed/i.test(message)) {
+      if (/not confirmed/i.test((err as Error | null)?.message ?? '')) {
         // The account exists but its email was never verified: say so, and offer a fresh link.
         setError('Please confirm your email first - check your inbox (and spam) for the link we sent.')
         setResend('unconfirmed')
       } else {
-        setError(message)
+        setError(saySignInError(err))
       }
     } finally {
       setSubmitting(false)

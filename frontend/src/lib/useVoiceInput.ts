@@ -1,13 +1,9 @@
 import { useCallback, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import { useTranscribe } from '../api/voice'
+import { sayError } from './plainWords'
 import { useLiveTranscript } from './useLiveTranscript'
 import { playRecordEnd, playRecordStart, readyRecordSounds } from './recordSound'
-
-// "Something went wrong: Error: Couldn't reach…" reads badly - just the message.
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err)
-}
 
 // What went wrong with a recording, shown as a card above the mic (components/chat/VoiceAlert.tsx).
 export interface VoiceProblem {
@@ -119,7 +115,7 @@ export function useVoiceInput({ setText, onTranscript, onBusyChange, spaceId, cl
         onTranscript(transcript)
       } catch (err) {
         // The server found no speech in it (422): say so plainly, not as a failure.
-        setProblem(err instanceof ApiError && err.status === 422 ? NOTHING_HEARD : { title: "Voice didn't work", detail: `Nothing was saved. ${errorText(err)}` })
+        setProblem(err instanceof ApiError && err.status === 422 ? NOTHING_HEARD : { title: "Voice didn't work", detail: `Nothing was saved. ${sayError(err, 'Please try again in a moment.')}` })
       } finally {
         onBusyChange?.(false)
       }

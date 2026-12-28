@@ -8,6 +8,7 @@ import { ListGroup, ListRow } from '../ListGroup'
 import Sheet from '../Sheet'
 import DocThumb from './DocThumb'
 import DocumentSheet from './DocumentSheet'
+import { sayError } from '../../lib/plainWords'
 
 const ACCEPT = 'image/*,application/pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv'
 const MAX_BYTES = 15 * 1024 * 1024
@@ -56,7 +57,7 @@ export default function UploadSheet({ onClose, files = [], spaceId = null }: { o
       try {
         change(item.key, { status: 'done', doc: await uploadDocument(item.file, { locked: item.locked, words: item.words.trim(), spaceId }) })
       } catch (e) {
-        change(item.key, { status: 'error', error: e instanceof Error ? e.message : 'That didn’t go through' })
+        change(item.key, { status: 'error', error: sayError(e, 'That didn’t go through') })
       }
     }
     refresh()

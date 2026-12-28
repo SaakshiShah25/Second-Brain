@@ -77,7 +77,7 @@ def last_conversation(user_id: str, person_id: int, today: Optional[date] = None
     profile = people.profile(user_id, person_id)
     if not profile:
         return None
-    recent = people_context.recent_notes(user_id, profile, 1)
+    recent = people_context.recent_notes(user_id, profile, 1, as_written=True)
     if not recent:
         return {"found": False}
     note = recent[0]

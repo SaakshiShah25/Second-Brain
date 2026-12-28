@@ -7,6 +7,7 @@ import Button from '../components/Button'
 import ConfiaLogo from '../components/ConfiaLogo'
 import ChoiceFields from '../components/connections/ChoiceFields'
 import LoadingScreen from '../components/LoadingScreen'
+import { sayError } from '../lib/plainWords'
 
 // "Connect MyConfía to Claude" (or ChatGPT): where the app that is asking sends the person to say yes, and to choose what it may
 // see (api/routers/mcp_oauth.py). They are already signed in to MyConfía here, so there is no password for anyone else to ask for.
@@ -35,7 +36,7 @@ export default function ConnectClaudePage() {
     api
       .get<RequestInfo>(`/mcp/oauth/request?request=${encodeURIComponent(request)}`)
       .then(setInfo)
-      .catch((e) => setError(e instanceof Error ? e.message : 'This sign-in request has expired. Start again from the app you came from.'))
+      .catch((e) => setError(sayError(e, 'This sign-in request has expired. Start again from the app you came from.')))
   }, [request])
 
   async function answer(approve: boolean) {
@@ -44,7 +45,7 @@ export default function ConnectClaudePage() {
       const { redirect } = await api.post<{ redirect: string }>('/mcp/oauth/approve', { request, approve, ...(approve && choice ? { choice } : {}) })
       window.location.assign(redirect) // back to the app, with the code (or the refusal)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't finish. Please start again.")
+      setError(sayError(e, "Couldn't finish. Please start again."))
       setBusy(null)
     }
   }

@@ -52,7 +52,7 @@ def update_email(body: EmailPrefUpdate, user_id: str = Depends(get_current_user_
     if body.morning_time is not None:
         valid = date_utils.to_valid_time(body.morning_time)
         if not valid:
-            raise HTTPException(400, "morning_time must look like 07:30")
+            raise HTTPException(400, "Write the time like 07:30.")
         fields["morning_time"] = valid[:5]
     if body.timezone is not None:
         if not push_notify.valid_timezone(body.timezone):

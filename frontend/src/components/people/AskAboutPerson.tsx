@@ -6,6 +6,7 @@ import { useAskPerson } from '../../api/people'
 import type { PersonAnswer, PersonRow } from '../../api/types'
 import { Sources } from '../chat/ChatBubble'
 import { Input } from '../fields'
+import { sayError } from '../../lib/plainWords'
 
 // Ask about one person in your own words. Answered only from what is saved about them (their facts, dates, to-dos and the
 // lines of your notes that are about them), the same rule as the chat - and it counts as one of the day's questions.
@@ -26,7 +27,7 @@ export default function AskAboutPerson({ person }: { person: PersonRow }) {
       setThread((t) => [{ q, a }, ...t])
       setQuestion('')
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't answer that - please try again.")
+      setError(sayError(e, "Couldn't answer that - please try again."))
     }
   }
 
@@ -39,7 +40,7 @@ export default function AskAboutPerson({ person }: { person: PersonRow }) {
           send()
         }}
       >
-        <Input value={question} maxLength={300} placeholder={`Ask anything about ${first}`} onChange={(e) => setQuestion(e.target.value)} />
+        <Input autoFocus value={question} maxLength={300} aria-label={`Ask about ${first}`} placeholder={`What does ${first} like?`} onChange={(e) => setQuestion(e.target.value)} />
         <button
           type="submit"
           aria-label="Ask"

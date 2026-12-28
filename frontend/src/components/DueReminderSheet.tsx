@@ -12,6 +12,7 @@ import { Toggle } from './ListGroup'
 import Sheet from './Sheet'
 import SheetStatusClose from './SheetStatusClose'
 import { Input } from './fields'
+import { sayError } from '../lib/plainWords'
 
 // Due and reminder, in one place, the way a calendar does it. A reminder needs no due date; when there is one it comes BEFORE it:
 //   1. When is it due?  a date (quick buttons for today / tomorrow / next week) and, if you want, a time.
@@ -318,7 +319,7 @@ export default function DueReminderSheet({ task, onClose }: { task: Task; onClos
       </div>
 
       {note && <p className="mb-3 text-[0.8125rem] text-text-muted">{note}</p>}
-      {edit.isError && <p className="mb-3 text-[0.8125rem] text-danger">{edit.error instanceof Error ? edit.error.message : "Couldn't save that - please try again."}</p>}
+      {edit.isError && <p className="mb-3 text-[0.8125rem] text-danger">{sayError(edit.error, "Couldn't save that - please try again.")}</p>}
     </Sheet>
   )
 }

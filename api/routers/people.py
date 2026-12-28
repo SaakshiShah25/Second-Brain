@@ -14,6 +14,7 @@ import llm_budget
 import meetings
 import moderation
 import people
+import quick_answers
 import people_brief
 import privacy
 import search_index
@@ -25,7 +26,7 @@ from api.schemas import (PendingAnswer, PersonAsk, PersonCreate, PersonFactCreat
 
 router = APIRouter()
 
-NOT_SET_UP = "People needs a database update first - run scripts/migration_52_people.sql in Supabase."
+NOT_SET_UP = "People isn't available yet."
 
 
 def _ready() -> None:
@@ -144,6 +145,8 @@ def ask_about(person_id: int, body: PersonAsk, user_id: str = Depends(get_curren
     question in chat."""
     _person(user_id, person_id)
     question = " ".join(body.question.split())
+    if quick := quick_answers.about_one(user_id, _person(user_id, person_id), question):      # a saved fact: no AI, nothing counted
+        return {"answered": True, **quick}
     ask_router._require(user_id)
     checked = moderation.check(question)
     if not checked["safe"]:
@@ -191,7 +194,13 @@ def add_fact(person_id: int, body: PersonFactCreate, user_id: str = Depends(get_
     value = " ".join(body.text.split())
     if not value:
         raise HTTPException(400, "Write something to remember.")
-    fact_id = db.add_fact(user_id, person_id, "other", value, observed_on=date.today().isoformat())
+    today = date.today().isoformat()
+    kind, said = people.typed_fact(value)
+    if kind == "other":
+        fact_id = db.add_fact(user_id, person_id, "other", value, observed_on=today)
+    else:                            # "Lives in Bangalore": the city they have now, so the one before moves to Earlier
+        added = people.remember(user_id, person_id, [{"type": kind, "value": said, "about": "self"}], None, today)
+        fact_id = added[0]["id"] if added else None
     search_index.enqueue(user_id, "person", [person_id])
     return {"id": fact_id}
 

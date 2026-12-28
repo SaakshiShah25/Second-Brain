@@ -7,6 +7,7 @@ import { isPhoneApp } from '../lib/phoneApp'
 import { openPaySheet } from '../lib/razorpay'
 import Button from './Button'
 import Segmented from './Segmented'
+import { sayError } from '../lib/plainWords'
 
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`
 const size = (mb: number) => (mb >= 1024 ? `${Math.round(mb / 1024)} GB` : `${mb} MB`)
@@ -52,7 +53,7 @@ export default function PlanPicker({ mine, onPaid }: { mine: MyPlan; onPaid?: ()
       setPhase('slow')
     } catch (e) {
       setPhase('idle')
-      setProblem(e instanceof Error && e.message !== 'blocked' && e.message !== 'missing' ? e.message : 'The payment sheet didn’t open. Check your connection, or a blocker in this browser, and try again. Nothing was charged.')
+      setProblem(sayError(e, 'The payment sheet didn’t open. Check your connection, or a blocker in this browser, and try again. Nothing was charged.'))
     }
   }
 

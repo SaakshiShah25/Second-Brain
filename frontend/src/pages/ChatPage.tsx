@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, CalendarDays, ChevronLeft, Eraser, ListTodo, MapPin, MessageCircleQuestion, Mic, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import { useChat } from '../api/chat'
-import { useRatingPrompt } from '../api/feedback'
+import { stopMessage, useChat, useInvalidateOnCapture, whatBecameOf } from '../api/chat'
 import { api, ApiError } from '../api/client'
 import { useInitiatives } from '../api/initiatives'
 import StartMeetingSheet from '../components/meetings/StartMeetingSheet'
@@ -20,12 +19,13 @@ import Sheet from '../components/Sheet'
 import ChatBubble from '../components/chat/ChatBubble'
 import TypingIndicator from '../components/chat/TypingIndicator'
 import ChatInput, { type ChatInputHandle } from '../components/chat/ChatInput'
-import RatingCard from '../components/RatingCard'
 import UploadSheet from '../components/documents/UploadSheet'
 import ReportSheet from '../components/ReportSheet'
 import { formatSavedMessage } from '../lib/savedMessage'
 import { answerOffline } from '../lib/offlineAnswers'
 import { looksLikeQuestion } from '../lib/outboxRules'
+import { sayError } from '../lib/plainWords'
+import { wentWell } from '../lib/wentWell'
 import { canQueue, makeOp, queue } from '../lib/outbox'
 import { todayIso } from '../lib/items'
 import { useChatSession } from '../chat/ChatSessionContext'
@@ -79,13 +79,14 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
   const [locationLoading, setLocationLoading] = useState(false)
   const [confirmingClear, setConfirmingClear] = useState(false)
   const [reporting, setReporting] = useState<{ about: string; reply: string; tag?: string } | null>(null)
-  const ratingPrompt = useRatingPrompt()
   const usage = useUsageMode()
   const queryClient = useQueryClient()
 
   const scrollAnchorRef = useRef<HTMLDivElement>(null)
   const chatInputRef = useRef<ChatInputHandle>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const sentId = useRef<string | null>(null) // the message being answered (Stop, and a dropped connection)
+  const invalidate = useInvalidateOnCapture()
 
   const chatMutation = useChat()
   // For the date headings of older messages (lib/chatDays): when the things their replies saved were created.
@@ -165,6 +166,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
   // the user can change where any part went from there too.
   function handleSavedCapture(result: CaptureSavedResult, isPrivate = false) {
     appendMessage('assistant', formatSavedMessage(result), { capture: result, ...(isPrivate ? { private: true } : {}) })
+    wentWell()
   }
 
   // Takes back everything one capture saved: its items, then its notes (deleting a note would take that
@@ -247,6 +249,32 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
     setSelectedInitiativeId(null)
   }
 
+  // The connection dropped after this was sent, so it may well have been saved. Never "network error": something to save is kept
+  // here under the same id and settles by itself (once, however often it is sent), and for a question the answer is fetched.
+  async function afterDrop(id: string, text: string, asNote: boolean, toSpace: number | null, signal: AbortSignal) {
+    if (canQueue() && (asNote || !looksLikeQuestion(text))) {
+      const op = { ...makeOp('message', text, { text, initiative_id: toSpace ?? selectedInitiativeId, space_id: spaceId || null, as_note: asNote, geo_lat: pendingLocation?.lat ?? null, geo_lng: pendingLocation?.lng ?? null }, { chat: spaceId }), id }
+      const kept = await queue(op).then(() => true, () => false)
+      if (kept) {
+        setMessages((prev) => {
+          const at = prev.findLastIndex((m) => m.role === 'user' && m.content === text)
+          return at < 0 ? [...prev, { role: 'user', content: text, at: new Date().toISOString(), waiting: id }] : prev.map((m, i) => (i === at ? { ...m, waiting: id } : m))
+        })
+        setPendingLocation(null)
+        setSelectedInitiativeId(null)
+        return
+      }
+    }
+    setStage('reconnecting')
+    const result = await whatBecameOf(id, signal)
+    if (result) {
+      if (result.intent === 'capture') invalidate()
+      return handleChatResult(result, text)
+    }
+    appendMessage('assistant', "Your connection dropped, so that didn't go through. Your message is back in the box - send it again when you're online.", { status: true })
+    setInputText((cur) => cur || text)
+  }
+
   async function submitText(text: string, asNote = false, toSpace: number | null = null) {
     if (!text.trim() || isBusy) return
     if (isOffline()) return submitOffline(text, asNote, toSpace)
@@ -255,9 +283,12 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
     setIsBusy(true)
     const controller = new AbortController()
     abortControllerRef.current = controller
+    const id = crypto.randomUUID()
+    sentId.current = id
     try {
       const result = await chatMutation.mutateAsync({
         body: {
+          id,
           text,
           history: historyForRequest,
           geoLat: pendingLocation?.lat,
@@ -275,7 +306,15 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
       // Not processed because the AI was unavailable - hand the text back so
       // it can be sent again without retyping.
       if (result.intent === 'blocked' && result.reason === 'unavailable') setInputText((cur) => cur || text)
-    } catch (err) {
+    } catch (sendingErr) {
+      let err = sendingErr
+      if (err instanceof ApiError && err.status === 0) {
+        try {
+          return await afterDrop(id, text, asNote, toSpace, controller.signal)
+        } catch (later) {
+          err = later
+        }
+      }
       if (err instanceof DOMException && err.name === 'AbortError') {
         appendMessage('assistant', '_Stopped._', { status: true })
       } else {
@@ -292,7 +331,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
               submitRef.current(text, asNote, toSpace)
             },
           })
-        } else appendMessage('assistant', err instanceof ApiError ? err.message : `Something went wrong: ${String(err)}`)
+        } else appendMessage('assistant', sayError(err))
         showError(err)
         setInputText((cur) => cur || text)
       }
@@ -323,6 +362,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
 
   function stopRequest() {
     abortControllerRef.current?.abort()
+    if (sentId.current) stopMessage(sentId.current)
   }
 
   const hasPending = false
@@ -463,9 +503,6 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
             ))}
           </section>
         ))}
-
-        {/* After a successful save, once they've logged a few notes (the server decides) - never after an error. */}
-        {ratingPrompt.data?.ask && !isBusy && messages[messages.length - 1]?.capture && !messages[messages.length - 1]?.undone && <RatingCard />}
 
         {showTyping && <TypingIndicator stage={stage} />}
 

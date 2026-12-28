@@ -16,6 +16,7 @@ import CategorySheet from '../CategorySheet'
 import { toast } from '../Toast'
 import { Input } from '../fields'
 import PeopleSection from './PeopleSection'
+import { sayError } from '../../lib/plainWords'
 
 // The reply to a logged note: ONE card, with a section per initiative it touched, in that initiative's colour -
 //   Space: <name>
@@ -85,7 +86,7 @@ function Suggestion({ part, color, onResolved }: { part: CapturePart; color: str
       onResolved({ initiative_id: made.id, initiative_name: made.name, suggested_initiative: null, change_note: `Created ${made.name} and filed this under it${part.tasks_created.length ? ' - with its ' + (part.tasks_created.length === 1 ? 'task' : part.tasks_created.length + ' tasks') : ''}` })
       toast(`Created ${made.name}`)
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : "Couldn't create that space - please try again.")
+      setError(sayError(e, "Couldn't create that space - please try again."))
     }
   }
 

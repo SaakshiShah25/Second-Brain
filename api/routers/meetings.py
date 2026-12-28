@@ -50,7 +50,7 @@ class Edit(BaseModel):
 
 def _ready() -> None:
     if not db.meetings_supported():
-        raise HTTPException(503, "Run scripts/migration_58_billing.sql and scripts/migration_59_meetings.sql in the Supabase SQL editor to turn this on.")
+        raise HTTPException(503, "Recording meetings isn't available yet.")
 
 
 def _mine(user_id: str, meeting_id: int) -> dict:

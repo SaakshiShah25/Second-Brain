@@ -19,6 +19,7 @@ const STAGE_LABELS: Record<string, string> = {
   checking_tasks: 'Checking your follow-ups…',
   counting: 'Counting across your contacts…',
   writing: 'Writing the answer…',
+  reconnecting: 'Your connection dropped. Getting the answer…', // from this app, not the server (ChatPage.tsx)
 }
 
 // extraction is the one stage with real, wide variance (2026-10 timing

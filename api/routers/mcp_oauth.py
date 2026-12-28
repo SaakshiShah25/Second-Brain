@@ -237,7 +237,7 @@ def disconnect(user_id: str = Depends(get_current_user_id)):
     try:
         db.revoke_mcp(user_id)
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(503, "Disconnecting isn't available yet - run scripts/migration_48_mcp_revoke.sql first.") from e
+        raise HTTPException(503, "Disconnecting isn't available yet.") from e
     mcp_router.forget(user_id)
     return {"ok": True}
 

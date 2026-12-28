@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import Button from '../components/Button'
 import ConfiaLogo from '../components/ConfiaLogo'
 import { Label, PasswordInput } from '../components/fields'
+import { saySignInError } from '../lib/plainWords'
 
 // Landing page for the link emailed by resetPasswordForEmail (see
 // LoginPage.tsx). Supabase puts a one-time recovery token in the URL and
@@ -38,7 +39,7 @@ export default function ResetPasswordPage() {
       setDone(true)
       setTimeout(() => navigate('/'), 1500)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.')
+      setError(saySignInError(err))
     } finally {
       setSubmitting(false)
     }

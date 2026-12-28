@@ -13,11 +13,12 @@ import { toast } from '../components/Toast'
 import { friendlyDate } from '../lib/dates'
 import { openFile } from '../lib/documentShare'
 import { getInitiativeStyle, initiativeBadgeStyle } from '../lib/initiativeStyle'
+import { sayError } from '../lib/plainWords'
 
 type Changes = ReturnType<typeof useRoomChanges>
 const CARD = 'divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card'
 const HEADING = 'mb-2 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint'
-const failed = (e: unknown) => toast(e instanceof Error ? e.message : "That didn't work. Please try again.")
+const failed = (e: unknown) => toast(sayError(e, "That didn't work. Please try again."))
 
 // A space someone else shared with you. Deliberately a page of its own: it shows only what api/routers/sharing.py hands out, and
 // none of the ordinary parts of the app, which are all about your own account.

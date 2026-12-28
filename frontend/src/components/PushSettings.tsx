@@ -15,6 +15,7 @@ import {
 } from '../lib/push'
 import { ListGroup, ListRow, Toggle } from './ListGroup'
 import { timeLabel } from '../lib/dates'
+import { sayError } from '../lib/plainWords'
 
 // Settings > Notifications: turn the 9 AM / 5 PM task reminders on or off for THIS device.
 export default function PushSettings() {
@@ -52,7 +53,7 @@ export default function PushSettings() {
       setMessage(null)
     } catch (err) {
       setPrefs(before)
-      setMessage({ text: err instanceof Error ? err.message : "Couldn't save that - please try again.", tone: 'error' })
+      setMessage({ text: sayError(err, "Couldn't save that - please try again."), tone: 'error' })
     }
   }
 
@@ -64,7 +65,7 @@ export default function PushSettings() {
       await sendTestReminder(true)
       setMessage({ text: 'Sent - the alarm should ring in a few seconds.', tone: 'ok' })
     } catch (err) {
-      setMessage({ text: err instanceof Error ? err.message : "Couldn't send a test.", tone: 'error' })
+      setMessage({ text: sayError(err, "Couldn't send a test."), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -89,9 +90,7 @@ export default function PushSettings() {
         text:
           err instanceof PermissionDenied
             ? 'Notifications are blocked. Allow them for this app in your browser or phone settings, then try again.'
-            : err instanceof Error
-              ? err.message
-              : "Couldn't change reminders - please try again.",
+            : sayError(err, "Couldn't change reminders - please try again."),
         tone: 'error',
       })
     } finally {
@@ -107,7 +106,7 @@ export default function PushSettings() {
       await sendTestReminder()
       setMessage({ text: 'Sent - it should arrive in a few seconds.', tone: 'ok' })
     } catch (err) {
-      setMessage({ text: err instanceof Error ? err.message : "Couldn't send a test.", tone: 'error' })
+      setMessage({ text: sayError(err, "Couldn't send a test."), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -187,9 +186,9 @@ export default function PushSettings() {
       // than quietly showing no choices.
       <ListGroup
         title="When to remind me"
-        footer="Choosing the times, and the alarm, needs the latest server update and its database script (scripts/migration_46_reminder_prefs.sql). Until then reminders arrive at 9 AM and 5 PM as a normal notification."
+        footer="Choosing your own times isn't available yet. Until then reminders arrive at 9 AM and 5 PM as a normal notification."
       >
-        <ListRow icon={BellRing} iconColor="var(--sb-text-muted)" soft label="Not available yet" detail="The server needs updating" />
+        <ListRow icon={BellRing} iconColor="var(--sb-text-muted)" soft label="Not available yet" detail="Coming soon" />
       </ListGroup>
     )}
     {on && prefs && (

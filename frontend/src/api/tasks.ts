@@ -5,6 +5,7 @@ import { addNow, canQueue, dropAdded, editNow, useOutbox } from '../lib/outbox'
 import { withTasks } from '../lib/outboxRules'
 import { api, ApiError } from './client'
 import type { Repeat, Task, TaskFilter, TasksResponse } from './types'
+import { wentWell } from '../lib/wentWell'
 
 export function useTasks(filter: TaskFilter, enabled = true) {
   const ops = useOutbox()
@@ -143,6 +144,9 @@ export function useUpdateTaskStatus() {
         old?.tasks ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? { ...t, status } : t)) } : old,
       )
       return { previous }
+    },
+    onSuccess: (_done, { status }) => {
+      if (status === 'done') wentWell()
     },
     onError: (_err, _vars, context) => {
       context?.previous.forEach(([queryKey, data]) => queryClient.setQueryData(queryKey, data))

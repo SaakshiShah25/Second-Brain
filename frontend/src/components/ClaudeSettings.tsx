@@ -7,6 +7,7 @@ import ConfirmDialog from './ConfirmDialog'
 import ConnectionSheet from './connections/ConnectionSheet'
 import { ListGroup, ListRow } from './ListGroup'
 import { toast } from './Toast'
+import { sayError } from '../lib/plainWords'
 
 // Settings > Connected apps: Claude and ChatGPT (what each may see and what it did), Google Calendar and Drive, and the address to
 // forward email to.
@@ -36,7 +37,7 @@ export default function ClaudeSettings() {
       toast('Every app has been disconnected')
       setConfirming(false)
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn't disconnect. Please try again.")
+      toast(sayError(e, "Couldn't disconnect. Please try again."))
     } finally {
       setBusy(false)
     }

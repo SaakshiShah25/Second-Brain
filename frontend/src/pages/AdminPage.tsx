@@ -19,6 +19,7 @@ import {
 import AdminPlans from '../components/AdminPlans'
 import PageHeader from '../components/PageHeader'
 import Segmented from '../components/Segmented'
+import { sayError } from '../lib/plainWords'
 
 // The owner's view (api/routers/admin.py). Five sections, each answering one question - and each says what time it covers:
 //   Launch    - who took a free seat, how are they getting on, who is waiting, is anyone missing?  (live)
@@ -439,9 +440,8 @@ function Feedback() {
     <>
       <Card icon={MessageSquareHeart} title="When people are asked">
         <p className="text-[0.875rem] leading-snug text-text-muted">
-          In the chat, right after a note is saved, once someone has saved {a?.after_notes ?? 5} notes. If they tap &quot;Not now&quot; they are asked again after 5 more notes;
-          after a rating, after 25 more notes and 30 days. Anyone can also send feedback at any time from Settings. It does not appear after a to-do added on
-          the Today page.
+          Right after something went well (a note saved, a to-do ticked off), once someone has done {a?.after_notes ?? 4} such things and come back after their first day. After
+          &quot;Not now&quot;: 5 more and 3 days. After a rating: 25 more and 30 days. Anyone can also send feedback at any time from Settings.
         </p>
         {a && (
           <p className="mt-2.5 text-[0.9375rem]">
@@ -1049,7 +1049,7 @@ export default function AdminPage() {
       </div>
       <p className="mb-4 px-1 text-[0.8125rem] text-text-muted">{periodic && data ? periodCaption(data) : ' '}</p>
 
-      {error && <p className="mb-4 text-sm text-danger">{String(error)}</p>}
+      {error && <p className="mb-4 text-sm text-danger">{sayError(error)}</p>}
       {section === 'launch' ? (
         <Launch />
       ) : section === 'feedback' ? (

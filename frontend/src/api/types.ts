@@ -220,6 +220,8 @@ export interface PeopleResponse {
 export interface PersonFact {
   id: number
   text: string
+  value: string
+  own: boolean // about the person, not somebody in their family
   type: string
   kind: 'fixed' | 'current' | 'set' | 'temporary'
   noted_on: string | null

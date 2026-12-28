@@ -16,7 +16,7 @@ router = APIRouter()
 
 def _ready() -> None:
     if not db.connections_supported():
-        raise HTTPException(503, "Choosing what a connection may see needs a database update first (scripts/migration_60_connections.sql).")
+        raise HTTPException(503, "Choosing what a connected app may see isn't available yet.")
 
 
 @router.get("")

@@ -7,6 +7,7 @@ import Button from './Button'
 import Segmented from './Segmented'
 import Sheet from './Sheet'
 import { Input, Textarea } from './fields'
+import { sayError } from '../lib/plainWords'
 
 type Kind = 'todo' | 'list' | 'note'
 
@@ -48,7 +49,7 @@ export default function AddToSpace({ spaceId, spaceName, kind: fixedKind }: { sp
       else await createList.mutateAsync({ name: clean, initiative_id: spaceId })
       close()
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : "Couldn't add that - please try again.")
+      setError(sayError(e, "Couldn't add that - please try again."))
     }
   }
 

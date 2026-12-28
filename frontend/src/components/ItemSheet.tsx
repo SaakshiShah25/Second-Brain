@@ -22,6 +22,7 @@ import Sheet from './Sheet'
 import SheetStatusClose from './SheetStatusClose'
 import { toast } from './Toast'
 import { Input, Label, Select, Textarea } from './fields'
+import { sayError } from '../lib/plainWords'
 
 // One item, opened from any list or from Today: what it is, where it came from, and everything
 // you can do to it - tick it off, edit it (wording, date, time, repeat, list, detail), delete it.
@@ -259,7 +260,7 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
             </div>
             {editTask.isError && (
               <p className="text-[0.8125rem] text-danger">
-                {editTask.error instanceof Error ? editTask.error.message : "Couldn't save that - please try again."}
+                {sayError(editTask.error, "Couldn't save that - please try again.")}
               </p>
             )}
             <div className="flex gap-2">

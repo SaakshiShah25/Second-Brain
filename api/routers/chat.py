@@ -42,6 +42,7 @@ import moderation
 import people
 import privacy
 import quick_answers
+import sent
 import text_utils
 from timing import step
 from api.auth import get_current_user_id
@@ -290,7 +291,7 @@ def _run_command(user_id: str, cmd: dict, picked_space_id) -> dict:
         where = f" in **{space['name']}**" if space else ""
         reply["answer"] = f"Created **{made.get('emoji') or ''} {made['name']}**{where}. Say “add … to my {made['name'].lower()}” to fill it."
         if space and not db.list_space_supported():
-            reply["answer"] += " (To remember which space it lives in, run `scripts/migration_43_list_space.sql`.)"
+            reply["answer"] += " (It isn't tied to one space.)"
     reply.update(changed=["lists"], space_id=(space["id"] if space else made.get("initiative_id")), list_name=made["name"])
     return reply
 
@@ -518,12 +519,50 @@ def _failure(stage_name: str, exc, message, status: int) -> dict:
     }
 
 
+class _Kept(asyncio.Queue):
+    """The answer is also kept under the message's id, for a phone that lost its connection before it came."""
+
+    def __init__(self, entry: dict):
+        super().__init__()
+        self.entry = entry
+
+    def put_nowait(self, item):
+        if item[0] in ("result", "error"):
+            self.entry["reply"] = item
+        super().put_nowait(item)
+
+
+class _Carried:
+    """The request of a message that is finished even if the phone is gone meanwhile (it asks later); only Stop ends it."""
+
+    def __init__(self, request: Request):
+        self._request = request
+
+    def __getattr__(self, name):
+        return getattr(self._request, name)
+
+    async def is_disconnected(self) -> bool:
+        return False
+
+
+QUIET_SECONDS = 10     # a line with nothing on it for long is cut by phone networks: a mark every few seconds keeps it open
+
+
 async def _chat_stream_body(body: ChatRequest, request: Request, user_id: str):
-    queue: asyncio.Queue = asyncio.Queue()
-    task = asyncio.create_task(_run_chat_pipeline(body, request, user_id, queue))
+    entry = sent.begin(user_id, body.id) if body.id else None
+    queue: asyncio.Queue = _Kept(entry) if entry else asyncio.Queue()
+    task = asyncio.create_task(_run_chat_pipeline(body, _Carried(request) if entry else request, user_id, queue))
+    if entry:
+        entry["task"] = task
+    waiting = None
     try:
         while True:
-            kind, payload = await queue.get()
+            waiting = waiting or asyncio.ensure_future(queue.get())
+            done, _ = await asyncio.wait({waiting}, timeout=QUIET_SECONDS)
+            if not done:
+                yield ": still working\n\n"
+                continue
+            (kind, payload), waiting = waiting.result(), None
             yield _sse(kind, payload)
             if kind in ("result", "error"):
                 break
@@ -531,9 +570,25 @@ async def _chat_stream_body(body: ChatRequest, request: Request, user_id: str):
         # The client navigating away or hitting Stop closes the response
         # stream from fastapi's side - without this, the background task
         # above would keep running (and keep spending Groq/Gemini tokens)
-        # for a request nobody's listening to anymore.
-        if not task.done():
+        # for a request nobody's listening to anymore. With an id, the phone will ask for the answer:
+        # a dropped connection must not lose a note, so it is finished, and Stop says so itself (stop below).
+        if waiting:
+            waiting.cancel()
+        if not entry and not task.done():
             task.cancel()
+
+
+@router.get("/sent/{message_id}")
+async def what_became_of_it(message_id: str, user_id: str = Depends(get_current_user_id)):
+    """For a phone whose connection dropped: the answer to a message it sent, waited for a little while it is being worked on.
+    "unknown": it never got here, or that was too long ago to remember."""
+    return await sent.reply(user_id, message_id, wait=20) or {"state": "unknown"}
+
+
+@router.post("/sent/{message_id}/stop")
+async def stop_it(message_id: str, user_id: str = Depends(get_current_user_id)):
+    sent.stop(user_id, message_id)
+    return {"ok": True}
 
 
 @router.post("/stream")

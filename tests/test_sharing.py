@@ -139,8 +139,7 @@ def test_the_space_itself_shows_what_it_should(home):
     assert [p["name"] for p in room["people"]] == ["Asha", "Rohan", "Meera"]
     assert "@" not in json.dumps(room)                                                          # nobody's email
     assert home.as_(ROHAN).get(f"/api/shared/{home.space}/documents/{home.locked}/file").status_code == 404
-    seen = home.as_(U).get(f"/api/sharing/{home.space}").json()["seen"]
-    assert seen == {"notes": 2, "todos": 1, "documents": 1, "hidden_documents": 2}
+    assert home.as_(U).get(f"/api/sharing/{home.space}").json()["keeps_documents"] is True
 
 
 def test_asking_in_the_space_reads_that_space_only(home, monkeypatch):
@@ -203,6 +202,28 @@ def test_an_old_or_cancelled_link_opens_nothing(home):
     for token in (old, cancelled, "x" * 32):
         for step in ("look", "join"):
             assert home.as_(STRANGER).post(f"/api/shared/{step}", json={"token": token}).status_code == 404
+
+
+def test_stop_sharing_lets_everyone_out_and_closes_every_link(home):
+    token = home.invite("view")
+    given = home.as_(U).put(f"/api/sharing/{home.space}/todos/{home.todo}", json={"who": ROHAN})
+    assert given.status_code == 200 and home.as_(STRANGER).delete(f"/api/sharing/{home.space}").status_code == 404     # only the owner
+    assert home.as_(ROHAN).get(f"/api/shared/{home.space}").status_code == 200
+    assert home.as_(U).delete(f"/api/sharing/{home.space}").status_code == 200
+    for who in (ROHAN, MEERA):
+        assert home.as_(who).get(f"/api/shared/{home.space}").status_code == 404
+    assert home.as_(STRANGER).post("/api/shared/join", json={"token": token}).status_code == 404
+    left = home.as_(U).get(f"/api/sharing/{home.space}").json()
+    assert left["members"] == [] and left["invites"] == []
+    assert not any(t.get("assignee") for t in home.store.tables["task"] if t["id"] == home.todo)          # back to the owner
+    back = home.invite("edit")                                                                             # and it can be shared again
+    assert home.as_(ROHAN).post("/api/shared/join", json={"token": back}).status_code == 200
+
+
+def test_a_link_waits_for_as_long_as_it_takes(home):
+    home.invite("view")
+    until = datetime.fromisoformat(home.store.tables["space_invite"][-1]["expires_at"])
+    assert until > datetime.now(timezone.utc) + timedelta(days=365)
 
 
 def test_a_space_has_room_for_twenty(home, monkeypatch):

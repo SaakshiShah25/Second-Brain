@@ -29,7 +29,7 @@ import search_index
 import text_utils
 
 ROLES = ("edit", "view")
-INVITE_DAYS = 7
+INVITE_DAYS = 3650          # a link works until it is used or the owner cancels it (stop_sharing); the table wants a date
 MAX_PEOPLE = 20
 
 
@@ -98,14 +98,12 @@ def shared_spaces(owner: str) -> dict:
 
 
 def settings_of(owner: str, space_id: int) -> dict:
-    """For the Share sheet: who is in, which links are waiting, and what everyone in it can see."""
+    """For the Share sheet: who is in, which links are waiting, and whether some papers here stay the owner's alone."""
     _own(owner, space_id)
     now = datetime.now(timezone.utc).isoformat()
     with access.using(access.Pass(spaces=frozenset([space_id]))):
         docs = db.get_documents(owner) if db.documents_supported() else []
-        seen = {"notes": len(db.get_all_interactions(owner)), "todos": len(db.get_all_tasks_with_context(owner)), "documents": len([d for d in docs if _may_open(d)]),
-                "hidden_documents": len([d for d in docs if not _may_open(d)])}
-    return {"members": shared_spaces(owner).get(space_id, []), "seen": seen,
+    return {"members": shared_spaces(owner).get(space_id, []), "keeps_documents": any(not _may_open(d) for d in docs),
             "invites": [{"id": i["id"], "role": i["role"], "expires_at": i["expires_at"]} for i in db.get_invites(owner, space_id) if not i["used_at"] and i["expires_at"] > now]}
 
 
@@ -136,6 +134,16 @@ def remove(owner: str, space_id: int, member: str) -> None:
     if not db.update_membership(owner, space_id, member, left_at=datetime.now(timezone.utc).isoformat()):
         raise Closed
     db.unassign(owner, space_id, member)
+
+
+def stop_sharing(owner: str, space_id: int) -> None:
+    """Private to the owner again: the links first, so nobody comes in while people are being taken out."""
+    _own(owner, space_id)
+    for link in db.get_invites(owner, space_id):
+        if not link["used_at"]:
+            db.delete_invite(owner, space_id, link["id"])
+    for person in shared_spaces(owner).get(space_id, []):
+        remove(owner, space_id, person["id"])
 
 
 def assign(owner: str, space_id: int, task_id: int, who: Optional[str]) -> None:

@@ -152,16 +152,16 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'Tap ✕ beside the name under the reply, or on the note on their page. The note stays; only the link and what was learned from it are removed. If one person ended up twice, open one and choose “Merge with someone else”.',
       },
       {
-        q: 'What is “Before you meet”?',
-        a: 'At the top of someone’s page. It always shows what is coming up with them in the next 30 days - a birthday or anniversary, a to-do that falls due, a trip they are away on. Tap Summarise for a short recap written from what you have saved: who they are, what you last talked about, your open to-dos with them and what is coming up. It counts as one of your questions for the day; tapping it again when nothing has changed costs nothing. If nothing is saved about them, it says so without using one.',
+        q: 'How do I prepare before I meet someone?',
+        a: 'Open their page and tap Recap for a short summary written from what you have saved: who they are, what you last talked about, your open to-dos with them and what is coming up. It counts as one of your questions for the day; tapping it again when nothing has changed costs nothing. Anything dated in the next 30 days - a birthday, a to-do, a trip - is under “Coming up” on their page.',
       },
       {
         q: 'Where do I see my last conversation with someone?',
-        a: 'On You → People, tap the speech icon at the right of their row. It shows the date of the newest note that has something about them and what it said about them, nothing more. “See everything” opens their page.',
+        a: 'On their page, tap Last talk. It shows the date of the newest note about them and what it said about them. “Open the note” shows all of it.',
       },
       {
         q: 'Can I ask about one person?',
-        a: 'Yes. On their page, type in “Ask about …”, for example “what did we decide about the offsite?” or “does she have kids?”. It answers only from what you saved about that person, with the notes it used under the answer, and counts as one of your questions for the day.',
+        a: 'Yes. On their page, tap Ask and type, for example “what did we decide about the offsite?” or “does she have kids?”. It answers only from what you saved about that person, with the notes it used under the answer, and counts as one of your questions for the day.',
       },
       {
         q: 'What can I ask about people?',
@@ -229,11 +229,11 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'How do I share a space with someone?',
-        a: 'Open the space and tap the person with a + at the top. Choose whether they can add and edit or only look, make a link, and send it to them. Each link lets in one person and works for 7 days.',
+        a: 'Open the space and tap the person with a + at the top. Choose “Edit” or “View only”, tap Invite, and send them the link. Each link lets in one person, and works until it is used or you cancel it.',
       },
       {
         q: 'What will they see?',
-        a: 'Everything in that space, including notes from before they joined. The Share screen tells you how much that is. They never see your other spaces, what you have saved about people, locked documents, or files that are in your Google Drive. If one message of yours was about two spaces, they see only the part that belongs to this one.',
+        a: 'Everything in that space: what is there now and whatever you add later. They never see your other spaces, what you have saved about people, locked documents, or files that are in your Google Drive. If one message of yours was about two spaces, they see only the part that belongs to this one.',
       },
       {
         q: 'Who can change what?',
@@ -242,6 +242,10 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       {
         q: 'How do I give a to-do to someone?',
         a: 'Open the to-do and choose their name under “Who does it”. The reminder then goes to them instead of you, and it moves to their to-do page. You still find it in the space and under All.',
+      },
+      {
+        q: 'How do I stop sharing?',
+        a: 'Open the space, tap the person with a + and choose “Stop sharing”. Everyone loses access at once and the links stop working. What they added stays in the space. To take out one person only, tap the ✕ beside their name.',
       },
       {
         q: 'What happens when someone leaves?',
@@ -313,6 +317,10 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       {
         q: 'Are the answers always right?',
         a: 'No. They’re written by an AI from your notes and can be incomplete or wrong. Check the source chip under an answer, and double-check anything important against the original note.',
+      },
+      {
+        q: 'My connection dropped while I was saving something.',
+        a: 'It isn’t lost, and it isn’t saved twice. Your message stays on the screen with “Saving…” under it, and the saved note appears there as soon as it is done. If you have moved to another screen, a short “Saved” message tells you.',
       },
       {
         q: 'I’m offline.',

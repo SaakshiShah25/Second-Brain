@@ -14,6 +14,7 @@ const PALETTE = [
 
 const SIZES = {
   sm: 'h-8 w-8 text-xs',
+  contact: 'h-10 w-10 text-[0.875rem]',
   md: 'h-11 w-11 text-[0.9375rem]',
   lg: 'h-20 w-20 text-2xl',
 }

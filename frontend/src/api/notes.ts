@@ -6,6 +6,7 @@ import { withNotes } from '../lib/outboxRules'
 import { api, ApiError } from './client'
 import { useInitiatives } from './initiatives'
 import type { Interaction } from './types'
+import { wentWell } from '../lib/wentWell'
 
 export function useNotes() {
   const ops = useOutbox()
@@ -23,7 +24,10 @@ export function useCreateNote() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: { raw_text: string; initiative_id: number | null }) => (canQueue() ? addNow('add_note', body.raw_text, body) : api.post<{ id: number }>('/api/notes', body)),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notes'] }),
+    onSuccess: () => {
+      wentWell()
+      return queryClient.invalidateQueries({ queryKey: ['notes'] })
+    },
   })
 }
 

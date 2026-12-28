@@ -28,7 +28,7 @@ from date_utils import to_valid_date
 router = APIRouter()
 links_router = APIRouter()
 
-_RUN = "Run scripts/migration_57_documents.sql in the Supabase SQL editor to turn this on."
+_RUN = "Documents aren't available yet."
 # Shown in the page itself; anything else is only ever downloaded, so a saved web page can't run as the app.
 _SAFE_TO_SHOW = {"application/pdf", "image/png", "image/jpeg", "image/webp", "image/heic", "image/heif", "image/gif", "text/plain"}
 
@@ -227,7 +227,7 @@ def edit(document_id: int, body: DocumentEdit, user_id: str = Depends(get_curren
         raise HTTPException(400, "It needs a name.")
     if "expiry_date" in fields:
         if fields["expiry_date"] and not to_valid_date(fields["expiry_date"]):
-            raise HTTPException(400, "The date must be YYYY-MM-DD.")
+            raise HTTPException(400, "That date can't be read. Pick it again.")
         fields["expiry_date"] = fields["expiry_date"] or None
     if "initiative_id" in fields:
         _check_space(user_id, fields["initiative_id"])

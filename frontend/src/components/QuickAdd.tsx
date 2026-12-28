@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Plus } from 'lucide-react'
 import { useCreateItem } from '../api/tasks'
 import { useInitiativeFilter, type FilterScope } from '../lib/initiativeFilter'
+import { sayError } from '../lib/plainWords'
 
 // The add-a-line box at the top of a list: type "Dune", press return, it's on the list.
 export default function QuickAdd({
@@ -74,7 +75,7 @@ export default function QuickAdd({
       </div>
       {createItem.isError && (
         <p className="mt-1.5 px-1 text-[0.8125rem] text-danger">
-          {createItem.error instanceof Error ? createItem.error.message : "Couldn't add that - please try again."}
+          {sayError(createItem.error, "Couldn't add that - please try again.")}
         </p>
       )}
     </form>

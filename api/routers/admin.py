@@ -41,7 +41,7 @@ import nvidia_client
 import plans
 import observability
 import push_notify
-from api.routers.feedback import MIN_NOTES_BEFORE_ASKING
+from api.routers.feedback import MIN_BEFORE_ASKING
 import seats
 import test_accounts
 from api.auth import get_current_user_id, verified_email
@@ -879,9 +879,9 @@ def _feedback(days: int) -> dict:
     except Exception:
         notes_per_person = Counter()
     asking = {
-        "after_notes": MIN_NOTES_BEFORE_ASKING,
+        "after_notes": MIN_BEFORE_ASKING,
         "accounts": len(real),
-        "reached": sum(1 for c in notes_per_person.values() if c >= MIN_NOTES_BEFORE_ASKING),
+        "reached": sum(1 for c in notes_per_person.values() if c >= MIN_BEFORE_ASKING),
         "not_now": sum(1 for r in rows if r["kind"] == "snooze"),
     }
     rows = [r for r in rows if r["kind"] != "snooze"]

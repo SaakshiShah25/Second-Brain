@@ -53,7 +53,7 @@ class _Reader:
     @property
     def facts(self) -> list:
         if self._facts is None:
-            self._facts = db.get_facts(self.user_id) if self.known else []
+            self._facts = people.one_of_each(db.get_facts(self.user_id))[0] if self.known else []
         return self._facts
 
     @property
@@ -196,6 +196,22 @@ def _about_person(reader: _Reader, question: str) -> Optional[dict]:
         if others:
             said.append(f"(For {' and '.join(others)}, that isn't saved.)")
     return {"answer": " ".join(said), "sources": sources, "why": first}
+
+
+def about_one(user_id: str, person: dict, question: str) -> Optional[dict]:
+    """The same for a question asked on one person's page, where "she" and "their" can only mean them. None: ask the model."""
+    name = person["name"]
+    asked = " ".join((question or "").split())
+    if not asked or len(asked) > 160 or re.search(r"\b(?:my|our|i|we)\b", asked, re.I):
+        return None
+    if not people.named_in_question(asked, [person]):
+        asked = re.sub(r"\b(?:his|their)\b|\bher\b(?=\s+\w)", f"{name}'s", asked, flags=re.I)
+        asked = re.sub(r"\b(?:she|he|they|him|her|them)\b", name, asked, flags=re.I)
+    try:
+        return _about_person(_Reader(user_id, [person]), asked)
+    except Exception as e:  # noqa: BLE001 - a shortcut
+        print(f"[warn] quick answer about a person failed: {type(e).__name__}: {e}")
+        return None
 
 
 def people_history(question: str) -> bool:

@@ -112,13 +112,13 @@ async def _missing_schema_handler(request, exc: APIError):
         error_id = observability.error(f"database (missing table/column): {area}", exc, status=503)
         return JSONResponse(
             status_code=503,
-            content={"detail": f"Part of {area} needs a database update that hasn't been applied yet. "
+            content={"detail": f"Something in {area} isn't ready yet. "
                                f"We've been alerted (reference {error_id}).", "error_id": error_id},
         )
     error_id = observability.error(f"database: {area}", exc)
     return JSONResponse(
         status_code=500,
-        content={"detail": f"The database had a problem with {area}. We've been alerted (reference {error_id}).",
+        content={"detail": f"Something went wrong on our side with {area}. We've been alerted (reference {error_id}).",
                  "error_id": error_id},
     )
 

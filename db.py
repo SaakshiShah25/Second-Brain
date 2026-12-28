@@ -1783,6 +1783,16 @@ def count_interactions(user_id: str) -> int:
     return resp.count or 0
 
 
+def count_done_tasks(user_id: str) -> int:
+    resp = _db().table("task").select("id", count="exact").eq("user_id", user_id).eq("status", "done").limit(1).execute()
+    return resp.count or 0
+
+
+def get_first_note_time(user_id: str) -> Optional[str]:
+    rows = _db().table("interaction").select("created_at").eq("user_id", user_id).order("created_at").limit(1).execute().data
+    return rows[0]["created_at"] if rows else None
+
+
 def get_feedback(since_iso: str, include_snoozes: bool = False) -> list:
     """Every rating and reported problem since `since_iso`, newest first (snoozes - "Not now" taps - are bookkeeping, not
     feedback, unless `include_snoozes`: the admin page counts them)."""

@@ -57,6 +57,8 @@ class ChatRequest(BaseModel):
     # model call that decides note-or-question; an obvious question (matched by rules) is told to go to Home instead.
     # Commands to the app ("create a list...") are still carried out.
     save_only: bool = False
+    # Made by the app for each message, so it can ask what became of it when the connection dropped (sent.py).
+    id: Optional[str] = Field(None, pattern=r"^[0-9a-f-]{16,40}$")
 
 
 class InteractionUpdate(BaseModel):

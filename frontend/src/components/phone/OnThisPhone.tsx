@@ -7,6 +7,7 @@ import Button from '../Button'
 import Sheet from '../Sheet'
 import { Input, Label } from '../fields'
 import BackupSheet from './BackupSheet'
+import { sayError } from '../../lib/plainWords'
 
 const COUNT = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -58,7 +59,7 @@ function NewPhoneSpace({ onClose }: { onClose: () => void }) {
     try {
       navigate(`/phone-spaces/${await addPhoneSpace(name.trim())}`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'It couldn’t be kept on this phone.')
+      setError(sayError(err, 'It couldn’t be kept on this phone.'))
     }
   }
   return (

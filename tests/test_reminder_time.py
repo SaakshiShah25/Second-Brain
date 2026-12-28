@@ -50,7 +50,7 @@ def test_choosing_a_time_before_the_migration_says_to_run_it(monkeypatch):
     calls = _wire(monkeypatch, supported=False)
     with pytest.raises(HTTPException) as e:
         _patch(remind_on=TOMORROW, remind_time="15:00")
-    assert e.value.status_code == 503 and "migration_41" in e.value.detail and calls == []
+    assert e.value.status_code == 503 and "available yet" in e.value.detail and calls == []
     _patch(remind_on=TOMORROW)   # a plain date (9 AM) still works without it
     assert calls == [{"remind_on": TOMORROW, "reminded_on": None}]
 

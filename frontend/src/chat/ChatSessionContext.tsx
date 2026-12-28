@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChatMessage } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
+import { toast } from '../components/Toast'
 import { onSorted, type Sorted } from '../lib/outbox'
 import { formatSavedMessage } from '../lib/savedMessage'
 
@@ -25,6 +26,7 @@ function replyTo({ status, result, message }: Sorted): ChatMessage {
   const base = { role: 'assistant' as const, at: new Date().toISOString() }
   const saved = result?.intent === 'capture' ? result : result?.intent === 'command' ? result.capture : undefined
   if (status === 'done' && saved) return { ...base, content: formatSavedMessage(saved), capture: saved, ...(result && 'private' in result && result.private ? { private: true } : {}) }
+  if (status === 'done' && result?.intent === 'ask') return { ...base, content: result.answer, ...(result.sources?.length ? { sources: result.sources } : {}), ...(result.private ? { private: true } : {}) }
   const content =
     status === 'again' ? 'Saved.' : status === 'unsure' ? 'The connection dropped while this was being sorted. Look whether it is saved: the strip at the top lets you send it again.' : message ?? (result && 'answer' in result ? result.answer : 'Saved.')
   return { ...base, content, status: true }
@@ -74,6 +76,9 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onSorted((s) => {
+        // Said wherever the person is by now: a note that looked lost was saved after all. (The to-dos page shows it itself.)
+        const saved = s.status === 'again' || (s.status === 'done' && (s.result?.intent === 'capture' || s.result?.intent === 'command'))
+        if (saved && !(s.op.chat === undefined && window.location.pathname === '/today')) toast(`Saved: ${s.op.label.length > 32 ? `${s.op.label.slice(0, 31).trimEnd()}…` : s.op.label}`, 4500)
         if (s.op.chat === undefined) return // written in the to-do page's box, which has no conversation
         put.current(s.op.chat, (all) => all.flatMap((m) => (m.waiting === s.op.id ? [{ ...m, waiting: undefined }, replyTo(s)] : [m])))
       }),

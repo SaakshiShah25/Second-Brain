@@ -12,6 +12,7 @@ import LinkCard from '../LinkCard'
 import { useOpenSpace } from '../../lib/useOpenSpace'
 import CaptureReply from './CaptureReply'
 import PrivateMatches from './PrivateMatches'
+import { useConnection } from '../../lib/connection'
 import { useOutbox } from '../../lib/outbox'
 
 const SOURCE_ICON = { note: NotebookText, task: ListChecks, person: UserRound, document: FileText }
@@ -110,7 +111,8 @@ function ConfirmButtons({ label, onConfirm, onDecline }: { label: string; onConf
 // Written with no internet and not sent yet. When it was taken off the queue ("Don't send"), it says that instead.
 function Waiting({ id }: { id: string }) {
   const kept = useOutbox().some((o) => o.id === id)
-  return <p className="mt-1 mr-1 text-[0.75rem] text-text-faint">{kept ? 'On this phone. Sorted when you are back online.' : 'Not sent'}</p>
+  const { offline, unreachable } = useConnection()
+  return <p role="status" className="mt-1 mr-1 text-[0.75rem] text-text-muted">{!kept ? 'Not sent' : offline || unreachable ? 'Kept on this phone. It saves itself when you’re back online.' : 'Saving…'}</p>
 }
 
 export default function ChatBubble({

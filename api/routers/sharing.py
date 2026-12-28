@@ -68,7 +68,7 @@ class Question(BaseModel):
 
 def _ready() -> None:
     if not db.sharing_supported():
-        raise HTTPException(503, "Sharing needs a database update first (scripts/migration_62_sharing.sql).")
+        raise HTTPException(503, "Sharing isn't available yet.")
 
 
 def _do(what, *args, **kwargs):
@@ -90,11 +90,11 @@ def _said(text: str) -> str:
 
 def _when(fields: dict) -> dict:
     if fields.get("due_date") and not date_utils.to_valid_date(fields["due_date"]):
-        raise HTTPException(400, "due_date must be YYYY-MM-DD")
+        raise HTTPException(400, "That date can't be read. Pick it again.")
     if fields.get("due_time"):
         fields["due_time"] = date_utils.to_valid_time(fields["due_time"])
         if not fields["due_time"]:
-            raise HTTPException(400, "due_time must look like 19:00 or 7pm")
+            raise HTTPException(400, "Write the time like 19:00 or 7pm.")
     return fields
 
 
@@ -117,7 +117,14 @@ def settings(space_id: int, user_id: str = Depends(get_current_user_id)):
 def invite(request: Request, space_id: int, body: Role, user_id: str = Depends(get_current_user_id)):
     token = _do(sharing.invite, user_id, space_id, body.role)
     # After the "#" the secret stays in the browser: no server log on the way ever holds it.
-    return {"link": f"{os.environ.get('FRONTEND_URL', '').rstrip('/')}/join#{token}", "days": sharing.INVITE_DAYS}
+    return {"link": f"{os.environ.get('FRONTEND_URL', '').rstrip('/')}/join#{token}"}
+
+
+@router.delete("/{space_id}")
+def stop(space_id: int, user_id: str = Depends(get_current_user_id)):
+    """Stop sharing: everybody out, and no link opens it any more."""
+    _do(sharing.stop_sharing, user_id, space_id)
+    return {"ok": True}
 
 
 @router.delete("/{space_id}/invites/{invite_id}")

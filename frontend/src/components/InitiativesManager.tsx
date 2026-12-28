@@ -10,6 +10,7 @@ import { getInitiativeStyle, PICKABLE_INITIATIVE_COLORS } from '../lib/initiativ
 import Button from './Button'
 import DeleteSpaceDialog from './DeleteSpaceDialog'
 import { Input } from './fields'
+import { sayError } from '../lib/plainWords'
 
 // A row of selectable color dots, shared by the create form and the
 // rename form below - "Auto" (null) reverts to the icon/color the name
@@ -197,7 +198,7 @@ export default function InitiativesManager() {
       </form>
       {createInitiative.isError && (
         <p className="mt-2 text-xs text-danger">
-          {createInitiative.error instanceof Error ? createInitiative.error.message : 'Could not add that.'}
+          {sayError(createInitiative.error, 'Could not add that.')}
         </p>
       )}
 

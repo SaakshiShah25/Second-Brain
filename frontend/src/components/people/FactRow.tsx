@@ -4,7 +4,6 @@ import {
   Briefcase,
   Building2,
   Cake,
-  ChevronDown,
   FileText,
   GraduationCap,
   Heart,
@@ -48,6 +47,12 @@ const ICONS: Record<string, ComponentType<LucideProps>> = {
   away: Plane,
 }
 
+// What a contact card would call it. Something about their family ("Child (Aarav): ...") says it in its own words.
+const LABEL: Record<string, string> = {
+  role: 'Job', company: 'Works at', lives_in: 'Lives in', hometown: 'From', likes: 'Likes', dislikes: 'Dislikes', birthday: 'Birthday', anniversary: 'Anniversary',
+  diet: 'Food', marital: 'Marital status', education: 'Education', hobby: 'Hobby',
+}
+
 const KIND_NOTE: Record<PersonFact['kind'], string> = {
   fixed: 'A fixed date - a note that says something different asks you first.',
   current: 'One value at a time - a newer one replaces it and this moves to Earlier.',
@@ -68,6 +73,7 @@ export default function FactRow({ fact, past, onOpenNote }: { fact: PersonFact; 
   const [since, setSince] = useState(fact.since?.slice(0, 10) ?? '')
   const edit = useEditFact()
   const remove = useDeleteFact()
+  const label = fact.own && fact.value ? LABEL[fact.type] : undefined
   const sinceChanged = since !== (fact.since?.slice(0, 10) ?? '')
 
   return (
@@ -76,16 +82,18 @@ export default function FactRow({ fact, past, onOpenNote }: { fact: PersonFact; 
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`pressable flex w-full items-center gap-3 px-3.5 py-2.5 text-left ${past ? 'text-text-muted' : ''}`}
+        className={`pressable flex w-full items-center gap-3 px-4 py-2.5 text-left ${past ? 'text-text-muted' : ''}`}
       >
-        <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
-          <FactIcon type={fact.type} />
+        <span className="flex w-[1.125rem] flex-shrink-0 justify-center text-text-muted">
+          <FactIcon type={fact.type} size={18} />
         </span>
-        <span className="min-w-0 flex-1 text-[0.9375rem] leading-snug">{fact.text}</span>
-        <ChevronDown size={16} strokeWidth={2} className={`flex-shrink-0 text-text-faint transition-transform ${open ? 'rotate-180' : ''}`} />
+        <span className="min-w-0 flex-1 leading-snug">
+          {label && <span className="block text-[0.75rem] text-text-muted">{past ? `${label} · before` : label}</span>}
+          <span className="block text-[0.9375rem]">{label ? fact.value : fact.text}</span>
+        </span>
       </button>
       {open && (
-        <div className="flex flex-col gap-3 border-t border-border bg-bg-elevated px-3.5 py-3 text-[0.8125rem] text-text-muted">
+        <div className="flex flex-col gap-3 border-t border-border bg-bg-elevated px-4 py-3 text-[0.8125rem] text-text-muted">
           {text !== null ? (
             <form
               className="flex items-center gap-2"

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { useAddCard, useDescribeCard, type BoardCard, type CardKind, type NewCard } from '../../api/boards'
-import { ApiError } from '../../api/client'
 import { fullDate } from '../../lib/dates'
 import Button from '../Button'
 import { Input } from '../fields'
 import Sheet from '../Sheet'
 import type { SpaceStuff } from './BoardView'
 import { CARD_ICONS } from './CardFace'
+import { sayError } from '../../lib/plainWords'
 
 const SAY = ['A tracker for Dad’s BP', '8 glasses of water a day', 'Meditate every day', 'Countdown to the trip on 14 February']
 const VIEWS: { kind: CardKind; title: string }[] = [
@@ -122,7 +122,7 @@ export default function AddCardSheet({ space, cards, onClose }: { space: SpaceSt
           </div>
         </>
       )}
-      {problem && <p className="mt-3 text-[0.875rem] text-danger">{problem instanceof ApiError ? problem.message : 'Something went wrong. Please try again.'}</p>}
+      {problem && <p className="mt-3 text-[0.875rem] text-danger">{sayError(problem, 'Something went wrong. Please try again.')}</p>}
     </Sheet>
   )
 }
