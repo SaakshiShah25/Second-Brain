@@ -46,6 +46,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import date_utils
 import db
+import sharing
 
 # (slot name, hour of the day the reminder is for)
 SLOTS = [("9am", 9), ("5pm", 17)]
@@ -156,7 +157,7 @@ def group_open_tasks(user_id: str) -> list:
     # A movie or a book on a list is a pile, not a to-do - only a list entry whose date has come
     # belongs in the summary.
     tasks = [t for t in db.get_all_tasks_with_context(user_id, status="open")
-             if not t.get("list_id") or (t.get("due_date") and t["due_date"] <= today)]
+             if not t.get("assignee") and (not t.get("list_id") or (t.get("due_date") and t["due_date"] <= today))]
     initiatives = db.get_initiatives(user_id)
     by_id = {i["id"]: i["name"] for i in initiatives}
 
@@ -178,6 +179,8 @@ def group_open_tasks(user_id: str) -> list:
     ordered = [(i["name"], buckets[i["name"]]) for i in initiatives if i["name"] in buckets]
     if None in buckets:
         ordered.append(("Others", buckets[None]))
+    # Given to them in someone else's space (sharing.py).
+    ordered += [(f"{name} (shared)", [_short(t["description"]) for t in sorted(given, key=key)]) for name, given in sharing.given_by_space(user_id)]
     return ordered
 
 
@@ -311,6 +314,12 @@ def build_reminder_message(tasks: list, local_date: str) -> Optional[dict]:
     }
 
 
+def _as_given(message: dict, task: dict) -> dict:
+    """A reminder for a to-do in someone else's space: it opens that space. Never a full-screen alarm, whose "Done" button only knows
+    the person's own to-dos."""
+    return {**{k: v for k, v in message.items() if k != "task_ids"}, "url": f"/shared/{task['initiative_id']}"}
+
+
 def send_task_reminders(now_utc: Optional[datetime] = None, sender: Optional[Callable] = None) -> dict:
     """Sends the reminders users set on individual tasks (the bell). One notification per user per run, to each of
     their devices, listing the tasks whose moment (their day and time, in the user's time zone) has passed; each task
@@ -333,6 +342,7 @@ def send_task_reminders(now_utc: Optional[datetime] = None, sender: Optional[Cal
     except Exception as e:
         print(f"[warn] couldn't read task reminders: {e}")
         return result
+    holders = sharing.Holders()
     for user_id, subs in by_user.items():
         if user_id not in waiting:
             continue
@@ -342,26 +352,31 @@ def send_task_reminders(now_utc: Optional[datetime] = None, sender: Optional[Cal
         try:
             now_local = local.replace(tzinfo=None)
             tasks = [t for t in db.get_tasks_to_remind(user_id, local_date, since)
-                     if reminder_moment(t) <= now_local and now_local - reminder_moment(t) <= REMINDER_MAX_LATE]
+                     if reminder_moment(t) <= now_local and now_local - reminder_moment(t) <= REMINDER_MAX_LATE and holders.of(t) == user_id]
         except Exception as e:
             print(f"[warn] couldn't read task reminders for {user_id}: {e}")
             continue
-        message = build_reminder_message(tasks, local_date)
-        if message is None:
-            continue
-        delivered = False
-        for sub in subs:
-            try:
-                sender(sub, for_device(sub, message))
-                delivered = True
-            except SubscriptionGone:
-                db.delete_push_subscription(sub["endpoint"])
-            except Exception as e:
-                print(f"[warn] reminder push to {sub['endpoint'][:48]}… failed: {e}")
-        if delivered:
-            db.mark_tasks_reminded([t["id"] for t in tasks], local_date)
-            result["reminded_users"] += 1
-            result["reminded_tasks"] += len(tasks)
+        # Their own, and apart from those the ones given to them in someone else's space, which open there.
+        reached = False
+        for batch in ([t for t in tasks if t["user_id"] == user_id], [t for t in tasks if t["user_id"] != user_id]):
+            message = build_reminder_message(batch, local_date)
+            if message is None:
+                continue
+            message = _as_given(message, batch[0]) if batch[0]["user_id"] != user_id else message
+            delivered = False
+            for sub in subs:
+                try:
+                    sender(sub, for_device(sub, message))
+                    delivered = True
+                except SubscriptionGone:
+                    db.delete_push_subscription(sub["endpoint"])
+                except Exception as e:
+                    print(f"[warn] reminder push to {sub['endpoint'][:48]}… failed: {e}")
+            if delivered:
+                db.mark_tasks_reminded([t["id"] for t in batch], local_date)
+                result["reminded_tasks"] += len(batch)
+                reached = True
+        result["reminded_users"] += 1 if reached else 0
     return result
 
 
@@ -434,12 +449,15 @@ def _send_item_reminders(subs: list, now_utc: Optional[datetime], sender: Callab
     except Exception as e:
         print(f"[warn] couldn't read item reminders (run scripts/migration_40_lists.sql?): {e}")
         return
+    holders = sharing.Holders()
     for item in items:
-        devices = by_user.get(item["user_id"]) or []
+        who = holders.of(item)
+        devices = by_user.get(who) or []
         due = item_reminder(item, devices[0].get("timezone") or "UTC", now_utc) if devices else None
         if not due:
             continue
         key, message = due
+        message = message if who == item["user_id"] else _as_given(message, item)
         delivered = False
         for sub in devices:
             try:
@@ -492,7 +510,7 @@ def nudge_counts(user_id: str, today_iso: str) -> dict:
     """{open, overdue, oldest}: the same to-dos the daily summary counts (a movie on a list only counts once its date
     has come). `oldest` is the name of the longest-overdue one."""
     tasks = [t for t in db.get_all_tasks_with_context(user_id, status="open")
-             if not t.get("list_id") or (t.get("due_date") and t["due_date"] <= today_iso)]
+             if not t.get("assignee") and (not t.get("list_id") or (t.get("due_date") and t["due_date"] <= today_iso))]
     overdue = sorted((t for t in tasks if t.get("due_date") and t["due_date"] < today_iso),
                      key=lambda t: (t["due_date"], t["id"]))
     return {"open": len(tasks), "overdue": len(overdue), "oldest": _short(overdue[0]["description"]) if overdue else None}

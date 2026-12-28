@@ -46,11 +46,26 @@ export default defineConfig({
         orientation: 'portrait',
         start_url: '/',
         scope: '/',
+        // "Share to MyConfía" from another app (Android, once installed). Sent as a POST so what is shared is never in an
+        // address; public/push-sw.js keeps it on the phone and opens /share.
+        share_target: {
+          action: '/share',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            title: 'title',
+            text: 'text',
+            url: 'url',
+            files: [{ name: 'files', accept: ['image/*', 'application/pdf', 'text/plain', '.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx', '.csv'] }],
+          },
+        },
         // Long-press the app icon (Android) for these: straight into a screen, no app-launch detour.
         shortcuts: [
-          { name: 'Today', short_name: 'Today', url: '/today', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
-          { name: 'Add or ask', short_name: 'Add / ask', url: '/', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
-          { name: 'Spaces', short_name: 'Spaces', url: '/notes', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
+          // "?a=1": a bare tab address is sent Home (components/Layout.tsx).
+          { name: 'Speak', short_name: 'Speak', url: '/?mic=1', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'To-dos', short_name: 'To-dos', url: '/today?a=1', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'Record a meeting', short_name: 'Meeting', url: '/meetings?record=1', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'Spaces', short_name: 'Spaces', url: '/notes?a=1', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
         ],
         icons: [
           { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },

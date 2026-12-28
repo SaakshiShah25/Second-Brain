@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, CheckCircle2, ChevronRight, FolderInput, NotebookText, Pencil, RotateCcw, Trash2 } from 'lucide-react'
+import { Bell, CheckCircle2, ChevronRight, FolderInput, NotebookText, Pencil, RotateCcw, Trash2, User } from 'lucide-react'
 import { useDeleteItem, useEditTask, useUpdateTaskFields, useUpdateTaskStatus } from '../api/tasks'
 import { useMoveItem } from '../lib/useMoveItem'
 import { useInitiatives } from '../api/initiatives'
 import { useLists } from '../api/lists'
+import { useAssign, useSharing } from '../api/sharing'
 import type { Task } from '../api/types'
 import { dueLabel, fullDate } from '../lib/dates'
 import { notePoints } from '../lib/initiativeFilter'
@@ -16,6 +17,7 @@ import CategorySheet from './CategorySheet'
 import DueReminderSheet from './DueReminderSheet'
 import { PriorityMark, priorityOptionStyle } from './TaskOptions'
 import ConfirmDialog from './ConfirmDialog'
+import { linkFacts, LinkPicture, OpenLink } from './LinkCard'
 import Sheet from './Sheet'
 import SheetStatusClose from './SheetStatusClose'
 import { toast } from './Toast'
@@ -34,10 +36,14 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
   const { data: initiatives = [] } = useInitiatives()
   const [choosingCategory, setChoosingCategory] = useState(false)
   const [choosingReminder, setChoosingReminder] = useState(false)
+  const { data: sharing } = useSharing()
+  const assign = useAssign()
   const priority = priorityOf(task)
   const dueSummary = dueAndReminderSummary(task)
   const categoryId = taskInitiativeId(task)
   const categoryName = categoryId === null ? 'Others' : (initiatives.find((i) => i.id === categoryId)?.name ?? 'Others')
+  // Who else is in its space (empty unless it is shared).
+  const others = (categoryId && sharing?.spaces[categoryId]) || []
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [form, setForm] = useState({ description: '', repeat: '', listId: '', detail: '' })
@@ -102,6 +108,7 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
     list ? `${list.emoji ? `${list.emoji} ` : ''}${list.name}` : 'Tasks',
     task.due_date ? `${isOverdue(task) ? 'overdue, was due' : 'due'} ${dueLabel(task.due_date, task.due_time)}` : '',
     repeatLabel(task.repeat),
+    task.added_by_name ? `added by ${task.added_by_name}` : '',
   ].filter(Boolean)
 
   return (
@@ -113,6 +120,15 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
         </div>
         <p className="mb-1 text-lg leading-snug font-semibold">{task.description}</p>
         <p className="mb-4 text-[0.9375rem] text-text-muted">{meta.join(' · ')}</p>
+        {task.link && (
+          <div className="mb-4 flex items-center gap-3 rounded-2xl border border-border p-3">
+            <LinkPicture src={task.link.image} className="h-16 w-24 flex-shrink-0 rounded-xl" />
+            <div className="min-w-0 flex-1">
+              <p className="mb-1.5 truncate text-[0.8125rem] text-text-muted">{linkFacts(task.link)}</p>
+              <OpenLink url={task.link.url} kind={task.link.kind} />
+            </div>
+          </div>
+        )}
         {task.detail && !editing && <p className="mb-4 whitespace-pre-wrap text-[0.9375rem] leading-relaxed">{task.detail}</p>}
 
         {/* A list entry has neither: it is just on the list (tick it, or not). */}
@@ -152,6 +168,22 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
         </button>
 
           </>
+        )}
+
+        {isTodo && others.length > 0 && (
+          <label className="mb-3 flex items-center gap-3 rounded-2xl border border-border bg-bg-elevated px-3.5 py-2">
+            <User size={17} strokeWidth={2} className="flex-shrink-0 text-text-muted" />
+            <span className="text-[0.9375rem] text-text-muted">Who does it</span>
+            <select
+              value={task.assignee ?? ''}
+              disabled={assign.isPending}
+              onChange={(e) => assign.mutate({ spaceId: categoryId!, taskId: task.id, who: e.target.value || null }, { onSuccess: () => toast(e.target.value ? 'The reminder goes to them now' : 'Yours again'), onError: () => toast("Couldn't save that. Please try again.") })}
+              className="ml-auto min-w-0 rounded-lg bg-transparent py-1.5 text-right text-base font-medium lg:text-[0.9375rem]"
+            >
+              <option value="">Me</option>
+              {others.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </label>
         )}
 
         {/* Which space it belongs to - one tap to change it. */}

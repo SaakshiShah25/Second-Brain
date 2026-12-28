@@ -7,9 +7,10 @@ import { api } from './client'
 export function useTranscribe() {
   return useMutation({
     meta: { handlesOwnErrors: true }, // the chat screen shows these failures itself
-    mutationFn: (audioBlob: Blob) => {
+    mutationFn: ({ blob, spaceId }: { blob: Blob; spaceId?: number | null }) => {
       const formData = new FormData()
-      formData.append('file', audioBlob, 'recording.webm')
+      formData.append('file', blob, 'recording.webm')
+      if (spaceId) formData.append('space_id', String(spaceId)) // refused for a Private space
       return api.post<{ transcript: string }>('/api/transcribe', formData)
     },
   })

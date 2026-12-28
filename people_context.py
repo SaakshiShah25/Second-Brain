@@ -149,7 +149,8 @@ def note_lines(note: dict, person: dict, others: list, sole: bool, wanted: set) 
                 continue
             keep.append(line)
     keep.sort(key=lambda l: -_overlap(l, wanted))     # stable: the note's own order breaks ties
-    return keep[:LINES_PER_NOTE]
+    by = note.get("added_by_name")                    # someone the space is shared with: their "I" is not the user's
+    return [f"{by} wrote: {line}" if by else line for line in keep[:LINES_PER_NOTE]]
 
 
 # ---------------------------------------------------------------- the pieces
@@ -221,6 +222,16 @@ def _notes(user_id: str, question: str, profile: dict, wanted: set, cap: int, ra
         if len(out) >= cap:
             break
     return out
+
+
+def recent_notes(user_id: str, profile: dict, cap: int = 3) -> list:
+    """The person's newest notes, newest first, as the lines that are about them - what "last conversation" and the
+    before-you-meet brief read (people_brief.py). Not ranked by any question: recency is the point."""
+    known = {p["id"]: p for p in db.get_people(user_id)}
+    all_links: dict = {}
+    for note_id, who in db.get_note_links(user_id):
+        all_links.setdefault(note_id, set()).add(who)
+    return _notes(user_id, "", profile, set(), cap, False, all_links, known)
 
 
 # ---------------------------------------------------------------- the pack

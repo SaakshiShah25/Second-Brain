@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, AtSign, Loader2, MapPin, Mic, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
+import { ArrowUp, AtSign, AudioLines, FilePlus2, Loader2, MapPin, Mic, MicOff, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
 import CategoryBubbles from '../CategoryBubbles'
 import VoiceAlert from './VoiceAlert'
 import type { VoiceProblem } from '../../lib/useVoiceInput'
@@ -27,6 +27,8 @@ interface ChatInputProps {
   onStop?: () => void
   isRecording: boolean
   onToggleRecord: () => void
+  // What is written goes to a Private space: a voice note would be turned into words by an AI, so there is no mic.
+  micOff?: boolean
   // While recording: pause/resume, and cancel (throw the recording away).
   isPaused?: boolean
   onPauseRecord?: () => void
@@ -39,6 +41,10 @@ interface ChatInputProps {
   locationAttached?: boolean
   locationLoading?: boolean
   onToggleLocation?: () => void
+  // "Add a document or photo" in the + menu.
+  onAddDocument?: () => void
+  // "Record a meeting" in the + menu.
+  onRecordMeeting?: () => void
   // Space (initiative) for the next note: undefined `onSelectInitiative` hides the option.
   initiatives?: Initiative[]
   selectedInitiativeId?: number | null
@@ -70,6 +76,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
     onStop,
     isRecording,
     onToggleRecord,
+    micOff = false,
     isPaused = false,
     onPauseRecord,
     onResumeRecord,
@@ -79,6 +86,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
     locationAttached = false,
     locationLoading = false,
     onToggleLocation,
+    onAddDocument,
+    onRecordMeeting,
     initiatives = [],
     selectedInitiativeId = null,
     onSelectInitiative,
@@ -273,7 +282,11 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
       </button>
     )
   } else {
-    trailing = (
+    trailing = micOff ? (
+      <span role="img" aria-label="No voice notes here: an AI would have to listen" title="No voice notes here: an AI would have to listen" className={`flex ${btn} flex-shrink-0 items-center justify-center rounded-full text-text-faint`}>
+        <MicOff size={19} strokeWidth={2} />
+      </span>
+    ) : (
       <button
         type="button"
         onClick={onToggleRecord}
@@ -431,8 +444,33 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
       </div>
 
       {attachOpen && (
-        <Sheet onClose={() => setAttachOpen(false)} title="Add details to your note">
-          <ListGroup>
+        <Sheet onClose={() => setAttachOpen(false)} title="Add">
+          <ListGroup footer="Paste a link in the box to save it to your list.">
+            {onAddDocument && (
+              <ListRow
+                icon={FilePlus2}
+                label="A document or photo"
+                detail="Your passport, a bill, a ticket. Locked away, and easy to ask for."
+                chevron
+                onClick={() => {
+                  setAttachOpen(false)
+                  onAddDocument()
+                }}
+              />
+            )}
+            {onRecordMeeting && (
+              <ListRow
+                icon={AudioLines}
+                iconColor="#dc2626"
+                label="Record a meeting"
+                detail="Talk; you get a page with what was decided and promised."
+                chevron
+                onClick={() => {
+                  setAttachOpen(false)
+                  onRecordMeeting()
+                }}
+              />
+            )}
             {onToggleLocation && (
               <ListRow
                 icon={MapPin}

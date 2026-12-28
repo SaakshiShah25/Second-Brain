@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { FileDown, LoaderCircle } from 'lucide-react'
 import type { Interaction } from '../api/types'
-import { buildInitiativePdf, shareOrDownload } from '../lib/notePdf'
+import { buildInitiativePdf } from '../lib/notePdf'
+import { shareOrDownload } from '../lib/shareFile'
 
 // Exports every note in one initiative as a PDF (share sheet on a phone, a download elsewhere).
 export default function ExportInitiativeButton({ name, notes, className = '' }: { name: string; notes: Interaction[]; className?: string }) {

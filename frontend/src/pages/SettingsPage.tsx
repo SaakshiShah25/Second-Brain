@@ -5,10 +5,12 @@ import { useIsAdmin } from '../api/admin'
 import { fetchBlob } from '../api/client'
 import { useDeleteAccount, useSettings, useUpdateSettings } from '../api/settings'
 import type { FontSize, Theme } from '../api/types'
+import { usePhoneSpaces } from '../lib/phoneSpaces'
 import { useAuth } from '../auth/AuthContext'
 import AppLockSettings from '../components/AppLockSettings'
 import ClaudeSettings from '../components/ClaudeSettings'
 import InstallSettings from '../components/InstallSettings'
+import EmailSettings from '../components/EmailSettings'
 import PushSettings from '../components/PushSettings'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { ListGroup, ListRow } from '../components/ListGroup'
@@ -34,6 +36,7 @@ export default function SettingsPage() {
   const { data: settings } = useSettings()
   const updateSettings = useUpdateSettings()
   const { user, signOut } = useAuth()
+  const phoneOnly = usePhoneSpaces().spaces.length
   const { startTour } = useTour()
   const deleteAccount = useDeleteAccount()
   const isAdmin = useIsAdmin().data?.admin
@@ -140,6 +143,8 @@ export default function SettingsPage() {
 
       <PushSettings />
 
+      <EmailSettings />
+
       <InstallSettings />
 
       <ClaudeSettings />
@@ -148,7 +153,7 @@ export default function SettingsPage() {
 
       <ListGroup
         title="Privacy"
-        footer="Your notes are encrypted at rest. To power search and AI extraction, the app decrypts your notes and shares text with our AI providers (Groq and Cohere, and NVIDIA when Groq is busy) for that processing only. We never sell or share your data."
+        footer="Your notes are encrypted at rest. To power search and AI extraction, the app decrypts your notes and shares text with our AI providers (Groq and Cohere, and NVIDIA when Groq is busy) for that processing only. Private spaces are left out: no AI gets them. We never sell or share your data."
       >
         <ListRow icon={ShieldCheck} iconColor="var(--sb-text-muted)" soft label="Encrypted at rest" />
         <ListRow
@@ -205,14 +210,14 @@ export default function SettingsPage() {
       {confirmingDelete && (
         <ConfirmDialog
           title="Delete your account?"
-          message="This permanently deletes your account and everything in it — every note and task. There's no way to undo this or recover the data afterward."
+          message={`This permanently deletes your account and everything in it — every note and task${phoneOnly ? `, and the ${phoneOnly === 1 ? 'space' : `${phoneOnly} spaces`} kept only on this phone` : ''}. There's no way to undo this or recover the data afterward.`}
           confirmLabel="Delete permanently"
           busy={deleteAccount.isPending}
           busyLabel="Deleting…"
           onConfirm={() => {
             deleteAccount.mutate(undefined, {
               onSuccess: async () => {
-                await signOut()
+                await signOut(true)
                 navigate('/login', { replace: true })
               },
               onError: () => setConfirmingDelete(false),

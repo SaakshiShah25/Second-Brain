@@ -1,10 +1,10 @@
-import { FileText, ListChecks, NotebookText } from 'lucide-react'
-import type { Interaction, Task } from '../api/types'
+import { FileText, ListChecks, Lock, NotebookText } from 'lucide-react'
+import type { Initiative, Interaction, Task } from '../api/types'
 import { getInitiativeStyle, initiativeBadgeStyle } from '../lib/initiativeStyle'
 import { isOverdue, todayIso } from '../lib/items'
 import { tint } from '../lib/taskOptions'
 
-type Ini = { id: number; name: string; color: string | null } | null
+type Ini = Initiative | null
 
 /** What a space's tile says about its to-dos (list entries are things to collect, not to-dos, so they're left out). */
 export function spaceStats(items: Task[], now: Date = new Date()) {
@@ -58,7 +58,10 @@ export default function SpaceTile({ initiative, notes, items, lists = 0, onOpen 
             room to breathe. */}
         {flags.length > 0 && <span className="hidden min-w-0 flex-wrap justify-end gap-1.5 lg:flex">{flags.slice(0, 2).map(tag)}</span>}
       </span>
-      <span className="mt-2.5 line-clamp-2 text-[1.0625rem] font-semibold leading-tight tracking-tight">{name}</span>
+      <span className="mt-2.5 line-clamp-2 text-[1.0625rem] font-semibold leading-tight tracking-tight">
+        {name}
+        {initiative?.privacy === 'private' && <Lock size={14} strokeWidth={2.4} aria-label="Private" className="ml-1.5 inline-block align-[-0.05em] text-text-muted" />}
+      </span>
 
       <span className="mt-auto flex flex-col gap-1.5 pt-3">
         {/* A phone's tile is too narrow for the corner: here, above the count. */}

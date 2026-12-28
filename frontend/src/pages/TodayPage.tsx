@@ -10,6 +10,7 @@ import InitiativeBar from '../components/InitiativeBar'
 import ItemRow from '../components/ItemRow'
 import ItemSheet from '../components/ItemSheet'
 import PageHeader from '../components/PageHeader'
+import GivenToYou from '../components/sharing/GivenToYou'
 import TodayComposer from '../components/TodayComposer'
 import Sheet from '../components/Sheet'
 import { useConnection } from '../lib/connection'
@@ -191,7 +192,9 @@ export default function TodayPage() {
     d.setDate(d.getDate() + UPCOMING_DAYS)
     return isoLocal(d)
   })()
-  const open = all.filter((t) => t.status === 'open' || (t.status === 'done' && justDone.has(t.id)))
+  const stillOpen = all.filter((t) => t.status === 'open' || (t.status === 'done' && justDone.has(t.id)))
+  // Given to someone else in a shared space: theirs to do, so it is only in the All view (marked "For Rohan").
+  const open = stillOpen.filter((t) => !t.assignee)
   // A yearly birthday or anniversary on a list stays on its list until it is close - months ahead it is only noise here.
   const farKeyDate = (t: Task) => t.repeat === 'yearly' && !!t.list_id && !!t.due_date && t.due_date > horizon
   const dated = open.filter((t) => t.due_date && !farKeyDate(t)).sort(cmp)
@@ -221,7 +224,7 @@ export default function TodayPage() {
   const done = all.filter((t) => t.status === 'done' && !t.list_id && !justDone.has(t.id)).sort((a, b) => b.id - a.id).slice(0, 30)
   // Every open to-do (not a movie or book on a list), a block per space - the whole picture, or one space's when the
   // chips pick one. Spaces in your own order, Others last.
-  const everyOpen = open.filter((t) => !t.list_id)
+  const everyOpen = stillOpen.filter((t) => !t.list_id)
   const spaceBlocks = (() => {
     const byId = new Map<number, Task[]>()
     for (const t of everyOpen.sort(cmp)) {
@@ -290,7 +293,7 @@ export default function TodayPage() {
     <FlashContext.Provider value={flashIds}>
     <DragToSpace tasks={everything}>
     <div className="flex flex-1 flex-col">
-      <PageHeader title="Today" subtitle={subtitle} showProfile />
+      <PageHeader backTo="/" backLabel="Home" title="To-dos" subtitle={subtitle} />
 
       {desktop && data && (
         <StatCards
@@ -358,6 +361,7 @@ export default function TodayPage() {
         ))}
       </ChipRow>
 
+      {(view === 'today' || view === 'all') && !only && !searchOpen && <GivenToYou />}
       <div className={`-mt-2 mb-3 flex items-center justify-end gap-2 ${searchOpen && !desktop ? 'hidden' : ''}`}>
         {desktop && (
           <div className="mr-auto">

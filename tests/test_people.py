@@ -38,7 +38,6 @@ def world(monkeypatch):
         search_index.prune(user) if prune_after else None))
     # other tests swap these on the capture module and don't put them back
     monkeypatch.setattr(cap, "db", db)
-    monkeypatch.setattr(cap, "embeddings", embeddings)
     monkeypatch.setattr(cap, "search_index", search_index)
 
     def read(text):
@@ -760,3 +759,152 @@ def test_a_birthday_typed_without_the_apostrophe_still_finds_the_person(world):
     assert [q["kind"] for q in people.pending(U)] == ["confirm"]
     assert [t["description"] for t in db.get_all_tasks_with_context(U) if "Neha" in t["description"]] == ["Neha's birthday"]
     assert out["people"]["confirm"] and "5 October" in out["people"]["confirm"][0]["text"]
+
+
+# ---------------------------------------------------------------- the person's page: coming up, last conversation, brief, ask
+
+import people_brief  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
+
+D0 = date(2026, 12, 27)
+
+
+def _profile(dates=(), tasks=(), facts=()):
+    return {"dates": list(dates), "tasks": list(tasks), "facts": list(facts)}
+
+
+def test_coming_up_lists_only_the_next_30_days_soonest_first():
+    got = people_brief.upcoming(_profile(
+        dates=[{"task_id": 1, "description": "Priya's birthday", "date": "2027-01-05"},
+               {"task_id": 2, "description": "Priya's anniversary", "date": "2027-03-01"},      # too far
+               {"task_id": None, "description": "gone", "date": "2026-12-01"}],                  # already past
+        tasks=[{"id": 9, "description": "Send the deck", "status": "open", "due_date": "2026-12-29"},
+               {"id": 10, "description": "Plan the offsite", "status": "open", "due_date": "2027-03-01"},
+               {"id": 11, "description": "Already done", "status": "done", "due_date": "2026-12-28"}],
+        facts=[{"type": "away", "text": "On vacation (until 4 Jan 2027)", "until": "2027-01-04"}]), D0)
+    assert [(e["kind"], e["label"], e["in_days"]) for e in got] == [
+        ("todo", "Send the deck", 2), ("away", "On vacation (until 4 Jan 2027)", 8), ("date", "Priya's birthday", 9)]
+
+
+def test_last_conversation_is_the_newest_note_with_what_was_said_about_them(world):
+    capture(world, "Met Priya, she works at Acme.", [person("Priya")], summary="- Met Priya at Acme", date_mentioned="2026-12-01")
+    capture(world, "Priya wants to move to Pune next year.", [person("Priya")], summary="- Priya wants to move to Pune",
+            date_mentioned="2026-12-20")
+    pid = db.get_people(U)[0]["id"]
+    last = people_brief.last_conversation(U, pid, D0)
+    assert last["found"] and last["date"] == "2026-12-20" and last["days_ago"] == 7
+    assert any("Pune" in line for line in last["lines"]) and not any("Acme" in line for line in last["lines"])
+
+
+def test_last_conversation_says_so_when_no_note_involves_them(world):
+    person_ = people.add_person(U, "Rohan")
+    assert people_brief.last_conversation(U, person_["id"], D0) == {"found": False}
+    assert people_brief.last_conversation(U, 99999, D0) is None
+
+
+def _writer(monkeypatch, written):
+    """A pretend writer: records what it was shown and how often it was called."""
+    seen = {"calls": 0, "prompt": ""}
+
+    def complete(task, _rungs, messages, **_k):
+        seen["calls"] += 1
+        seen["prompt"] = messages[-1]["content"]
+        return _Reply(json.dumps(written))
+
+    monkeypatch.setattr(people_brief.llm_chain, "complete", complete)
+    people_brief._cache.clear()
+    return seen
+
+
+def test_the_brief_is_written_from_a_small_fixed_set_of_evidence(world, monkeypatch):
+    capture(world, "Met Priya, she works at Acme and loves golf. Send Priya the deck",
+            [person("Priya", facts=[fact("Acme", "company"), fact("Loves golf", "likes")])],
+            summary="- Met Priya at Acme", follow_ups=[{"description": "Send Priya the deck", "due_date": "2026-12-29"}])
+    pid = db.get_people(U)[0]["id"]
+    seen = _writer(monkeypatch, {"summary": "Priya works at Acme.", "points": ["Send her the deck", "She loves golf"]})
+    out = people_brief.brief(U, pid, D0)
+    assert out["summary"] == "Priya works at Acme." and out["points"] == ["Send her the deck", "She loves golf"] and not out["empty"]
+    for expected in ("Name: Priya", "Loves golf", "Coming up", "Send Priya the deck", "Your open to-dos", "Last conversation"):
+        assert expected in seen["prompt"]
+
+
+def test_asking_again_for_an_unchanged_brief_costs_nothing(world, monkeypatch):
+    capture(world, "Met Priya, she loves golf", [person("Priya", facts=[fact("Loves golf", "likes")])], summary="- Met Priya")
+    pid = db.get_people(U)[0]["id"]
+    seen = _writer(monkeypatch, {"summary": "Priya loves golf.", "points": []})
+    charged = []
+    first = people_brief.brief(U, pid, D0, before_model=lambda: charged.append(1))
+    second = people_brief.brief(U, pid, D0, before_model=lambda: charged.append(1))
+    assert seen["calls"] == 1 and charged == [1] and not first["cached"] and second["cached"]
+    assert people_brief.brief(U, pid, date(2026, 12, 28), before_model=lambda: charged.append(1))   # a new day reads the dates again
+    assert seen["calls"] == 2
+
+
+def test_a_brief_for_someone_with_nothing_saved_makes_no_model_call(world, monkeypatch):
+    person_ = people.add_person(U, "Rohan")
+    seen = _writer(monkeypatch, {"summary": "x", "points": []})
+    charged = []
+    out = people_brief.brief(U, person_["id"], D0, before_model=lambda: charged.append(1))
+    assert out["empty"] and "Nothing is saved about Rohan" in out["summary"] and seen["calls"] == 0 and charged == []
+
+
+def test_open_todos_with_them_are_told_to_the_writer_overdue_ones_marked(world, monkeypatch):
+    capture(world, "Met Priya", [person("Priya")], summary="- Met Priya",
+            follow_ups=[{"description": "Send Priya the deck", "due_date": "2026-12-20"}, {"description": "Call Priya"}])
+    seen = _writer(monkeypatch, {"summary": "ok", "points": []})
+    people_brief.brief(U, db.get_people(U)[0]["id"], D0)
+    assert "Your open to-dos with them: Send Priya the deck (overdue since 2026-12-20); Call Priya" in seen["prompt"]
+    assert "owe" not in seen["prompt"]
+
+
+def test_asking_on_a_persons_page_answers_from_their_pack_only(world, monkeypatch):
+    capture(world, "Met Priya, she has two children", [person("Priya", facts=[fact("Has two children", "family")])],
+            summary="- Met Priya")
+    other = people.add_person(U, "Rohan")
+    capture(world, "Rohan loves golf", [person("Rohan", facts=[fact("Loves golf", "likes")])], summary="- Rohan loves golf")
+    pid = next(p["id"] for p in db.get_people(U) if p["name"] == "Priya")
+    seen = {}
+
+    def complete(task, _rungs, messages, **_k):
+        seen["prompt"] = messages[-1]["content"]
+        return _Reply(json.dumps({"answered": True, "answer": "Two children.", "sources": [f"person:{pid}"]}))
+
+    monkeypatch.setattr(agent.llm_chain, "complete", complete)
+    out = agent.answer_about_person(U, pid, "Does she have kids?")
+    assert out["answered"] and out["answer"] == "Two children." and out["sources"][0]["id"] == pid
+    assert "Has two children" in seen["prompt"] and "Loves golf" not in seen["prompt"] and "asking about Priya" in seen["prompt"]
+    assert other["id"] != pid and agent.answer_about_person(U, 99999, "hello") is None
+
+
+def test_an_answer_that_cites_nothing_is_not_found(world, monkeypatch):
+    capture(world, "Met Priya", [person("Priya")], summary="- Met Priya")
+    pid = db.get_people(U)[0]["id"]
+    monkeypatch.setattr(agent.llm_chain, "complete",
+                        lambda *a, **k: _Reply(json.dumps({"answered": True, "answer": "Her favourite colour is blue.", "sources": []})))
+    out = agent.answer_about_person(U, pid, "What is her favourite colour?")
+    assert not out["answered"] and out["answer"] == agent.NOT_FOUND
+
+
+def test_the_ask_box_uses_the_days_allowance_and_the_safety_check(world, monkeypatch):
+    import api.routers.people as route
+    from api.schemas import PersonAsk
+
+    capture(world, "Met Priya", [person("Priya")], summary="- Met Priya")
+    pid = db.get_people(U)[0]["id"]
+    ran = []
+    monkeypatch.setattr(route.agent, "answer_about_person", lambda *a: ran.append(a) or {"answered": True, "answer": "x", "sources": []})
+
+    monkeypatch.setattr(route.moderation, "check", lambda text: {"safe": False})
+    monkeypatch.setattr(route.moderation, "refusal", lambda r: "No.")
+    assert route.ask_about(pid, PersonAsk(question="anything"), user_id=U)["answer"] == "No." and ran == []
+
+    monkeypatch.setattr(route.moderation, "check", lambda text: {"safe": True})
+    def spent(*_a):
+        raise HTTPException(402, "used up")
+    monkeypatch.setattr(route.ask_router, "_enforce", spent)
+    with pytest.raises(HTTPException) as e:
+        route.ask_about(pid, PersonAsk(question="anything"), user_id=U)
+    assert e.value.status_code == 402 and ran == []
+
+    monkeypatch.setattr(route.ask_router, "_enforce", lambda *a: None)
+    assert route.ask_about(pid, PersonAsk(question="anything"), user_id=U)["answered"] and len(ran) == 1

@@ -1,13 +1,37 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from './client'
+import { useMemo } from 'react'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { isOffline } from '../lib/connection'
+import { addNow, canQueue, dropAdded, editNow, useOutbox } from '../lib/outbox'
+import { withTasks } from '../lib/outboxRules'
+import { api, ApiError } from './client'
 import type { Repeat, Task, TaskFilter, TasksResponse } from './types'
 
 export function useTasks(filter: TaskFilter, enabled = true) {
-  return useQuery({
+  const ops = useOutbox()
+  const query = useQuery({
     queryKey: ['tasks', filter],
     queryFn: () => api.get<TasksResponse>(`/api/tasks?status_filter=${filter}`),
     enabled,
   })
+  // What was done with no internet and isn't on the server yet shows as if it were.
+  const data = useMemo(() => (query.data && ops.length && filter !== 'done' ? { ...query.data, tasks: withTasks(query.data.tasks, ops) } : query.data), [query.data, ops, filter])
+  return { ...query, data } as typeof query
+}
+
+// Not everything under the key 'tasks' is a list of to-dos: the Now cards (api/boards.ts) are kept there too, to be loaded again with
+// them. So each change below looks for `tasks` first.
+
+// What a to-do was before a change, for the server to see whether somebody else changed it too. Taken in onMutate, before the lists
+// show the change; the same variables object comes to mutationFn.
+const seen = new WeakMap<object, Task | undefined>()
+function look(client: QueryClient, vars: object, id: number) {
+  seen.set(vars, client.getQueriesData<TasksResponse>({ queryKey: ['tasks'] }).flatMap(([, d]) => d?.tasks ?? []).find((t) => t.id === id))
+}
+function change(vars: object, id: number, fields: Partial<Record<keyof Task, unknown>>, alsoSeen: (keyof Task)[] = []) {
+  const was = seen.get(vars)
+  const keys = [...(Object.keys(fields) as (keyof Task)[]), ...alsoSeen]
+  const before = was ? Object.fromEntries(keys.map((k) => [k, was[k] ?? null])) : {}
+  return editNow('edit_task', id, was?.description ?? String(fields.description ?? 'A to-do'), fields, before, (at) => api.patch(`/api/tasks/${at}`, fields))
 }
 
 export interface ItemEdit {
@@ -17,6 +41,7 @@ export interface ItemEdit {
   remind_on?: string | null
   remind_time?: string | null
   remind_before?: number | null
+  remind_email?: boolean
   repeat?: Repeat | null
   list_id?: number | null
   detail?: string | null
@@ -27,12 +52,18 @@ export interface ItemEdit {
 export function useEditTask() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ taskId, ...fields }: { taskId: number } & ItemEdit) => api.patch(`/api/tasks/${taskId}`, fields),
-    onMutate: async ({ taskId, ...fields }) => {
+    mutationFn: (vars: { taskId: number } & ItemEdit) => {
+      const { taskId, ...fields } = vars
+      return change(vars, taskId, fields)
+    },
+    onMutate: async (vars) => {
+      const { taskId, ...fields } = vars
+      look(queryClient, vars, taskId)
+      if (canQueue() && isOffline()) return undefined // the queue shows it (useTasks)
       await queryClient.cancelQueries({ queryKey: ['tasks'] })
       const previous = queryClient.getQueriesData<TasksResponse>({ queryKey: ['tasks'] })
       queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) =>
-        old ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? ({ ...t, ...fields } as Task) : t)) } : old,
+        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? ({ ...t, ...fields } as Task) : t)) } : old,
       )
       return { previous }
     },
@@ -51,7 +82,7 @@ export function useCreateItem() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: { description: string; list_id: number | null; due_date?: string | null; repeat?: Repeat | null; initiative_id?: number | null }) =>
-      api.post<{ id: number }>('/api/tasks', body),
+      canQueue() ? addNow('add_task', body.description, body) : api.post<{ id: number }>('/api/tasks', body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
       queryClient.invalidateQueries({ queryKey: ['lists'] })
@@ -62,12 +93,19 @@ export function useCreateItem() {
 export function useDeleteItem() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (taskId: number) => api.delete(`/api/tasks/${taskId}`),
+    mutationFn: async (taskId: number) => {
+      if (taskId < 0) {
+        if (await dropAdded(taskId)) return
+        throw new ApiError(400, 'It is just being saved. Try again in a moment.')
+      }
+      if (isOffline()) throw new ApiError(0, 'Deleting needs a connection. You can tick it off now, and delete it when you are back online.')
+      return api.delete(`/api/tasks/${taskId}`)
+    },
     // Gone from the list the instant it is swiped away; put back if the server says no.
     onMutate: async (taskId) => {
       await queryClient.cancelQueries({ queryKey: ['tasks'] })
       const previous = queryClient.getQueriesData<TasksResponse>({ queryKey: ['tasks'] })
-      queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) => (old ? { ...old, tasks: old.tasks.filter((t) => t.id !== taskId) } : old))
+      queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) => (old?.tasks ? { ...old, tasks: old.tasks.filter((t) => t.id !== taskId) } : old))
       return { previous }
     },
     onError: (_err, _id, context) => {
@@ -94,14 +132,15 @@ export function useDeleteItem() {
 export function useUpdateTaskStatus() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ taskId, status }: { taskId: number; status: 'open' | 'done'; repeats?: boolean }) =>
-      api.patch(`/api/tasks/${taskId}`, { status }),
-    onMutate: async ({ taskId, status, repeats }) => {
-      if (repeats) return { previous: [] as ReturnType<typeof queryClient.getQueriesData<TasksResponse>> }
+    mutationFn: (vars: { taskId: number; status: 'open' | 'done'; repeats?: boolean }) => change(vars, vars.taskId, { status: vars.status }, ['due_date']),
+    onMutate: async (vars) => {
+      const { taskId, status, repeats } = vars
+      look(queryClient, vars, taskId)
+      if (repeats || (canQueue() && isOffline())) return { previous: [] as ReturnType<typeof queryClient.getQueriesData<TasksResponse>> }
       await queryClient.cancelQueries({ queryKey: ['tasks'] })
       const previous = queryClient.getQueriesData<TasksResponse>({ queryKey: ['tasks'] })
       queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) =>
-        old ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? { ...t, status } : t)) } : old,
+        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? { ...t, status } : t)) } : old,
       )
       return { previous }
     },
@@ -119,13 +158,16 @@ export function useUpdateTaskStatus() {
 export function useUpdateTaskFields() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ taskId, fields }: { taskId: number; fields: Partial<Pick<Task, 'priority' | 'remind_on' | 'remind_time' | 'remind_before' | 'initiative_id'>> }) =>
-      api.patch(`/api/tasks/${taskId}`, fields),
-    onMutate: async ({ taskId, fields }) => {
+    mutationFn: (vars: { taskId: number; fields: Partial<Pick<Task, 'priority' | 'remind_on' | 'remind_time' | 'remind_before' | 'initiative_id'>> }) =>
+      change(vars, vars.taskId, vars.fields),
+    onMutate: async (vars) => {
+      const { taskId, fields } = vars
+      look(queryClient, vars, taskId)
+      if (canQueue() && isOffline()) return undefined
       await queryClient.cancelQueries({ queryKey: ['tasks'] })
       const previous = queryClient.getQueriesData<TasksResponse>({ queryKey: ['tasks'] })
       queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) =>
-        old ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? { ...t, ...fields } : t)) } : old,
+        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? { ...t, ...fields } : t)) } : old,
       )
       return { previous }
     },

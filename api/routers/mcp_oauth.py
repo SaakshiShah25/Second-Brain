@@ -17,20 +17,33 @@ All state is carried in signed tokens (mcp_tokens.py), so nothing is stored. See
 """
 
 import os
+from typing import Optional
 from urllib.parse import urlencode, urlparse
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+import connections
 import db
 import mcp_tokens as tokens
 from api.auth import get_current_user_id
+from api.schemas import ConnectionChoice
+
 
 def _revoked_since(claims: dict) -> bool:
     from api.routers import mcp as mcp_router  # (late: mcp.py imports base_url from here)
 
-    return mcp_router.is_revoked(claims)
+    if mcp_router.is_revoked(claims):
+        return True
+    try:
+        return connections.is_revoked(connections.for_token(claims, _client_name(claims)), claims)
+    except connections.Unavailable as e:
+        raise HTTPException(503, "Please try again in a moment.") from e
+
+
+def _client_name(claims: dict) -> str:
+    return (tokens.verify(claims.get("client_id", ""), "mcp-client") or {}).get("name") or "Claude"
 
 
 # Two routers: the discovery documents live at the root of the host (that is where clients look), everything else
@@ -190,6 +203,7 @@ def request_info(request: str):
 class ApproveRequest(BaseModel):
     request: str = Field(..., max_length=4000)
     approve: bool = True
+    choice: Optional[ConnectionChoice] = None       # what it may see and do
 
 
 @router.post("/approve")
@@ -201,6 +215,10 @@ def approve(body: ApproveRequest, user_id: str = Depends(get_current_user_id)):
         raise HTTPException(400, "This sign-in request has expired - start again from Claude.")
     if not body.approve:
         return {"redirect": _back(req["redirect_uri"], req["state"], error="access_denied", description="The user declined")}
+    try:
+        connections.allow(user_id, req["client_id"], req["name"], urlparse(req["redirect_uri"]).netloc, body.choice.model_dump() if body.choice else None)
+    except Exception as e:  # noqa: BLE001 - what it may see couldn't be saved, so it isn't let in
+        raise HTTPException(503, "Couldn't save your choices just now, so nothing was connected. Please try again.") from e
     code = tokens.sign(
         {"typ": "mcp-code", "sub": user_id, "client_id": req["client_id"], "redirect_uri": req["redirect_uri"],
          "challenge": req["challenge"], "jti": tokens.new_id()},
@@ -255,6 +273,8 @@ def token(
             return _oauth_error("invalid_grant", "redirect_uri doesn't match the request.")
         if not code_verifier or tokens.pkce_challenge(code_verifier) != grant["challenge"]:
             return _oauth_error("invalid_grant", "PKCE verification failed.")
+        if _revoked_since(grant):
+            return _oauth_error("invalid_grant", "This app was disconnected - connect again.")
         if not tokens.use_once(grant["jti"], tokens.CODE_TTL):
             return _oauth_error("invalid_grant", "That code was already used.")
         return _issue(request, grant["sub"], grant["client_id"])

@@ -22,10 +22,8 @@ export function ProfileButton() {
   const initial = (user?.email?.[0] ?? '?').toUpperCase()
   return (
     <Link
-      to="/settings"
-      aria-label="Settings and profile"
-      // Read by Tour.tsx to spotlight this button on its Settings step.
-      data-tour-nav="/settings"
+      to="/you"
+      aria-label="You: memory, people and settings"
       className="pressable flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand-ink ring-1 ring-brand/40 lg:hidden"
     >
       {initial}

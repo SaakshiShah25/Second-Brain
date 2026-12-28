@@ -2,14 +2,13 @@ import { useState } from 'react'
 import { Check, ChevronDown, ChevronUp, Plus, Trash2, X } from 'lucide-react'
 import {
   useCreateInitiative,
-  useDeleteInitiative,
   useInitiatives,
   useReorderInitiatives,
   useUpdateInitiative,
 } from '../api/initiatives'
 import { getInitiativeStyle, PICKABLE_INITIATIVE_COLORS } from '../lib/initiativeStyle'
 import Button from './Button'
-import ConfirmDialog from './ConfirmDialog'
+import DeleteSpaceDialog from './DeleteSpaceDialog'
 import { Input } from './fields'
 
 // A row of selectable color dots, shared by the create form and the
@@ -58,7 +57,6 @@ export default function InitiativesManager() {
   const { data: initiatives } = useInitiatives()
   const createInitiative = useCreateInitiative()
   const updateInitiative = useUpdateInitiative()
-  const deleteInitiative = useDeleteInitiative()
   const reorder = useReorderInitiatives()
 
   const [newName, setNewName] = useState('')
@@ -67,6 +65,8 @@ export default function InitiativesManager() {
   const [renameDraft, setRenameDraft] = useState('')
   const [renameColor, setRenameColor] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
+
+  const deleting = initiatives?.find((i) => i.id === confirmDeleteId)
 
   function startRename(id: number, currentName: string, currentColor: string | null) {
     setRenamingId(id)
@@ -201,19 +201,7 @@ export default function InitiativesManager() {
         </p>
       )}
 
-      {confirmDeleteId !== null && (
-        <ConfirmDialog
-          title="Delete this space?"
-          message="Its notes, to-dos and lists are not deleted - they move to Others. The space itself can’t be brought back."
-          confirmLabel="Delete"
-          busy={deleteInitiative.isPending}
-          busyLabel="Deleting…"
-          onConfirm={() => {
-            deleteInitiative.mutate(confirmDeleteId, { onSettled: () => setConfirmDeleteId(null) })
-          }}
-          onCancel={() => setConfirmDeleteId(null)}
-        />
-      )}
+      {deleting && <DeleteSpaceDialog space={deleting} onClose={() => setConfirmDeleteId(null)} />}
     </div>
   )
 }

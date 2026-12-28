@@ -45,10 +45,16 @@ def _start(client_id, verifier="v" * 50, state="abc"):
     return r
 
 
+def _before_migration_60(*_):
+    raise mcp_router.db.NotSetUp
+
+
 @pytest.fixture(autouse=True)
 def _as_user(monkeypatch):
     """The person who is signed in on the MyConfía site (the consent page's own login)."""
     app.dependency_overrides[auth_module.get_current_user_id] = lambda: "user-1"
+    monkeypatch.setattr(mcp_router.db, "get_connection", _before_migration_60)    # tests/test_access.py has the limits
+    monkeypatch.setattr(mcp_router.db, "get_private_spaces", lambda uid: frozenset())
     yield
     app.dependency_overrides.clear()
 
@@ -135,7 +141,9 @@ def test_tokens_are_not_interchangeable_or_forgeable():
     assert tokens.verify(cid, "mcp-access") is None                      # a client id is not an access token
     good = tokens.sign({"typ": "mcp-access", "sub": "u"}, 60)
     assert tokens.verify(good, "mcp-access")
-    assert tokens.verify(good[:-2] + "xx", "mcp-access") is None          # tampered
+    body, mac = good.rsplit(".", 1)
+    changed = ("B" if mac[0] == "A" else "A") + mac[1:]                    # the first character: the last ones can spell the same bytes
+    assert tokens.verify(f"{body}.{changed}", "mcp-access") is None       # tampered
     assert tokens.verify(tokens.sign({"typ": "mcp-access", "sub": "u"}, -5), "mcp-access") is None   # expired
 
 
@@ -249,6 +257,9 @@ class _Db:
         return self.tasks[tid]
 
     def get_push_subscriptions(self, uid=None):
+        return []
+
+    def get_follower_note_ids(self, uid, ids):
         return []
 
     def get_lists(self, uid):

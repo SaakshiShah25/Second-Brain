@@ -12,13 +12,15 @@ Swagger UI at http://localhost:8000/docs.
 import os
 import re
 import time
+from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
 load_dotenv()
 
 from typing import Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
+from starlette.concurrency import run_in_threadpool
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -33,11 +35,13 @@ import db
 import llm_budget
 import moderation
 import observability
+import privacy
+import search_index
 import voice
 from llm_client import get_client as get_llm_client
 from api.auth import get_current_user_id
 from api.rate_limit import limiter, token_subject
-from api.routers import admin, ask, capture, chat, feedback, initiatives, launch, lists, mcp, mcp_oauth, notes, people, push, settings, tasks, whatsapp
+from api.routers import admin, ask, billing, boards, capture, chat, connections, documents, feedback, google, initiatives, launch, lists, mcp, mcp_oauth, meetings, notes, people, push, settings, sharing, sync, tasks, whatsapp
 
 # Error tracking (Sentry, free Developer plan) - only when SENTRY_DSN is
 # set. Notes are private, so nothing personal is sent: no request bodies,
@@ -56,7 +60,15 @@ if os.environ.get("SENTRY_DSN"):
         traces_sample_rate=0,
     )
 
-app = FastAPI(title="MyConfía API")
+
+@asynccontextmanager
+async def _lifespan(_app):
+    search_index.resume()   # indexing that was still waiting when the last server stopped
+    meetings.meetings.resume()   # and meeting pages that were being written
+    yield
+
+
+app = FastAPI(title="MyConfía API", lifespan=_lifespan)
 
 # Rate limiting, keyed by user (the token's subject), falling back to the
 # client IP for requests without one - see api/rate_limit.py. This is the
@@ -232,6 +244,12 @@ app.include_router(chat.router, prefix="/api/chat", tags=["chat"])
 app.include_router(settings.router, prefix="/api/settings", tags=["settings"])
 app.include_router(initiatives.router, prefix="/api/initiatives", tags=["initiatives"])
 app.include_router(notes.router, prefix="/api/notes", tags=["notes"])
+app.include_router(boards.router, prefix="/api/boards", tags=["boards"])
+app.include_router(boards.now_router, prefix="/api/now", tags=["now"])
+app.include_router(billing.router, prefix="/api/billing", tags=["billing"])
+app.include_router(meetings.router, prefix="/api/meetings", tags=["meetings"])
+app.include_router(documents.router, prefix="/api/documents", tags=["documents"])
+app.include_router(documents.links_router, prefix="/api/links", tags=["links"])
 app.include_router(people.router, prefix="/api/people", tags=["people"])
 app.include_router(push.router, prefix="/api/push", tags=["push"])
 app.include_router(feedback.router, prefix="/api/feedback", tags=["feedback"])
@@ -240,6 +258,12 @@ app.include_router(admin.router, prefix="/api/admin", tags=["admin"])
 app.include_router(whatsapp.router, prefix="/api/whatsapp", tags=["whatsapp"])
 # "Connect MyConfía to Claude": the MCP server at /mcp, its sign-in under /mcp/oauth, and the discovery documents Claude
 # looks for at the root of the host (see docs/MCP.md).
+app.include_router(connections.router, prefix="/api/connections", tags=["connections"])
+app.include_router(sharing.router, prefix="/api/sharing", tags=["sharing"])
+app.include_router(sync.router, prefix="/api/sync", tags=["sync"])
+app.include_router(sharing.shared, prefix="/api/shared", tags=["sharing"])
+app.include_router(google.router, prefix="/api/google", tags=["google"])
+app.include_router(google.inbound, prefix="/api/inbound", tags=["google"])
 app.include_router(mcp.router, prefix="/mcp", tags=["mcp"])
 app.include_router(mcp_oauth.router, prefix="/mcp/oauth", tags=["mcp"])
 app.include_router(mcp_oauth.well_known, tags=["mcp"])
@@ -299,7 +323,7 @@ def client_error(request: Request, body: ClientError, user_id: str = Depends(get
 
 
 @app.post("/api/transcribe")
-async def transcribe(file: UploadFile, user_id: str = Depends(get_current_user_id)):
+async def transcribe(file: UploadFile, space_id: Optional[int] = Form(None), user_id: str = Depends(get_current_user_id)):
     """
     Mode-agnostic voice transcription - unlike POST /api/capture/voice
     (which always runs the full capture pipeline), this just returns the
@@ -308,9 +332,12 @@ async def transcribe(file: UploadFile, user_id: str = Depends(get_current_user_i
     views/chat_view.py's handle_voice_input() routes to handle_capture()
     or handle_retrieval() based on the same `mode` toggle.
     """
+    if await run_in_threadpool(privacy.is_private, user_id, space_id):
+        raise HTTPException(400, "No voice in a Private space: an AI would have to listen to it.")
+    await run_in_threadpool(capture._enforce, user_id, "voice_transcriptions")
     audio_bytes = await file.read()
     try:
-        text = voice.transcribe_audio(audio_bytes)
+        text = await run_in_threadpool(voice.transcribe_audio, audio_bytes)
     except Exception as e:
         raise HTTPException(500, f"Transcription failed: {e}")
     if not text or not text.strip():

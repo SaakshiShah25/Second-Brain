@@ -1,81 +1,90 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChatMessage } from '../api/types'
 import { useAuth } from '../auth/AuthContext'
+import { onSorted, type Sorted } from '../lib/outbox'
+import { formatSavedMessage } from '../lib/savedMessage'
 
-// Browser-local only, deliberately not sent to the backend - this is just
-// the visible chat transcript (bubbles), not the actual notes/tasks
-// data, which is already durably saved server-side regardless of this.
-// Keyed per signed-in user so a second account on the same browser/device
-// never sees a previous account's conversation.
-function storageKey(userId: string) {
-  return `confia:chat-messages:${userId}`
+// Browser-local only, deliberately not sent to the backend - this is just the visible chat transcript (bubbles), not the
+// notes and to-dos, which are saved on the server regardless of this. Kept per signed-in user, so a second account on the
+// same device never sees the first one's conversation, and per space: each space has its own chat, and Home has one.
+function storageKey(userId: string, spaceId: number | null) {
+  return `confia:chat-messages:${userId}${spaceId === null ? '' : `:space-${spaceId}`}`
 }
 
+type Updater = ChatMessage[] | ((prev: ChatMessage[]) => ChatMessage[])
 interface ChatSessionContextValue {
-  messages: ChatMessage[]
-  setMessages: (updater: ChatMessage[] | ((prev: ChatMessage[]) => ChatMessage[])) => void
+  read: (spaceId: number | null) => ChatMessage[]
+  write: (spaceId: number | null, updater: Updater) => void
 }
 
 const ChatSessionContext = createContext<ChatSessionContextValue | null>(null)
+const NONE: ChatMessage[] = []
 
-// One unified conversation instead of separate per-mode threads (see the
-// git history for the earlier Log-a-note/Ask-a-question split this
-// replaced) - mounted once around the authenticated route tree (see
-// App.tsx), not per-page, so navigating away and back doesn't lose it.
-export function ChatSessionProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth()
-  const [messages, setMessagesState] = useState<ChatMessage[]>([])
-
-  // Restore this device's transcript on login/refresh, and reset to empty
-  // on a user switch rather than leaving a previous account's in-memory
-  // messages lingering until their own (possibly empty) storage loads.
-  useEffect(() => {
-    if (!user) return
-    try {
-      const raw = localStorage.getItem(storageKey(user.id))
-      setMessagesState(raw ? JSON.parse(raw) : [])
-    } catch {
-      setMessagesState([])
-    }
-    // Deliberately keyed on user.id, not the user object - a refreshed
-    // session hands back a new user object with the same id, which
-    // shouldn't re-trigger a reload of the transcript from storage.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id])
-
-  // Functional updaters must resolve against setState's own `prev`, not a
-  // value closed over at render time - see the stale-closure bug this
-  // exact pattern fixed in the earlier per-mode version of this file.
-  //
-  // Persisted here, on every actual change - not from an effect watching
-  // `messages`. An effect fired right after the restore above (and twice
-  // in React StrictMode) with the still-empty initial state, overwriting
-  // the saved transcript with [] before the restored one landed - which
-  // is what wiped the chat on every dev-mode refresh. Writing only when
-  // the conversation really changes can't race the restore. Storage
-  // failures (private browsing, quota) are ignored: the chat still works
-  // in memory for the session.
-  function setMessages(updater: ChatMessage[] | ((prev: ChatMessage[]) => ChatMessage[])) {
-    setMessagesState((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater
-      if (user) {
-        try {
-          localStorage.setItem(storageKey(user.id), JSON.stringify(next))
-        } catch {
-          // ignore - see comment above
-        }
-      }
-      return next
-    })
-  }
-
-  const value: ChatSessionContextValue = { messages, setMessages }
-
-  return <ChatSessionContext.Provider value={value}>{children}</ChatSessionContext.Provider>
+// The reply to something written with no internet, once it has been sorted.
+function replyTo({ status, result, message }: Sorted): ChatMessage {
+  const base = { role: 'assistant' as const, at: new Date().toISOString() }
+  const saved = result?.intent === 'capture' ? result : result?.intent === 'command' ? result.capture : undefined
+  if (status === 'done' && saved) return { ...base, content: formatSavedMessage(saved), capture: saved, ...(result && 'private' in result && result.private ? { private: true } : {}) }
+  const content =
+    status === 'again' ? 'Saved.' : status === 'unsure' ? 'The connection dropped while this was being sorted. Look whether it is saved: the strip at the top lets you send it again.' : message ?? (result && 'answer' in result ? result.answer : 'Saved.')
+  return { ...base, content, status: true }
 }
 
-export function useChatSession() {
+// Mounted once around the signed-in screens (App.tsx), not per page, so leaving a chat and coming back doesn't lose it.
+export function ChatSessionProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  // The conversations opened since the app started, by storage key. The ref always holds the newest version, so two quick
+  // writes build on each other; the counter only makes the screen draw again.
+  const open = useRef(new Map<string, ChatMessage[]>())
+  const [, redraw] = useState(0)
+
+  function read(spaceId: number | null): ChatMessage[] {
+    if (!user) return NONE
+    const key = storageKey(user.id, spaceId)
+    const known = open.current.get(key)
+    if (known) return known
+    let found: ChatMessage[] = []
+    try {
+      found = JSON.parse(localStorage.getItem(key) ?? '[]')
+      if (!Array.isArray(found)) found = []
+    } catch {
+      found = []
+    }
+    open.current.set(key, found)
+    return found
+  }
+
+  // Written to the device on every real change, never from an effect: an effect once ran with the still-empty first state and
+  // wiped the saved conversation. A full or blocked storage is ignored - the chat still works until the app is closed.
+  function write(spaceId: number | null, updater: Updater) {
+    if (!user) return
+    const key = storageKey(user.id, spaceId)
+    const next = typeof updater === 'function' ? updater(read(spaceId)) : updater
+    open.current.set(key, next)
+    try {
+      localStorage.setItem(key, JSON.stringify(next))
+    } catch {
+      // ignore - see above
+    }
+    redraw((n) => n + 1)
+  }
+
+  const put = useRef(write)
+  put.current = write
+  useEffect(
+    () =>
+      onSorted((s) => {
+        if (s.op.chat === undefined) return // written in the to-do page's box, which has no conversation
+        put.current(s.op.chat, (all) => all.flatMap((m) => (m.waiting === s.op.id ? [{ ...m, waiting: undefined }, replyTo(s)] : [m])))
+      }),
+    [],
+  )
+
+  return <ChatSessionContext.Provider value={{ read, write }}>{children}</ChatSessionContext.Provider>
+}
+
+export function useChatSession(spaceId: number | null = null) {
   const ctx = useContext(ChatSessionContext)
   if (!ctx) throw new Error('useChatSession must be used within a ChatSessionProvider')
-  return ctx
+  return { messages: ctx.read(spaceId), setMessages: (updater: Updater) => ctx.write(spaceId, updater) }
 }

@@ -31,6 +31,7 @@ from types import SimpleNamespace
 
 import requests
 
+import access
 import observability
 
 URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -62,6 +63,7 @@ def generate_json(system_prompt: str, user_content: str, temperature: float = 0.
     """The model's raw JSON text. Tries each model in turn; a model that times
     out, errors or returns something that is not JSON is skipped. Raises
     RuntimeError if none of them produced JSON."""
+    access.sending_to_ai()
     api_key = os.environ.get("NVIDIA_API_KEY")
     feature = observability.current_feature() or "extraction"
     last = "no model tried"
@@ -141,6 +143,7 @@ def chat(model: str, messages: list, temperature: float = 0.2, json_mode: bool =
          max_tokens: int = 4000, timeout: float = TIMEOUT_SECONDS):
     """One completion from `model`, shaped like Groq's reply (.choices[0].message.content, .usage). Thinking is
     switched off (these models otherwise reason for a minute before answering). Raises NvidiaError on any failure."""
+    access.sending_to_ai()
     feature = observability.current_feature() or "chat"
     body = {"model": model, "temperature": temperature, "max_tokens": max_tokens, "messages": messages,
             "chat_template_kwargs": {"enable_thinking": False}}

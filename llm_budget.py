@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from groq import RateLimitError
 
 from llm_client import get_client
+import access
 import observability
 
 DAILY_TOKEN_LIMIT = 200_000
@@ -115,6 +116,7 @@ def snapshot() -> dict:
 def chat(model: str, retries: int = 2, **kwargs):
     """chat.completions.create with budget bookkeeping. Raises RateLimitError
     (after marking the model blocked) when Groq refuses."""
+    access.sending_to_ai()
     client = get_client().with_options(max_retries=retries)
     feature = observability.current_feature() or _caller()
     started = time.time()
@@ -145,14 +147,15 @@ def chat(model: str, retries: int = 2, **kwargs):
             s["req_left"] = int(float(req_left))
             s["req_reset_at"] = time.time() + _seconds(raw.headers.get("x-ratelimit-reset-requests"))
         usage = getattr(resp, "usage", None)
+        cached = getattr(getattr(usage, "prompt_tokens_details", None), "cached_tokens", 0) or 0
         if usage:
-            cached = getattr(getattr(usage, "prompt_tokens_details", None), "cached_tokens", 0) or 0
             s["used_today"] += max(0, usage.prompt_tokens - cached) + usage.completion_tokens
         used_today = s["used_today"]
     tokens = (usage.prompt_tokens + usage.completion_tokens) if usage else None
     observability.record("llm", feature, model=model, tokens=tokens, duration_ms=(time.time() - started) * 1000,
                          detail={"prompt": getattr(usage, "prompt_tokens", None),
-                                 "completion": getattr(usage, "completion_tokens", None)})
+                                 "completion": getattr(usage, "completion_tokens", None),
+                                 "cached": cached})   # the part of the prompt Groq re-used: half price, not rate-limited
     if used_today >= 0.8 * DAILY_TOKEN_LIMIT:
         observability.alert(
             f"budget80:{model}:{_today()}",

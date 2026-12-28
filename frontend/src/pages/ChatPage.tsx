@@ -1,32 +1,44 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, CalendarDays, Eraser, ListTodo, MapPin, MessageCircleQuestion, Mic, X } from 'lucide-react'
+import { ArrowDown, CalendarDays, ChevronLeft, Eraser, ListTodo, MapPin, MessageCircleQuestion, Mic, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useChat } from '../api/chat'
 import { useRatingPrompt } from '../api/feedback'
 import { api, ApiError } from '../api/client'
 import { useInitiatives } from '../api/initiatives'
+import StartMeetingSheet from '../components/meetings/StartMeetingSheet'
 import { showError } from '../lib/errorDialog'
-import type { CapturePart, CaptureSavedResult, ChatMessage, ChatResult } from '../api/types'
+import { canRecordMeetings } from '../lib/meetingRecorder'
+import { upgradeShown, whenUpgraded } from '../lib/upgrade'
+import type { CaptureSavedResult, ChatMessage, ChatResult, PeopleResponse, PersonProfile } from '../api/types'
 import ConfiaLogo from '../components/ConfiaLogo'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { ProfileButton } from '../components/PageHeader'
 import Greeting from '../components/Greeting'
+import NowCards from '../components/NowCards'
+import Sheet from '../components/Sheet'
 import ChatBubble from '../components/chat/ChatBubble'
 import TypingIndicator from '../components/chat/TypingIndicator'
 import ChatInput, { type ChatInputHandle } from '../components/chat/ChatInput'
 import RatingCard from '../components/RatingCard'
+import UploadSheet from '../components/documents/UploadSheet'
 import ReportSheet from '../components/ReportSheet'
+import { formatSavedMessage } from '../lib/savedMessage'
+import { answerOffline } from '../lib/offlineAnswers'
+import { looksLikeQuestion } from '../lib/outboxRules'
+import { canQueue, makeOp, queue } from '../lib/outbox'
+import { todayIso } from '../lib/items'
 import { useChatSession } from '../chat/ChatSessionContext'
 import { deleteCapture } from '../lib/undoCapture'
 import { useVoiceInput } from '../lib/useVoiceInput'
-import { dueLabel } from '../lib/dates'
-import { notePoints } from '../lib/initiativeFilter'
 import { splitLeadingMention } from '../lib/mention'
 import { isOffline } from '../lib/connection'
 import { useUsageMode } from '../lib/usageMode'
 import { groupChatByDay } from '../lib/chatDays'
 import { useTasks } from '../api/tasks'
 import { useNotes } from '../api/notes'
+import { useNow } from '../api/boards'
+import { useOpenSpace } from '../lib/useOpenSpace'
 
 // One shared soft tint for every Home starter tile - the tiles are
 // equal-weight shortcuts, so a different hue on each only added noise.
@@ -36,63 +48,33 @@ const STARTER_TINT = 'bg-accent-soft text-accent'
 // so the tint is mixed into the page colour to make an opaque one.
 const SOLID_CHIP = { background: 'color-mix(in srgb, var(--sb-accent) 14%, var(--sb-bg))' }
 
-// What to tell the user about one part of what they logged: where it was filed, its key points, then its
-// decisions, concerns and tasks (each fact is shown once - extraction keeps them from repeating).
-function formatPart(part: CapturePart, showCategory: boolean): string {
-  const lines: string[] = []
-  if (part.interaction_id == null) {
-    // Only items were saved (no note): one line each, with the list it went to.
-    return part.tasks_created.map((t) => `- ${t.list_emoji ? t.list_emoji + ' ' : ''}${t.description}${t.list_name ? ` → ${t.list_name}` : ''}`).join('\n')
-  }
-  // "Others" is named only when the message was split, so it is clear where each piece went.
-  if (part.initiative_name) lines.push(`**Space:** ${part.initiative_name}`)
-  else if (showCategory) lines.push('**Space:** Others')
-  const points = notePoints(part.summary)
-  if (points.length > 0) lines.push(points.map((p) => `- ${p}`).join('\n'))
-  if (part.decisions.length > 0) {
-    lines.push('**Decisions:**')
-    for (const d of part.decisions) lines.push(`- ${d}`)
-  }
-  if (part.concerns.length > 0) {
-    lines.push('**Concerns:**')
-    for (const c of part.concerns) lines.push(`- ${c}`)
-  }
-  if (part.tasks_created.length > 0) {
-    lines.push('**Tasks:**')
-    for (const t of part.tasks_created) {
-      lines.push(`- ${t.description}${t.due_date ? ` _(due ${dueLabel(t.due_date, t.due_time)})_` : ''}`)
-    }
-  }
-  return lines.join('\n\n')
+// The conversation so far goes to the AI with a question. What came out of a Private space, or went into one, stays out of it,
+// together with the message that brought it up.
+function openHistory(messages: ChatMessage[], privateIds: Set<number>) {
+  const closed = messages.map((m) => !!m.private || !!m.waiting || !!m.capture?.parts.some((p) => p.initiative_id !== null && privateIds.has(p.initiative_id)))
+  return messages.filter((m, i) => !closed[i] && !(m.role === 'user' && closed[i + 1])).map(({ role, content }) => ({ role, content }))
 }
 
-function formatSavedMessage(result: CaptureSavedResult): string {
-  const split = result.parts.length > 1
-  const blocks = result.parts.map((p) => formatPart(p, split)).filter(Boolean)
-  const lines: string[] = [blocks.join('\n\n')]
-  const involved = result.people?.linked ?? []
-  if (involved.length) lines.push(`**People:** ${involved.map((p) => p.name).join(', ')}`)
-  if (result.date_warning) lines.push(`_Note: ${result.date_warning}_`)
-  for (const skipped of result.skipped_due_dates) {
-    lines.push(
-      `_Note: couldn't set a due date for "${skipped.description}" (got '${skipped.raw_due_date}') - saved without one_`,
-    )
-  }
-  if (result.maps_url) {
-    const label = result.geo_address ?? 'attached location'
-    lines.push(`**Location:** [${label}](${result.maps_url})`)
-  }
-  return lines.filter(Boolean).join('\n\n') || 'Saved.'
-}
-
-export default function ChatPage() {
-  const { messages, setMessages } = useChatSession()
-  const [inputText, setInputText] = useState('')
+// Home's conversation, and - with `spaceId` - a space's own (0 = Others): saved there, and answered from there first.
+export default function ChatPage({ spaceId = null }: { spaceId?: number | null }) {
+  const { messages, setMessages } = useChatSession(spaceId)
+  const openSpace = useOpenSpace()
+  const [params, setParams] = useSearchParams()
+  const { data: now } = useNow()
+  const nowCount = spaceId === null ? now?.cards.length ?? 0 : 0
+  const [showNow, setShowNow] = useState(false)
+  const { state: handed } = useLocation() as { state: { draft?: string } | null }
+  const [inputText, setInputText] = useState(handed?.draft ?? '') // words shared from another app (SharePage)
+  const [uploading, setUploading] = useState(false)
+  const [meeting, setMeeting] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
   const [stage, setStage] = useState<string | null>(null)
   const [selectedInitiativeId, setSelectedInitiativeId] = useState<number | null>(null)
-  const { data: initiativeList = [] } = useInitiatives()
+  const { data: initiativeList = [], isSuccess: spacesKnown } = useInitiatives()
+  const spaceName = spaceId === null ? null : spaceId === 0 ? 'Others' : initiativeList.find((i) => i.id === spaceId)?.name ?? 'this space'
   const selectedInitiative = initiativeList.find((i) => i.id === selectedInitiativeId) ?? null
+  const privateIds = new Set(initiativeList.filter((i) => i.privacy === 'private').map((i) => i.id))
+  const noAI = privateIds.has(spaceId ?? selectedInitiativeId ?? 0)
   const [pendingLocation, setPendingLocation] = useState<{ lat: number; lng: number } | null>(null)
   const [locationLoading, setLocationLoading] = useState(false)
   const [confirmingClear, setConfirmingClear] = useState(false)
@@ -118,6 +100,8 @@ export default function ChatPage() {
       chatInputRef.current?.focus()
     },
     onBusyChange: setIsBusy,
+    spaceId: spaceId || selectedInitiativeId,
+    closed: noAI,
   })
   const { isRecording, isPaused } = voice
 
@@ -179,8 +163,8 @@ export default function ChatPage() {
 
   // The reply to a logged note. A proposed new space is offered inside the reply itself (CaptureReply), and
   // the user can change where any part went from there too.
-  function handleSavedCapture(result: CaptureSavedResult) {
-    appendMessage('assistant', formatSavedMessage(result), { capture: result })
+  function handleSavedCapture(result: CaptureSavedResult, isPrivate = false) {
+    appendMessage('assistant', formatSavedMessage(result), { capture: result, ...(isPrivate ? { private: true } : {}) })
   }
 
   // Takes back everything one capture saved: its items, then its notes (deleting a note would take that
@@ -221,20 +205,52 @@ export default function ChatPage() {
         ...(result.reason === 'out_of_scope' && sentText ? { saveAsNote: sentText } : {}),
       })
     } else if (result.intent === 'capture') {
-      handleSavedCapture(result)
+      handleSavedCapture(result, result.private)
     } else if (result.intent === 'command') {
       // An instruction to the app (create a list / a space) that was carried out: say what happened.
-      appendMessage('assistant', result.answer, { status: true, ...(result.confirm ? { confirm: result.confirm } : {}) })
+      appendMessage('assistant', result.answer, { status: true, ...(result.confirm ? { confirm: result.confirm } : {}), ...(result.link ? { link: result.link } : {}), ...(result.private ? { private: true } : {}) })
       for (const what of result.changed) queryClient.invalidateQueries({ queryKey: [what] })
-      if (result.capture) handleSavedCapture(result.capture)
+      if (result.capture) handleSavedCapture(result.capture, result.private)
     } else {
-      appendMessage('assistant', result.answer, result.sources?.length ? { sources: result.sources } : {})
+      appendMessage('assistant', result.answer, { ...(result.sources?.length ? { sources: result.sources } : {}), ...(result.documents ? { documents: result.documents } : {}), ...(result.private ? { private: true } : {}), ...(result.private_matches ? { privateMatches: result.private_matches } : {}) })
     }
   }
 
-  async function submitText(text: string, asNote = false, spaceId: number | null = null) {
+  // No internet: a question is answered from what is on this phone, anything else is kept here and sorted when it is back.
+  async function submitOffline(text: string, asNote: boolean, toSpace: number | null) {
+    if (!canQueue()) {
+      appendMessage('assistant', "You're offline, so that wasn't sent. Your message is still in the box - send it once you're back online.", { status: true })
+      setInputText((cur) => cur || text)
+      return
+    }
+    const space = toSpace ?? selectedInitiativeId
+    if (!asNote && looksLikeQuestion(text)) {
+      const on = {
+        tasks: savedTasks?.tasks ?? [], notes: savedNotes ?? [], spaces: initiativeList,
+        people: queryClient.getQueryData<PeopleResponse>(['people'])?.people ?? [],
+        profiles: queryClient.getQueriesData<PersonProfile>({ queryKey: ['people'] }).flatMap(([, p]) => (p?.person && p.facts ? [p] : [])),
+      }
+      appendMessage('user', text, { private: true })
+      appendMessage('assistant', answerOffline(text, on, todayIso(), spaceId ?? toSpace), { status: true, private: true, saveAsNote: text })
+      return
+    }
+    const op = makeOp('message', text, { text, initiative_id: space, space_id: spaceId || null, as_note: asNote, geo_lat: pendingLocation?.lat ?? null, geo_lng: pendingLocation?.lng ?? null }, { chat: spaceId })
+    try {
+      await queue(op)
+    } catch {
+      appendMessage('assistant', "That couldn't be kept on this phone. Your message is still in the box - send it once you're back online.", { status: true })
+      setInputText((cur) => cur || text)
+      return
+    }
+    appendMessage('user', text, { waiting: op.id })
+    setPendingLocation(null)
+    setSelectedInitiativeId(null)
+  }
+
+  async function submitText(text: string, asNote = false, toSpace: number | null = null) {
     if (!text.trim() || isBusy) return
-    const historyForRequest = messages.map(({ role, content }) => ({ role, content }))
+    if (isOffline()) return submitOffline(text, asNote, toSpace)
+    const historyForRequest = openHistory(messages, privateIds)
     if (!asNote) appendMessage('user', text) // "save it as a note" re-sends text that is already on screen
     setIsBusy(true)
     const controller = new AbortController()
@@ -246,7 +262,8 @@ export default function ChatPage() {
           history: historyForRequest,
           geoLat: pendingLocation?.lat,
           geoLng: pendingLocation?.lng,
-          initiativeId: spaceId ?? selectedInitiativeId,
+          initiativeId: toSpace ?? selectedInitiativeId,
+          spaceId: spaceId || null,
           asNote,
         },
         signal: controller.signal,
@@ -264,7 +281,18 @@ export default function ChatPage() {
       } else {
         // The backend's message already says where it failed (and gives a
         // reference code for real errors); hand the text back for a retry.
-        appendMessage('assistant', err instanceof ApiError ? err.message : `Something went wrong: ${String(err)}`)
+        // Out of allowance, with a bigger plan to move to: that sheet explains, and sends this once a plan is on.
+        if (err instanceof ApiError && err.status === 402 && upgradeShown()) {
+          setMessages((prev) => (prev[prev.length - 1]?.role === 'user' ? prev.slice(0, -1) : prev))
+          whenUpgraded({
+            text,
+            onKept: () => setInputText(''),
+            run: () => {
+              setInputText('')
+              submitRef.current(text, asNote, toSpace)
+            },
+          })
+        } else appendMessage('assistant', err instanceof ApiError ? err.message : `Something went wrong: ${String(err)}`)
         showError(err)
         setInputText((cur) => cur || text)
       }
@@ -274,6 +302,24 @@ export default function ChatPage() {
       abortControllerRef.current = null
     }
   }
+
+  // Opened by a mic button elsewhere (?mic=1) or by a card that asks something (?ask=...): do it once, then clean the address.
+  const arrived = useRef(false)
+  useEffect(() => {
+    if (arrived.current) return
+    const ask = params.get('ask')
+    if (!ask && params.get('mic') !== '1') return
+    if (spaceId && !spacesKnown) return // is it a Private one? Not a word is recorded before that is known
+    arrived.current = true
+    setParams({}, { replace: true })
+    if (ask) submitText(ask)
+    else voice.start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spacesKnown])
+
+  // The message waits in the box and goes by itself once the plan is on (lib/upgrade.ts); by then this page has re-rendered.
+  const submitRef = useRef(submitText)
+  submitRef.current = submitText
 
   function stopRequest() {
     abortControllerRef.current?.abort()
@@ -312,11 +358,25 @@ export default function ChatPage() {
     <div className="flex w-full flex-1 flex-col ">
       {/* Sticky: after a long conversation the profile button must still be in reach without scrolling back up. */}
       <header className="sticky top-0 z-20 -mx-4 -mt-2 flex h-[3.25rem] items-center gap-2 bg-bg px-4 pt-2">
-        <span className="flex h-8 w-8 items-center justify-center text-text lg:hidden">
-          <ConfiaLogo size={24} />
-        </span>
-        <span className="text-[1.0625rem] font-semibold tracking-[-0.02em] lg:hidden">MyConfía</span>
+        {spaceName !== null ? (
+          <button type="button" onClick={() => openSpace(spaceId || null)} className="pressable -ml-2 flex h-9 min-w-0 items-center gap-0.5 pr-2 text-[1.0625rem] font-semibold tracking-[-0.02em]">
+            <ChevronLeft size={24} strokeWidth={2} className="flex-shrink-0 text-accent" />
+            <span className="truncate">{spaceName}</span>
+          </button>
+        ) : (
+          <>
+            <span className="flex h-8 w-8 items-center justify-center text-text lg:hidden">
+              <ConfiaLogo size={24} />
+            </span>
+            <span className="text-[1.0625rem] font-semibold tracking-[-0.02em] lg:hidden">MyConfía</span>
+          </>
+        )}
         <span className="flex-1" />
+        {messages.length > 0 && nowCount > 0 && (
+          <button type="button" onClick={() => setShowNow(true)} className="pressable h-8 flex-shrink-0 rounded-full bg-accent-soft px-3 text-[0.8125rem] font-semibold text-accent">
+            {nowCount} now
+          </button>
+        )}
         {messages.length > 0 && (
           <button
             type="button"
@@ -329,13 +389,19 @@ export default function ChatPage() {
             <Eraser size={19} strokeWidth={1.9} />
           </button>
         )}
-        <ProfileButton />
+        {spaceName === null && <ProfileButton />}
       </header>
 
       {/* On a laptop the chat starts inside the header's row, so its first date sits level with "Clear chat" instead of
           leaving that row empty. */}
-      <div className={`flex flex-1 flex-col gap-5 pt-4 pb-4 ${messages.length > 0 ? 'lg:-mt-[3.25rem]' : ''}`}>
-        {isEmpty && (
+      <div className={`flex flex-1 flex-col gap-5 pt-4 pb-4 ${messages.length > 0 && spaceName === null && nowCount === 0 ? 'lg:-mt-[3.25rem]' : ''}`}>
+        {isEmpty && spaceName !== null && (
+          <div className="flex flex-1 flex-col justify-end pb-4 lg:justify-center">
+            <p className="text-xl font-semibold tracking-tight">Ask or add in {spaceName}</p>
+            <p className="mt-1.5 max-w-sm text-[0.9375rem] leading-relaxed text-text-muted">{noAI ? `This space is Private: what you write is filed by simple rules, and a question finds the things that have its words. No AI is asked.` : `What you say here is saved in ${spaceName}. Questions look here first, and it tells you if the answer came from elsewhere.`}</p>
+          </div>
+        )}
+        {isEmpty && spaceName === null && (
           <div className="flex flex-1 flex-col justify-end pb-2 lg:justify-center lg:pb-16">
             <Greeting />
             <p className="mt-2 mb-6 max-w-xs text-[0.9375rem] leading-relaxed text-text-muted lg:max-w-xl lg:text-base">
@@ -343,7 +409,8 @@ export default function ChatPage() {
                 ? 'Jot down anything, or ask about what you’ve noted.'
                 : 'Jot down a note or a task, or ask about what you’ve logged.'}
             </p>
-            <div className="flex flex-col gap-2.5 lg:grid lg:grid-cols-3 lg:gap-4">
+            {nowCount > 0 && <NowCards />}
+            <div className={`flex-col gap-2.5 lg:grid-cols-3 lg:gap-4 ${nowCount > 0 ? 'hidden' : 'flex lg:grid'}`}>
               {starters.map(({ icon: Icon, title, body, onClick }) => (
                 <button
                   key={title}
@@ -373,7 +440,7 @@ export default function ChatPage() {
             {/* A ruled line with the date in the accent colour: clearly a divider, not one more message bubble. It stays at
                 the top while that day scrolls under it. (Inset on a laptop to leave the clear-chat button free.) */}
             {day.label && (
-              <h2 className="pointer-events-none sticky top-[3.25rem] z-30 flex items-center gap-3 bg-bg py-1.5 lg:top-3 lg:mx-12">
+              <h2 className={`pointer-events-none sticky top-[3.25rem] z-30 flex items-center gap-3 bg-bg py-1.5 lg:top-3 ${nowCount > 0 ? 'lg:mx-28' : 'lg:mx-12'}`}>
                 <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-transparent to-accent/50" />
                 <span className="flex items-center gap-1.5 whitespace-nowrap text-[0.75rem] font-bold uppercase tracking-[0.09em] text-accent">
                   <CalendarDays size={13} strokeWidth={2.4} />
@@ -425,7 +492,7 @@ export default function ChatPage() {
           {selectedInitiative && (
             <div className="mb-2 flex">
               <span className="flex items-center gap-1.5 rounded-full border border-accent/30 py-1 pr-1 pl-2.5 text-xs font-medium text-accent" style={SOLID_CHIP}>
-                Space: {selectedInitiative.name}
+                Space: {selectedInitiative.name}{noAI && ' · no AI reads it'}
                 <button
                   type="button"
                   onClick={() => setSelectedInitiativeId(null)}
@@ -457,11 +524,6 @@ export default function ChatPage() {
             value={inputText}
             onChange={setInputText}
             onSend={() => {
-              if (isOffline()) {
-                // Nothing to send it with: keep the text in the box so it isn't lost.
-                appendMessage('assistant', "You're offline, so that wasn't sent. Your message is still in the box - send it once you're back online.", { status: true })
-                return
-              }
               // "@Work call the bank" typed out in full: filed straight into that space.
               const mention = splitLeadingMention(inputText, initiativeList)
               if (mention) {
@@ -474,7 +536,9 @@ export default function ChatPage() {
               setInputText('')
             }}
             placeholder={
-              messages.length
+              spaceName !== null
+                ? `Ask or add in ${spaceName}`
+                : messages.length
                 ? 'Reply, log or ask'
                 : usage.mode === 'work'
                   ? 'Log a meeting or ask'
@@ -487,21 +551,34 @@ export default function ChatPage() {
             onStop={stopRequest}
             isRecording={isRecording}
             onToggleRecord={isRecording ? voice.stop : voice.start}
+            micOff={noAI}
             isPaused={isPaused}
             onPauseRecord={voice.pause}
             onResumeRecord={voice.resume}
             onCancelRecord={voice.cancel}
             voiceProblem={voice.problem}
             onDismissVoiceProblem={voice.clearProblem}
-            initiatives={initiativeList}
+            initiatives={spaceName === null ? initiativeList : undefined}
             selectedInitiativeId={selectedInitiativeId}
-            onSelectInitiative={setSelectedInitiativeId}
+            onSelectInitiative={spaceName === null ? setSelectedInitiativeId : undefined}
             locationAttached={pendingLocation !== null}
             locationLoading={locationLoading}
             onToggleLocation={toggleLocation}
+            onAddDocument={() => setUploading(true)}
+            onRecordMeeting={canRecordMeetings() && !noAI ? () => setMeeting(true) : undefined}
           />
         </div>
       )}
+
+      {showNow && (
+        <Sheet onClose={() => setShowNow(false)} title="Now">
+          <NowCards />
+        </Sheet>
+      )}
+
+      {meeting && <StartMeetingSheet spaceId={spaceId || null} onClose={() => setMeeting(false)} />}
+
+      {uploading && <UploadSheet spaceId={spaceId} onClose={() => setUploading(false)} />}
 
       {reporting && <ReportSheet about={reporting.about} reply={reporting.reply} initialTag={reporting.tag} onClose={() => setReporting(null)} />}
 

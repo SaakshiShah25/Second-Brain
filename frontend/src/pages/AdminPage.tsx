@@ -16,6 +16,7 @@ import {
   type AdminOverview,
   type AdminPerson,
 } from '../api/admin'
+import AdminPlans from '../components/AdminPlans'
 import PageHeader from '../components/PageHeader'
 import Segmented from '../components/Segmented'
 
@@ -28,11 +29,12 @@ import Segmented from '../components/Segmented'
 //   System    - will the AI budget hold, is anything set up wrong?     (today so far; storage is all time)
 // Admins only - the list is hardcoded in api/routers/admin.py.
 
-type Section = 'launch' | 'overview' | 'people' | 'feedback' | 'monthly' | 'system'
+type Section = 'launch' | 'overview' | 'people' | 'feedback' | 'monthly' | 'system' | 'plans'
 
 // What each AI step does, in plain words (the names are the code's own).
 const FEATURE_LABEL: Record<string, string> = {
   extraction: 'reading notes',
+  meeting: 'writing up a meeting',
   moderation: 'safety check',
   intent: 'note or question?',
   agent: 'answering questions',
@@ -981,6 +983,7 @@ const SECTIONS: { value: Section; label: string }[] = [
   { value: 'people', label: 'People' },
   { value: 'feedback', label: 'Feedback' },
   { value: 'monthly', label: 'Monthly' },
+  { value: 'plans', label: 'Plans' },
   { value: 'system', label: 'System' },
 ]
 
@@ -989,6 +992,7 @@ const SCOPE: Partial<Record<Section, string>> = {
   launch: 'Live · test accounts are left out · refreshes every 30 seconds',
   feedback: 'All time',
   monthly: 'Every calendar month, kept for good',
+  plans: 'Who has free access',
   system: 'Today so far (the AI budget resets daily) · storage is all time',
 }
 
@@ -1050,6 +1054,8 @@ export default function AdminPage() {
         <Launch />
       ) : section === 'feedback' ? (
         <Feedback />
+      ) : section === 'plans' ? (
+        <AdminPlans />
       ) : section === 'monthly' ? (
         <Monthly />
       ) : (

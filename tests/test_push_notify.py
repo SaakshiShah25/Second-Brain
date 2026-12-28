@@ -347,7 +347,7 @@ def _reminder_world(tasks):
     sent, marked = [], []
     subs = [{"id": 1, "user_id": "u", "endpoint": "e1", "timezone": "Asia/Kolkata"},
             {"id": 2, "user_id": "u", "endpoint": "e2", "timezone": "Asia/Kolkata"}]
-    pending = {t["id"]: t for t in tasks}
+    pending = {t["id"]: {"user_id": "u", **t} for t in tasks}
 
     def mark(ids, d):
         marked.append((ids, d))

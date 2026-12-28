@@ -1,9 +1,12 @@
 import { useState } from 'react'
-import { Bell, Calendar, Check, Clock } from 'lucide-react'
+import { Bell, Calendar, Check, Clock, Mail } from 'lucide-react'
+import { useEmailChoice, useSettings } from '../api/settings'
 import { useEditTask, type ItemEdit } from '../api/tasks'
 import type { Task } from '../api/types'
+import { useConnection } from '../lib/connection'
 import { datedLabel, timeLabel } from '../lib/dates'
-import { DEFAULT_ALL_DAY_HOUR, EARLY_ALL_DAY, minutesLabel, momentLabel, reminderMoment, shiftDays, todayIso } from '../lib/dueReminder'
+import { DEFAULT_ALL_DAY_HOUR, EARLY_ALL_DAY, minutesLabel, momentLabel, reminderComing, reminderMoment, shiftDays, todayIso } from '../lib/dueReminder'
+import { deviceTimeZone } from '../lib/push'
 import Button from './Button'
 import { Toggle } from './ListGroup'
 import Sheet from './Sheet'
@@ -45,6 +48,16 @@ const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
 
 export default function DueReminderSheet({ task, onClose }: { task: Task; onClose: () => void }) {
   const edit = useEditTask()
+  const { data: settings } = useSettings()
+  const { offline, unreachable } = useConnection()
+  const emailZone = useEmailChoice()
+  // Not for what repeats every few hours, and not for one given to somebody else: the reminder is theirs.
+  const canEmail = !!settings?.email && !offline && !unreachable && !task.assignee && !/^hours:/.test(task.repeat ?? '') && (reminderComing(task) || !!task.remind_email)
+  async function toggleEmail() {
+    if (task.remind_email) return save({ remind_email: false })
+    if (settings?.email?.timezone !== deviceTimeZone()) await emailZone.mutateAsync({ timezone: deviceTimeZone() }).catch(() => {}) // so it comes by the clock here
+    save({ remind_email: true })
+  }
   const [customOpen, setCustomOpen] = useState(false)
   const [customDate, setCustomDate] = useState(task.remind_on ?? '')
   const [customTime, setCustomTime] = useState((task.remind_time ?? DEFAULT_ALL_DAY_HOUR).slice(0, 5))
@@ -290,6 +303,16 @@ export default function DueReminderSheet({ task, onClose }: { task: Task; onClos
                 </div>
               )}
             </>
+          )}
+          {canEmail && (
+            <div className="mt-3 flex min-h-12 items-center gap-3 rounded-2xl border border-border bg-bg-card px-4 py-2">
+              <Mail size={17} strokeWidth={2} className="flex-shrink-0 text-text-muted" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[0.9375rem]">Also by email</span>
+                <span className="block text-[0.8125rem] text-text-muted">At the same moment, to the address you sign in with</span>
+              </span>
+              <Toggle on={!!task.remind_email} onChange={() => void toggleEmail()} label="Also by email" />
+            </div>
           )}
         </section>
       </div>

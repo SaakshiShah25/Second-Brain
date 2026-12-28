@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { ChevronRight, LayoutGrid, Plus, Search, X } from 'lucide-react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ChevronRight, LayoutGrid, Mic, Plus, Search, X } from 'lucide-react'
 import { useInitiatives } from '../api/initiatives'
 import { useNotes } from '../api/notes'
 import { useLists } from '../api/lists'
@@ -14,6 +14,8 @@ import NewSpaceSheet from '../components/NewSpaceSheet'
 import SpaceGrid from '../components/SpaceGrid'
 import SpaceTile from '../components/SpaceTile'
 import ItemRow from '../components/ItemRow'
+import OnThisPhone, { PhoneHits, usePhoneHitCount } from '../components/phone/OnThisPhone'
+import SharedWithYou from '../components/sharing/SharedWithYou'
 import ItemSheet from '../components/ItemSheet'
 import InteractionCard from '../components/InteractionCard'
 import PageHeader from '../components/PageHeader'
@@ -106,7 +108,8 @@ export default function NotesPage() {
   const searchResults = words.length
     ? (notes ?? []).filter((n) => inFocus(n.initiative_id) && matchesAll(words, [n.summary, n.raw_text, n.initiative?.name, n.initiative_id ? undefined : 'others']))
     : []
-  const nothingFound = spaceHits.length + listHits.length + itemHits.length + searchResults.length === 0
+  const phoneHits = usePhoneHitCount(focusId === null ? words : [])
+  const nothingFound = phoneHits + spaceHits.length + listHits.length + itemHits.length + searchResults.length === 0
   const updateStatus = useUpdateTaskStatus()
   const [openItemId, setOpenItemId] = useState<number | null>(null)
   const openItem = (taskData?.tasks ?? []).find((t) => t.id === openItemId) ?? null
@@ -153,6 +156,25 @@ export default function NotesPage() {
 
   const hasSomething = !!notes && (notes.length > 0 || (initiatives?.length ?? 0) > 0 || (taskData?.tasks.length ?? 0) > 0)
   const inSpace = filter !== null
+  const navigate = useNavigate()
+  const [searchingHere, setSearchingHere] = useState(false)
+  useEffect(() => setSearchingHere(false), [focusId])
+  // Inside a space the box at the foot talks to that space (its own chat); the magnifier turns it into a search.
+  const askBar = focusId === null ? null : (
+    <div className="flex items-center gap-2 lg:mt-6">
+      <button type="button" onClick={() => setSearchingHere(true)} aria-label={`Search in ${focusName}`} className="pressable flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full border border-border-strong bg-bg-card shadow-card">
+        <Search size={18} strokeWidth={2} />
+      </button>
+      <div className="flex min-h-11 min-w-0 flex-1 items-center rounded-[1.4rem] border border-border-strong bg-bg-card shadow-card">
+        <button type="button" onClick={() => navigate(`/spaces/${focusId}/chat`)} className="pressable min-w-0 flex-1 truncate py-2.5 pl-4 text-left text-base text-text-faint">
+          Ask or add in {focusName}
+        </button>
+        {initiatives?.find((i) => i.id === focusId)?.privacy !== 'private' && <button type="button" onClick={() => navigate(`/spaces/${focusId}/chat?mic=1`)} aria-label={`Talk to ${focusName}`} className="pressable m-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-accent text-accent-contrast">
+          <Mic size={18} strokeWidth={2.1} />
+        </button>}
+      </div>
+    </div>
+  )
   // At the foot of the screen on a phone (under the thumb); at the top of the page on a laptop.
   const searchBar = hasSomething ? (
           // The same field as the composer on Home and Today (height, outline, rounding, shadow), so every page's box at the
@@ -309,9 +331,11 @@ export default function NotesPage() {
               </div>
             </section>
           )}
+          {phoneHits > 0 && <PhoneHits words={words} />}
           {openItem && <ItemSheet task={openItem} onClose={() => setOpenItemId(null)} />}
         </div>
       ) : focusId !== null ? (
+        <>
         <InitiativeView
           key={focusId}
           onCollapse={() => setFilter(null)}
@@ -321,6 +345,8 @@ export default function NotesPage() {
           items={itemGroups.get(focusId) ?? []}
           labels={labelGroups.get(focusId) ?? []}
         />
+        {desktop && askBar}
+        </>
       ) : (
         <SpaceGrid
           blocks={blocks}
@@ -350,9 +376,12 @@ export default function NotesPage() {
         />
       )}
 
+      {!q && focusId === null && <SharedWithYou />}
+      {!q && focusId === null && <OnThisPhone />}
+
       {newSpace && <NewSpaceSheet onClose={() => setNewSpace(false)} />}
 
-      <InitiativeBar counts={counts} hideChips search={desktop ? null : searchBar} />
+      <InitiativeBar counts={counts} hideChips search={desktop ? null : inSpace && !searchingHere && !q ? askBar : searchBar} />
     </div>
   )
 }

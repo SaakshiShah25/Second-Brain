@@ -10,7 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 MODULES = ["db", "email_client", "text_utils", "observability", "llm_budget", "date_utils", "search_index", "embeddings",
-           "moderation", "intent", "extraction", "push_notify", "voice", "google_maps", "retrieval", "agent",
+           "moderation", "intent", "extraction", "push_notify", "email_reminders", "voice", "google_maps", "retrieval", "agent",
            "entitlements", "timing", "crypto_utils", "llm_client"]
 SKIP_DIRS = {"venv", "node_modules", "frontend", ".git", "__pycache__"}
 

@@ -75,7 +75,7 @@ export function useCreateInitiative() {
 export function useUpdateInitiative() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, fields }: { id: number; fields: Partial<Pick<Initiative, 'name' | 'color'>> }) =>
+    mutationFn: ({ id, fields }: { id: number; fields: Partial<Pick<Initiative, 'name' | 'color' | 'privacy'>> }) =>
       api.patch<Initiative>(`/api/initiatives/${id}`, fields),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['initiatives'] })
@@ -87,9 +87,11 @@ export function useUpdateInitiative() {
 export function useDeleteInitiative() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (id: number) => api.delete(`/api/initiatives/${id}`),
+    // `contents` is asked for a Private space (components/DeleteSpaceDialog.tsx).
+    mutationFn: ({ id, contents }: { id: number; contents?: 'move' | 'delete' }) => api.delete(`/api/initiatives/${id}${contents ? `?contents=${contents}` : ''}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['initiatives'] })
+      for (const key of ['tasks', 'lists', 'documents']) queryClient.invalidateQueries({ queryKey: [key] })
       // Notes previously tagged with the deleted initiative now show
       // Uncategorized - refetch so the Notes page reflects that.
       queryClient.invalidateQueries({ queryKey: ['notes'] })

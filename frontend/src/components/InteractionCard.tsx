@@ -7,7 +7,8 @@ import type { Interaction } from '../api/types'
 import { fullDate } from '../lib/dates'
 import { notePoints } from '../lib/initiativeFilter'
 import { distinctPoints, noteItems, type NoteItem } from '../lib/noteSections'
-import { buildNotePdf, shareOrDownload } from '../lib/notePdf'
+import { buildNotePdf } from '../lib/notePdf'
+import { shareOrDownload } from '../lib/shareFile'
 import { getInitiativeStyle, initiativeBadgeStyle } from '../lib/initiativeStyle'
 import Button from './Button'
 import ConfirmDialog from './ConfirmDialog'
@@ -202,6 +203,7 @@ export default function InteractionCard({
                 <span className="rounded-full bg-bg-elevated px-2.5 py-1 font-medium text-text-muted">
                   {fullDate(interaction.date)}
                 </span>
+                {interaction.added_by_name && <span className="rounded-full bg-accent-soft px-2.5 py-1 font-medium text-accent">Written by {interaction.added_by_name}</span>}
               </div>
               {alsoIn.length > 0 && (
                 <p className="mb-3 text-[0.8125rem] text-text-muted">
@@ -248,7 +250,7 @@ export default function InteractionCard({
                     aria-expanded={showRaw}
                     className="pressable mb-1.5 flex items-center gap-1 text-[0.8125rem] font-medium uppercase tracking-wide text-text-faint"
                   >
-                    What you said
+                    {interaction.added_by_name ? `What ${interaction.added_by_name} wrote` : 'What you said'}
                     <ChevronDown size={14} strokeWidth={2.2} className={showRaw ? 'rotate-180' : ''} />
                   </button>
                   {showRaw && <p className="whitespace-pre-wrap rounded-xl bg-bg-elevated p-3.5 text-[0.9375rem] leading-relaxed text-text-muted">

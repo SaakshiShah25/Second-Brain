@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 import date_utils
 import db
+import email_reminders
 import people
 import search_index
 from api.auth import get_current_user_id
@@ -85,7 +86,7 @@ def create_task(body: TaskCreate, user_id: str = Depends(get_current_user_id)):
         raise HTTPException(400, "due_date must be YYYY-MM-DD")
     repeat = _valid_repeat(body.repeat)
     due_time = date_utils.to_valid_time(body.due_time) if body.due_time else None
-    due_date = body.due_date or (date.today().isoformat() if (due_time or repeat) else None)
+    due_date = body.due_date or (date_utils.day_written().isoformat() if (due_time or repeat) else None)
     task_id = db.create_task(user_id, None, text, due_date=due_date, due_time=due_time,
                              list_id=body.list_id, repeat=repeat, initiative_id=space)
     search_index.enqueue(user_id, "task", [task_id])
@@ -177,6 +178,16 @@ def update_task(task_id: int, body: TaskStatusUpdate, user_id: str = Depends(get
             edits.pop("remind_before")  # nothing to clear
         if "remind_before" in edits:
             changes["remind_before"] = minutes
+    if edits.get("remind_email") is not None:
+        if edits["remind_email"]:
+            if not email_reminders.ready():
+                raise HTTPException(503, "Reminders by email aren't set up on this server yet.")
+            if (db.get_task(user_id, task_id) or {}).get("list_id"):
+                raise HTTPException(400, "A list entry can't have a reminder - only to-dos can.")
+            if not db.get_email_pref(user_id):
+                db.set_email_pref(user_id)
+        if edits["remind_email"] or db.email_reminders_supported():
+            changes["remind_email"] = edits["remind_email"]
     if "initiative_id" in edits:
         if edits["initiative_id"] is not None and not db.get_initiative(user_id, edits["initiative_id"]):
             raise HTTPException(400, "That space doesn't exist.")

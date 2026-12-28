@@ -60,6 +60,9 @@ services:
         value: "off"
       # Second AI provider for note extraction (nvidia_client.py): used when Groq's free budget for the
       # extraction model is used up. On whenever the key is set; NVIDIA_FALLBACK=off turns it off.
+      # Optional: a PAID Gemini key, for reading photos and PDFs people choose to have read (documents.py). Never a free one.
+      - key: DOCUMENT_AI_KEY
+        sync: false
       - key: NVIDIA_API_KEY
         sync: false
       # Observability (observability.py, api/routers/admin.py): every alert
@@ -74,4 +77,21 @@ services:
       - key: VAPID_PRIVATE_KEY
         sync: false
       - key: VAPID_SUBJECT
+        sync: false
+      # Plans and payments (plans.py, billing.py; PRODUCTION_SETUP.md, "Plans and payments"). All off until PLANS_ON is 1.
+      - key: PLANS_ON
+        value: "0"
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: RAZORPAY_PLAN_PRO_MONTH
+        sync: false
+      - key: RAZORPAY_PLAN_PRO_YEAR
+        sync: false
+      - key: RAZORPAY_PLAN_MAX_MONTH
+        sync: false
+      - key: RAZORPAY_PLAN_MAX_YEAR
         sync: false

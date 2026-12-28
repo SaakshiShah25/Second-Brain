@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
-import type { CapturedPerson, PeopleResponse, PersonProfile, PersonRow } from './types'
+import type { CapturedPerson, LastConversation, PeopleResponse, PersonAnswer, PersonBrief, PersonFact, PersonProfile, PersonRow } from './types'
 
 // People: who notes and to-dos involve (api/routers/people.py).
 
@@ -8,8 +8,42 @@ export function usePeople() {
   return useQuery({ queryKey: ['people'], queryFn: () => api.get<PeopleResponse>('/api/people') })
 }
 
+// You -> What I remember: every current fact, by person.
+export function useMemory() {
+  return useQuery({
+    queryKey: ['people', 'memory'],
+    queryFn: () => api.get<{ id: number; name: string; relation: string; facts: PersonFact[] }[]>('/api/people/memory'),
+  })
+}
+
 export function usePerson(id: number) {
   return useQuery({ queryKey: ['people', id], queryFn: () => api.get<PersonProfile>(`/api/people/${id}`), retry: false })
+}
+
+// Loads only when asked (the sheet is open) - nothing is fetched for every row of the list.
+export function useLastConversation(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ['people', id, 'last-conversation'],
+    queryFn: () => api.get<LastConversation>(`/api/people/${id}/last-conversation`),
+    enabled,
+    retry: false,
+  })
+}
+
+// "Before you meet": one AI summary (counted as one question for the day; asking again with nothing changed is free).
+export function useBrief() {
+  return useMutation({
+    meta: { handlesOwnErrors: true }, // "today's allowance is used" is shown in the card
+    mutationFn: (id: number) => api.post<PersonBrief>(`/api/people/${id}/brief`, {}),
+  })
+}
+
+// A question asked on one person's page.
+export function useAskPerson() {
+  return useMutation({
+    meta: { handlesOwnErrors: true },
+    mutationFn: ({ id, question }: { id: number; question: string }) => api.post<PersonAnswer>(`/api/people/${id}/ask`, { question }),
+  })
 }
 
 function useRefresh() {

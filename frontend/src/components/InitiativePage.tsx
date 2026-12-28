@@ -1,11 +1,15 @@
 import { useState } from 'react'
-import { Check, ChevronLeft, FileText, NotebookText, Pencil } from 'lucide-react'
+import { Check, ChevronLeft, FileText, Lock, LockOpen, NotebookText, Pencil, UserPlus } from 'lucide-react'
 import { useUpdateInitiative } from '../api/initiatives'
-import type { Interaction, ItemList as ListLabel, Task } from '../api/types'
+import { useSharing } from '../api/sharing'
+import type { Initiative, Interaction, ItemList as ListLabel, Task } from '../api/types'
 import { getInitiativeStyle, initiativeBadgeStyle } from '../lib/initiativeStyle'
 import AddToSpace from './AddToSpace'
+import BoardView from './board/BoardView'
 import ExportInitiativeButton from './ExportInitiativeButton'
 import Segmented from './Segmented'
+import ShareSheet from './sharing/ShareSheet'
+import SpacePrivacySheet from './SpacePrivacy'
 import InteractionCard from './InteractionCard'
 import InitiativeThings, { SectionHeader, thingCounts } from './InitiativeThings'
 import { noteCounts, noteSections } from '../lib/noteSections'
@@ -13,7 +17,7 @@ import { COLUMN, COLUMN_BODY, COLUMN_EMPTY, COLUMN_FLAT } from '../lib/spaceColu
 import { shortDate } from '../lib/dates'
 import { useSectionOrder } from '../lib/useSectionOrder'
 
-type Ini = { id: number; name: string; color: string | null } | null
+type Ini = Initiative | null
 
 interface Props {
   // 0 = Others (notes with no initiative)
@@ -57,6 +61,17 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
   // The Notes part has two views: the extracted key points, and the notes exactly as written (open one to change or delete it).
   const [noteView, setNoteView] = useState<'points' | 'source'>('points')
   const updateInitiative = useUpdateInitiative()
+  const { data: sharing } = useSharing()
+  const members = (initiative && sharing?.spaces[initiative.id]) || []
+  const [sharingOpen, setSharingOpen] = useState(false)
+  const [privacyOpen, setPrivacyOpen] = useState(false)
+  const isPrivate = initiative?.privacy === 'private'
+  // The board of cards, or everything as it was: notes, to-dos and lists side by side. Remembered on this device.
+  const [view, setViewState] = useState<'board' | 'all'>(() => (localStorage.getItem('confia.space-view') === 'all' ? 'all' : 'board'))
+  const setView = (v: 'board' | 'all') => {
+    localStorage.setItem('confia.space-view', v)
+    setViewState(v)
+  }
   // Tapping a key point opens the note it came from.
   const [openNoteId, setOpenNoteId] = useState<number | null>(null)
   const openNote = notes.find((n) => n.id === openNoteId) ?? null
@@ -185,10 +200,23 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
             <Heading initiative={initiative} size="lg" />
           )}
           <span className="ml-auto flex items-center gap-2">
+            {initiative?.privacy && (
+              <button type="button" onClick={() => setPrivacyOpen(true)} aria-label={isPrivate ? 'Private: no AI reads this space' : 'Privacy of this space'} className={`pressable flex h-9 w-9 items-center justify-center rounded-full ${isPrivate ? 'text-accent' : 'text-text-muted'}`}>
+                {isPrivate ? <Lock size={18} strokeWidth={2} /> : <LockOpen size={18} strokeWidth={2} />}
+              </button>
+            )}
+            {initiative && sharing?.ready && (
+              <button type="button" onClick={() => setSharingOpen(true)} aria-label="Share this space" className={`pressable flex h-9 w-9 items-center justify-center rounded-full ${members.length ? 'text-accent' : 'text-text-muted'}`}>
+                <UserPlus size={18} strokeWidth={2} />
+              </button>
+            )}
             <ExportInitiativeButton name={spaceName} notes={notes} />
             <button
               type="button"
-              onClick={() => setEditingSpace((v) => !v)}
+              onClick={() => {
+                if (!editingSpace) setViewState('all') // the parts being moved are on that side
+                setEditingSpace((v) => !v)
+              }}
               aria-label={editingSpace ? 'Done editing the space' : 'Edit this space'}
               aria-pressed={editingSpace}
               className={`pressable flex h-9 w-9 items-center justify-center rounded-full ${editingSpace ? 'bg-accent-soft text-accent' : 'text-text-muted'}`}
@@ -200,11 +228,30 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
         <p className="mt-2 pl-[3.125rem] text-[0.8125rem] text-text-faint">
           {editingSpace ? (initiative ? 'Rename the space, or move Notes, To-dos and Lists left and right. Tap ✓ when done.' : 'Move Notes, To-dos and Lists up and down. Tap ✓ when done.') : [notes.length ? noteCounts(notes) : '', thingCounts(items)].filter(Boolean).join(' · ') || 'Nothing yet'}
         </p>
+        {isPrivate && !editingSpace && <p className="mt-1 pl-[3.125rem] text-[0.8125rem] font-medium text-accent">Private · no AI reads this</p>}
+        {members.length > 0 && !editingSpace && (
+          <button type="button" onClick={() => setSharingOpen(true)} className="pressable mt-1 pl-[3.125rem] text-left text-[0.8125rem] font-medium text-accent">
+            Shared with {members.map((m) => m.name).join(', ')}
+          </button>
+        )}
       </div>
 
 
+      {privacyOpen && initiative && <SpacePrivacySheet space={initiative} onClose={() => setPrivacyOpen(false)} />}
+      {sharingOpen && initiative && <ShareSheet spaceId={initiative.id} spaceName={spaceName} onClose={() => setSharingOpen(false)} />}
+      <Segmented
+        className="mb-4 lg:max-w-sm"
+        value={view}
+        onChange={setView}
+        options={[
+          { value: 'board', label: 'Board' },
+          { value: 'all', label: 'Notes, to-dos, lists' },
+        ]}
+      />
+      {view === 'board' && <BoardView space={{ spaceId: initiative?.id ?? 0, spaceName, notes, items, lists: labels }} onShowNotes={() => setViewState('all')} />}
+
       {/* Notes, To-dos and Lists - each its own part, with its own + and pencil, in the order chosen while editing the space. */}
-      <InitiativeThings
+      {view === 'all' && <InitiativeThings
         items={items}
         labels={labels}
         spaceId={initiative?.id ?? null}
@@ -213,7 +260,7 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
         onMove={editingSpace ? move : undefined}
         notesSection={notesSection}
         notesCount={notes.length}
-      />
+      />}
 
       {openNote && (
         // The note's sheet floats above the page, so the card itself stays out of sight.

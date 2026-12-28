@@ -1,6 +1,8 @@
 import { useLayoutEffect, useEffect, type ReactNode } from 'react'
-import { useSettings } from '../api/settings'
+import { useEmailChoice, useSettings } from '../api/settings'
 import type { FontSize, Theme } from '../api/types'
+import { isOffline } from '../lib/connection'
+import { deviceTimeZone } from '../lib/push'
 
 const THEME_KEY = 'sb-theme'
 const FONT_SIZE_KEY = 'sb-font-size'
@@ -43,6 +45,13 @@ export default function SettingsProvider({ children }: { children: ReactNode }) 
     localStorage.setItem(THEME_KEY, settings.theme)
     localStorage.setItem(FONT_SIZE_KEY, settings.font_size)
   }, [settings])
+
+  // Somebody who gets emails and is in another time zone now gets them by the clock there.
+  const { mutate: saveEmail } = useEmailChoice()
+  const zone = settings?.email?.timezone
+  useEffect(() => {
+    if (zone && zone !== deviceTimeZone() && !isOffline()) saveEmail({ timezone: deviceTimeZone() })
+  }, [zone, saveEmail])
 
   return <>{children}</>
 }

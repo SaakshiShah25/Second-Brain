@@ -5,7 +5,7 @@
 // point, not a substitute for a lawyer's review before any real public
 // or commercial launch.
 
-export const TERMS_LAST_UPDATED = 'December 9, 2026'
+export const TERMS_LAST_UPDATED = 'December 28, 2026'
 
 export const TERMS_TEXT = `
 _Last updated: ${TERMS_LAST_UPDATED}_
@@ -32,7 +32,8 @@ You grant us a limited license to process, store, and transmit Your Content sole
 
 The App relies on the following third parties to function. Using the App means Your Content (or parts of it) will be sent to them for processing:
 
-- **Groq** - processes your notes and questions to extract structured information and generate answers.
+- **Groq** - turns your voice into text, and processes your notes and questions to extract structured information and generate answers.
+- **Razorpay** - takes payments for paid plans. It sees your payment details; we never do.
 - **Cohere** - generates semantic embeddings of your notes to power search.
 - **Supabase** - hosts the database and authentication that stores your account and content.
 
@@ -44,7 +45,27 @@ We collect the account information you provide at signup (email), the content yo
 
 When a note mentions someone in your life, the App keeps a page for them: their name, which notes and to-dos involve them, and lasting details you wrote (such as their family, work or likes). Only you can see it, and you can edit or delete any of it.
 
-**Please don't log anything you wouldn't want shared with our AI providers.** As described in Section 5, the content you enter is sent to Groq and Cohere to extract information, answer your questions, and power search - this is necessary for the App to work, and applies to everything you log, not just what you mark as sensitive. Avoid entering things like government ID numbers, passwords, financial account details, or other highly sensitive information you wouldn't want processed by a third-party AI service.
+**Please don't log anything you wouldn't want shared with our AI providers.** As described in Section 5, the content you enter is sent to Groq and Cohere to extract information, answer your questions, and power search - this is necessary for the App to work, and applies to everything you log, not just what you mark as sensitive. Avoid typing into notes or questions things like government ID numbers, passwords, financial account details, or other highly sensitive information you wouldn't want processed by a third-party AI service.
+
+**Private spaces.** You can make a space Private. From then on nothing in it, and nothing you write or ask inside it, is sent to an AI provider or shown to an app you connected. It is stored encrypted on our server like everything else. What was sent to an AI provider before you made the space Private cannot be called back, and a message you write on Home without choosing the space first is read by an AI provider to work out where it belongs. Someone you share a Private space with sees what is in it.
+
+**Emails.** If you switch on reminders by email, the wording and date of those to-dos are sent through our email provider, Resend, to the address you sign in with, and stay in your mailbox like any email. What is in a Private space is not written in them.
+
+**On your device.** So that the App works without a connection, it keeps an encrypted copy of your notes, to-dos, lists and people in your browser or phone. Signing out deletes that copy. What you added offline and could not be sent yet stays there, encrypted, until you sign in on that device again. Spaces of the kind "On this phone" exist only on your device: we never receive them, cannot restore them, and they are lost if you lose the device, remove the App or clear its data without having made a backup.
+
+**Documents are different.** Files you add under Documents are encrypted before they are stored and can be opened only from your account. For each file you choose. "Just keep it locked" means the file, its name and its details are never sent to any AI provider. "Read and file it" means the file's contents may be sent to an AI provider (Groq, or Google Gemini on a paid plan) once, to name it and find its dates, and its name and a short summary with ID numbers masked can then be used to answer your questions.
+
+**Recorded meetings.** When you record a meeting, the sound is sent to Groq in short pieces to be turned into words, and is not stored on our server; your phone keeps each piece only until that is done. The words are stored encrypted, and sent to an AI provider once to write the summary. You can delete the transcript, or the whole meeting, at any time. **You are responsible for getting the agreement of everyone being recorded**, wherever the law asks for it.
+
+**Apps you connect.** If you connect Claude or ChatGPT, you choose which spaces it may see and whether it may change anything. What it reads goes to the company behind it (Anthropic or OpenAI) and is handled under that company's terms, not ours. Settings lists what each app read or changed for the last 90 days, and lets you pause or disconnect it.
+
+**Spaces you share.** People you invite into a space see everything in it, including what was there before they joined, and your name. You see their name and email; members see each other's names. They don't see the rest of your account. What someone adds to a space belongs to that space and stays there when they leave. Whoever asks a question in a shared space sends that space's notes to our AI providers, as with your own questions.
+
+**Google.** If you connect Google Calendar, we read your events to show the next one and who is coming. We do not store them, change them, or send them to an AI provider or to an app you connected. From Google Drive we can open only the files you pick. We keep their names, and fetch a file from your Drive when you open it. Our use of information received from Google follows the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including its Limited Use requirements. Disconnecting deletes our access.
+
+**Emails you forward.** If you turn on your forwarding address, emails you send to it pass through Resend, our email provider, and are filed as documents or notes. No AI reads one when it arrives; after that it is treated like any other note or document. Emails that you did not send yourself are dropped.
+
+When you save a link, our server opens that page to read its title and picture. The site sees our server, not you.
 
 You can request deletion of your account and associated data at any time, from Settings inside the App or, if you can't log in, from [/account-deletion](/account-deletion) - no login required.
 

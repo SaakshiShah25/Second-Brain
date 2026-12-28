@@ -1,6 +1,7 @@
 """
-api/routers/ask.py — The fixed (non-agent) way to answer a question: embed
-it, find the closest notes, hand them (with their tasks) to the LLM. The
+api/routers/ask.py — The fixed (non-agent) way to answer a question: search
+the same index the agent uses (search_index.py), hand the closest notes (with
+their tasks) to the LLM. The
 chat endpoint normally answers through the retrieval agent (agent.py) and
 falls back to this when the agent can't run; POST /api/ask is also a plain
 endpoint of its own. See retrieval.py.
@@ -14,6 +15,7 @@ import entitlements
 import moderation
 import people
 import people_context
+import privacy
 import retrieval
 import search_index
 from api.auth import get_current_user_id
@@ -30,17 +32,14 @@ def _enforce(user_id: str, resource: str):
     try:
         entitlements.check_and_increment(user_id, resource)
     except entitlements.LimitExceeded as e:
-        if e.window == "day":
-            raise HTTPException(
-                402,
-                f"You've used today's free allowance ({e.limit} a day for this). It starts over tomorrow morning - to-dos and "
-                "list items you add by hand are always unlimited.",
-            )
-        raise HTTPException(
-            402,
-            f"You've reached this month's free plan limit ({e.limit}/month) for this - it resets next month, "
-            "or upgrade to Premium for unlimited use.",
-        )
+        raise HTTPException(503 if e.window == "outage" else 402, entitlements.message(e)) from e
+
+
+def _require(user_id: str):
+    try:
+        entitlements.require(user_id)
+    except entitlements.LimitExceeded as e:
+        raise HTTPException(402, entitlements.message(e)) from e
 
 
 def _about_people(user_id: str, query: str) -> list:
@@ -58,24 +57,19 @@ def _about_people(user_id: str, query: str) -> list:
 
 def _answer(user_id: str, query: str) -> str:
     about = _about_people(user_id, query)
-    query_embedding = embeddings.compute_embedding(query, input_type="search_query")
-    if query_embedding is None:
-        # The embedding service (Cohere) could not be reached or is rate limited, so
-        # "search by meaning" is out for this question. Words still work: the search
-        # index scores by keywords on its own when it has no vector.
-        try:
-            hits = search_index.search(user_id, query, kinds=["note"], k=5)
-        except Exception:
-            hits = []
-        if not hits and not about:
+    # One index for both ways of answering, so a note is embedded once. It searches by meaning and by words; when the
+    # embedding service can't be reached, words alone still work.
+    try:
+        hits = search_index.search(user_id, query, kinds=["note"], k=5)
+    except Exception as e:
+        print(f"[warn] note search failed: {type(e).__name__}")
+        hits = None
+    if not hits and not about:
+        if hits is None or embeddings.compute_embedding(query, input_type="search_query") is None:
             return ("I couldn't search your notes by meaning just now - the search service didn't respond "
                     "(it may be rate limited), and a word search found nothing. Please try again in a minute.")
-        selected = db.get_interactions_by_ids(user_id, [h["entity_id"] for h in hits])
-    else:
-        matches = db.search_interactions_by_embedding(user_id, query_embedding, top_k=5)
-        if not matches and not about:
-            return "I couldn't find anything matching that."
-        selected = db.get_interactions_by_ids(user_id, [m["id"] for m in matches])
+        return "I couldn't find anything matching that."
+    selected = db.get_interactions_by_ids(user_id, [h["entity_id"] for h in hits or []])
     return retrieval.synthesize_answer(query, retrieval.attach_tasks(user_id, selected), about)
 
 
@@ -88,7 +82,8 @@ def _ask_core(user_id: str, body: AskRequest, enforce: bool = True) -> dict:
     if enforce:  # chat.py's agent path already counted this question
         _enforce(user_id, "ai_questions_asked")
     try:
-        answer = _answer(user_id, body.query)
+        with privacy.for_ai(user_id):
+            answer = _answer(user_id, body.query)
     except Exception as e:
         raise HTTPException(500, f"Something went wrong while looking that up: {e}")
     return {"status": "answered", "answer": answer}
@@ -98,6 +93,7 @@ def _ask_core(user_id: str, body: AskRequest, enforce: bool = True) -> dict:
 def ask(body: AskRequest, user_id: str = Depends(get_current_user_id)):
     # Only this route's own moderation check - api/routers/chat.py calls
     # _ask_core directly and has already run its own before getting here.
+    _require(user_id)
     result = moderation.check(body.query)
     if not result["safe"]:
         if result.get("unavailable"):

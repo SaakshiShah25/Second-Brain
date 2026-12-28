@@ -6,7 +6,7 @@ Response bodies mostly pass through the plain dicts db.py already returns
 need real validation here.
 """
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -48,6 +48,8 @@ class ChatRequest(BaseModel):
     # The category the user picked for THIS note in the input bar. When set it is
     # used as-is instead of the model's guess; null/absent means "decide for me".
     initiative_id: Optional[int] = None
+    # Asked or said inside a space (its own chat): what is saved goes there, and a question looks there first.
+    space_id: Optional[int] = None
     # "Save it as a note instead" after the app mistook a to-do for a request to the assistant:
     # skips intent classification and logs the text as a note (moderation still applies).
     as_note: bool = False
@@ -86,6 +88,7 @@ class TaskStatusUpdate(BaseModel):
     remind_on: Optional[str] = Field(None, max_length=10)      # YYYY-MM-DD, null clears the reminder
     remind_time: Optional[str] = Field(None, max_length=8)     # HH:MM that day; null = the default, 9 AM (needs migration 41)
     remind_before: Optional[int] = None                         # minutes before the due time to remind; null clears it (needs migration 45)
+    remind_email: Optional[bool] = None                         # the reminder also goes out by email (needs migration 66)
     initiative_id: Optional[int] = None                         # move the task to another category; null = Others
     # Lists and repeats (needs scripts/migration_40_lists.sql).
     list_id: Optional[int] = None                          # null = the main Tasks list
@@ -147,6 +150,12 @@ class UserPreferenceUpdate(BaseModel):
     usage_mode: Optional[str] = None                    # 'work' | 'personal' | 'both'
 
 
+class EmailPrefUpdate(BaseModel):
+    morning_on: Optional[bool] = None
+    morning_time: Optional[str] = Field(None, max_length=8)
+    timezone: Optional[str] = Field(None, max_length=64)
+
+
 class PersonCreate(BaseModel):
     name: str = Field(..., max_length=60)
     relation: str = Field("", max_length=40)
@@ -166,6 +175,10 @@ class PersonFactCreate(BaseModel):
 class PersonFactEdit(BaseModel):
     text: Optional[str] = Field(None, max_length=200)
     since: Optional[str] = Field(None, max_length=10)    # YYYY-MM-DD; "" = back to the day it was noted
+
+
+class PersonAsk(BaseModel):
+    question: str = Field(..., min_length=2, max_length=300)
 
 
 class PersonMerge(BaseModel):
@@ -190,3 +203,14 @@ class InitiativeCreate(BaseModel):
 class InitiativeUpdate(BaseModel):
     name: Optional[str] = None
     color: Optional[str] = None
+    privacy: Optional[Literal["smart", "private"]] = None      # privacy.py
+
+
+class ConnectionChoice(BaseModel):
+    """What a connected app may see and do (connections.py). Only what is sent changes."""
+    all_spaces: Optional[bool] = None
+    spaces: Optional[list[int]] = Field(None, max_length=500)
+    others: Optional[bool] = None
+    can_write: Optional[bool] = None
+    documents: Optional[bool] = None
+    paused: Optional[bool] = None

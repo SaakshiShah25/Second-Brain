@@ -28,14 +28,20 @@ from groq import RateLimitError
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+import access
 import agent
+import boards
 import commands
 import db
+import documents
 import intent
+import links
 import llm_budget
 import observability
 import moderation
 import people
+import privacy
+import quick_answers
 import text_utils
 from timing import step
 from api.auth import get_current_user_id
@@ -86,6 +92,99 @@ def _route_without_model(body: ChatRequest, user_id: Optional[str] = None) -> Op
     return None
 
 
+def _quick_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """"When is Mom's birthday?" is looked up, not thought about: no AI is asked anything, so there is nothing to safety-check,
+    classify or count towards the day's questions. None when it isn't that plain (quick_answers.py)."""
+    if body.as_note or body.save_only:
+        return None
+    found = quick_answers.answer(user_id, body.text, space_id=body.space_id)
+    if not found:
+        return None
+    observability.record("usage", "question_no_ai")
+    return {"intent": "ask", "status": "answered", **found}
+
+
+def _log_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """"Dad's BP 130/85" goes straight onto that card (boards.read_log): no AI, no note."""
+    if body.as_note:
+        return None
+    try:
+        done = boards.log_from_text(user_id, body.text, body.space_id)
+    except Exception as e:  # noqa: BLE001 - then it is an ordinary message
+        print(f"[warn] couldn't read as a log: {type(e).__name__}")
+        return None
+    if not done:
+        return None
+    return {"intent": "command", "status": "answered", "changed": ["boards"], "space_id": done["card"].get("initiative_id"), "list_name": None,
+            "answer": done["text"], "logged": {"log_id": done["log_id"], "card": done["card"]["title"]}}
+
+
+def _document_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """"My passport and my mom's PAN card" brings up the files themselves (documents.request), by rules."""
+    if body.as_note or body.save_only:
+        return None
+    try:
+        found = documents.request(user_id, body.text)
+    except Exception as e:  # noqa: BLE001 - then it is an ordinary message
+        print(f"[warn] couldn't look for documents: {type(e).__name__}")
+        return None
+    return {"intent": "ask", "status": "answered", "answer": found.pop("answer"), "sources": [], "documents": found} if found else None
+
+
+def _link_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """A pasted link, with or without a few words, goes on its list (links.save)."""
+    if body.as_note or not links.is_link_message(body.text) or not db.links_supported():
+        return None
+    try:
+        done = links.save(user_id, body.text, body.initiative_id or body.space_id)
+    except Exception as e:  # noqa: BLE001 - then it is saved as an ordinary note
+        print(f"[warn] couldn't save the link: {type(e).__name__}")
+        return None
+    if not done:
+        return None
+    said = links.saved_reply(done)
+    return {"intent": "command", "status": "answered", "changed": ["lists"], "answer": said["answer"], "link": {**said["link"], "known": done["known"]},
+            "space_id": done["task"].get("initiative_id"), "list_name": done["list"]}
+
+
+def _without_ai(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """What rules can do on their own, before any model is asked anything. `private` marks a reply that shows something out of a
+    private space: the app leaves it out of the conversation it sends along with the next question."""
+    closed = db.get_private_spaces(user_id)
+    for attempt in (_link_reply, _document_reply, _quick_reply, _log_reply):
+        if done := attempt(user_id, body):
+            return {**done, "private": True} if closed and _shows_private(user_id, body, attempt, done, closed) else done
+    return _private_reply(user_id, body) if closed else None
+
+
+def _shows_private(user_id: str, body: ChatRequest, attempt, done: dict, closed) -> bool:
+    if done["intent"] == "command":            # a link or a reading was saved: where?
+        return done.get("space_id") in closed
+    with privacy.for_ai(user_id):
+        open_ = attempt(user_id, body)
+    return open_ is None or open_.get("answer") != done["answer"] or open_.get("documents") != done.get("documents")
+
+
+def _private_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
+    """A message for a private space: saved, carried out or looked up here, by rules. No AI is asked anything."""
+    space_id = privacy.space_for(user_id, body.text, body.initiative_id or body.space_id)
+    if space_id is None:
+        return None
+    with access.no_ai():
+        if not body.as_note:
+            cmd = commands.parse(body.text)
+            if cmd and not (done := _run_command(user_id, cmd, space_id)).get("fallthrough"):
+                if then := cmd.get("then"):
+                    done["capture"] = capture_router.save_by_rules(user_id, then, space_id)
+                return {**done, "private": True}
+            if privacy.is_question(body.text):
+                if body.save_only:
+                    return _question_here_reply()
+                found = privacy.look_up(user_id, space_id, body.text)
+                return {"intent": "ask", "status": "answered", "answer": found["answer"], "sources": [], "private": True}
+        return {"intent": "capture", **capture_router.save_by_rules(user_id, body.text, space_id), "private": True}
+
+
 def _smalltalk_reply(text: str) -> dict:
     return {"intent": "blocked", "status": "answered", "reason": "smalltalk", "answer": text}
 
@@ -134,6 +233,10 @@ def _run_command(user_id: str, cmd: dict, picked_space_id) -> dict:
                 return reply
             names = ", ".join(f"**{s['name']}**" for s in spaces) or "none yet"
             reply["answer"] = f"I don't have a space called “{cmd['name']}”. Your spaces: {names}."
+            return reply
+        if privacy.is_private(user_id, space["id"]):
+            reply["answer"] = (f"**{space['name']}** is Private. Delete it on the Spaces page: there you choose whether what is in it is deleted too, "
+                               "or moved to Others, where AI may read it.")
             return reply
         # Never deleted from a sentence: the person is asked, and the app deletes only when they say yes.
         reply.update(
@@ -195,7 +298,7 @@ def _run_command(user_id: str, cmd: dict, picked_space_id) -> dict:
 async def _handle_command(user_id: str, body: ChatRequest, request: Request, cmd: dict, on_stage=None) -> dict:
     """Runs a command, then - for "create a reading list in Personal and add Dune" - captures the rest of the message
     as usual, into the list that was just made (and its space)."""
-    result = await run_in_threadpool(_run_command, user_id, cmd, body.initiative_id)
+    result = await run_in_threadpool(_run_command, user_id, cmd, body.initiative_id or body.space_id)
     if body.save_only and result.get("confirm"):
         # The Today box only saves: the confirmation for deleting a space lives in the Home chat.
         return {"intent": "blocked", "status": "answered", "reason": "out_of_scope",
@@ -222,6 +325,9 @@ async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_c
     # A greeting is not a note ("Hi ssup" used to be saved under Others): answered at once, nothing saved, no model called.
     if not body.as_note and (hello := intent.smalltalk_reply(body.text)):
         return _smalltalk_reply(hello)
+    if quick := await run_in_threadpool(_without_ai, user_id, body):
+        return quick
+    await run_in_threadpool(capture_router.stop_if_used_up, user_id, body.text)
     with step("moderation"):
         moderation_result = await run_in_threadpool(moderation.check, body.text)
     if not moderation_result["safe"]:
@@ -257,7 +363,7 @@ async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_c
         # bool kwarg on the route function instead.
         with step("capture_total"):
             result = await capture_router._capture_text_core(user_id, body.text, body.geo_lat, body.geo_lng, request,
-                                                             initiative_id=body.initiative_id)
+                                                             initiative_id=body.initiative_id or body.space_id)
         print(f"[timing] chat_total: {time.perf_counter() - t_start:.2f}s")
         return {"intent": "capture", **result}
 
@@ -276,16 +382,26 @@ def _answer_question(user_id: str, body: ChatRequest, on_stage=None) -> dict:
     fixed pipeline answers instead - a question always gets an answer.
     _ask_core, not the ask() route: moderation already ran on this text."""
     ask_router._enforce(user_id, "ai_questions_asked")
-    try:
-        with step("agent"):
-            return agent.run(user_id, body.text, body.history, on_stage)
-    except HTTPException:
-        raise
-    except Exception as e:
-        print(f"[warn] retrieval agent failed, using fixed pipeline: {e}")
-        if on_stage:
-            on_stage("thinking")
-        return ask_router._ask_core(user_id, AskRequest(query=body.text, history=body.history), enforce=False)
+    with privacy.for_ai(user_id) as seen:
+        try:
+            with step("agent"):
+                out = agent.run(user_id, body.text, body.history, on_stage, body.space_id)
+        except HTTPException:
+            raise
+        except Exception as e:
+            print(f"[warn] retrieval agent failed, using fixed pipeline: {e}")
+            if on_stage:
+                on_stage("thinking")
+            out = ask_router._ask_core(user_id, AskRequest(query=body.text, history=body.history), enforce=False)
+    return {**out, **_private_matches(user_id, body.text, seen)}
+
+
+def _private_matches(user_id: str, question: str, seen: access.Pass) -> dict:
+    """What the private spaces have with those words. The AI never saw it: the app shows it under the answer, as it was written. A
+    connected app is not told (its own limits leave the private spaces out altogether)."""
+    closed = db.get_private_spaces(user_id) if not access.limited() and seen.limited else ()
+    found = privacy.find(user_id, question, closed, k=3) if closed else []
+    return {"private_matches": found} if found else {}
 
 
 def _sse(event: str, data) -> str:
@@ -309,7 +425,11 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
         if not body.as_note and (hello := intent.smalltalk_reply(body.text)):
             await queue.put(("result", _smalltalk_reply(hello)))
             return
+        if quick := await run_in_threadpool(_without_ai, user_id, body):
+            await queue.put(("result", quick))
+            return
         await push_stage("moderating")
+        await run_in_threadpool(capture_router.stop_if_used_up, user_id, body.text)
         moderation_result = await run_in_threadpool(moderation.check, body.text)
         if not moderation_result["safe"]:
             await queue.put(("result", _blocked_reply(moderation_result)))
@@ -344,7 +464,7 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
 
             result = await capture_router._capture_text_core(
                 user_id, body.text, body.geo_lat, body.geo_lng, request, on_stage=on_stage,
-                initiative_id=body.initiative_id,
+                initiative_id=body.initiative_id or body.space_id,
             )
             await queue.put(("result", {"intent": "capture", **result}))
             return

@@ -5,6 +5,7 @@ import { INVITE_ONLY_EVENT, WAITLIST_EVENT } from '../api/client'
 import Button from '../components/Button'
 import LoadingScreen from '../components/LoadingScreen'
 import LandingPage from '../pages/LandingPage'
+import { keepInvite, pendingInvite } from '../lib/pendingInvite'
 import { useAuth } from './AuthContext'
 
 // Shown when the signed-in account isn't on the invite list (the backend
@@ -82,6 +83,7 @@ export default function RequireAuth() {
     // A first-time visitor to the home address sees what MyConfía is; the installed app goes straight to sign-in.
     if (location.pathname === '/' && !isInstalledApp()) return <LandingPage />
     // Coming back from signing in: "Connect to Claude" needs the person to land on the approval page again.
+    if (location.pathname === '/join') keepInvite(location.hash)
     if (location.pathname === '/connect-claude') {
       try {
         sessionStorage.setItem('confia.returnTo', location.pathname + location.search)
@@ -113,5 +115,8 @@ export default function RequireAuth() {
       />
     )
   }
+  // Signed in now, wherever that landed them: on to the space they were invited to.
+  const invite = location.pathname === '/' ? pendingInvite() : null
+  if (invite) return <Navigate to={`/join${invite}`} replace />
   return <Outlet />
 }

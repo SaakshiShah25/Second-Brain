@@ -20,6 +20,10 @@ export const NOTHING_HEARD: VoiceProblem = {
   title: "We didn't catch that",
   detail: 'Nothing was heard, so nothing was saved. Speak a little closer to the mic, or type your note.',
 }
+const NO_VOICE_HERE: VoiceProblem = {
+  title: 'No voice in a Private space',
+  detail: 'An AI would have to listen to turn it into words. Type it instead.',
+}
 const NO_MICROPHONE: VoiceProblem = {
   title: "Can't use your microphone",
   detail: 'Allow microphone access for this app in your browser or phone settings, then try again.',
@@ -36,11 +40,14 @@ interface Options {
   onTranscript: (transcript: string) => void
   // True while the recording is being turned into text (the caller can lock its send button).
   onBusyChange?: (busy: boolean) => void
+  // Where the words will go. In a Private space nothing is recorded: an AI turns sound into words.
+  spaceId?: number | null
+  closed?: boolean
 }
 
 // Record, pause, resume, cancel and transcribe - the voice half of the composer, shared by the Home chat and the
 // Today box so both behave exactly the same.
-export function useVoiceInput({ setText, onTranscript, onBusyChange }: Options) {
+export function useVoiceInput({ setText, onTranscript, onBusyChange, spaceId, closed = false }: Options) {
   const [problem, setProblem] = useState<VoiceProblem | null>(null)
   const [isRecording, setIsRecording] = useState(false)
   const [isPaused, setIsPaused] = useState(false)
@@ -57,6 +64,7 @@ export function useVoiceInput({ setText, onTranscript, onBusyChange }: Options) 
 
   async function start() {
     if (startingRef.current) return
+    if (closed) return setProblem(NO_VOICE_HERE)
     startingRef.current = true
     try {
       await begin()
@@ -107,7 +115,7 @@ export function useVoiceInput({ setText, onTranscript, onBusyChange }: Options) 
       const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
       onBusyChange?.(true)
       try {
-        const { transcript } = await transcribe.mutateAsync(blob)
+        const { transcript } = await transcribe.mutateAsync({ blob, spaceId })
         onTranscript(transcript)
       } catch (err) {
         // The server found no speech in it (422): say so plainly, not as a failure.

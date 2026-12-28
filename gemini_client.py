@@ -23,6 +23,8 @@ import os
 
 import requests
 
+import access
+
 GEMINI_MODEL = "gemini-2.5-flash"
 GEMINI_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
 
@@ -41,6 +43,7 @@ def generate_json(system_prompt: str, user_content: str, temperature: float = 0.
     still does its own json.loads/validation, same as the Groq call it's
     standing in for. Raises requests.RequestException on failure; callers
     should only reach this after already checking available()."""
+    access.sending_to_ai()
     api_key = os.environ.get("GEMINI_API_KEY")
     resp = requests.post(
         GEMINI_URL,

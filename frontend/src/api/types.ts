@@ -1,3 +1,5 @@
+import type { DocumentAnswer, LinkCardData } from './documents'
+
 // Mirrors api/schemas.py + the response shapes of the FastAPI backend.
 
 export type TaskOwner = 'me' | 'them'
@@ -17,6 +19,16 @@ export interface ItemList {
 }
 
 // Every to-do and list entry is a Task (an "item").
+export interface TaskLink {
+  url: string
+  title: string
+  image: string | null
+  source: string | null
+  kind: 'watch' | 'read' | 'listen' | 'buy' | 'visit'
+  minutes: number | null
+  by: string | null
+}
+
 export interface Task {
   id: number
   interaction_id: number | null // the note it came from; null for an item captured on its own
@@ -30,12 +42,19 @@ export interface Task {
   remind_on?: string | null // the day (YYYY-MM-DD) to get a push about this task
   remind_time?: string | null // HH:MM(:SS) that day; null = 9 AM (needs migration 41)
   remind_before?: number | null // minutes before the due time to be reminded (needs migration 45)
+  remind_email?: boolean // the reminder also goes out by email (needs migration 66)
   initiative_id?: number | null // the task's own category (it can be moved without moving its note); null = Others
   // The next four exist once scripts/migration_40_lists.sql has run.
   list_id?: number | null
   item_list?: { id: number; name: string; emoji: string | null } | null
   repeat?: Repeat | null
   detail?: string | null
+  // A saved link (needs migration 57).
+  link?: TaskLink | null
+  // In a space shared with others (api/sharing.ts): who added it, and who it was given to. Empty = you.
+  added_by_name?: string
+  assignee?: string | null
+  assignee_name?: string
   created_at: string
   interaction?: {
     id: number
@@ -65,7 +84,17 @@ export interface Initiative {
   id: number
   name: string
   color: string | null
+  privacy?: 'smart' | 'private' // private: no AI reads it. Absent until migration 63
   created_at: string
+}
+
+// Something in a Private space that has the words of a question.
+export interface PrivateMatch {
+  kind: 'note' | 'task' | 'document'
+  id: number
+  text: string
+  date: string | null
+  space_id: number
 }
 
 export interface Interaction {
@@ -73,6 +102,7 @@ export interface Interaction {
   initiative_id: number | null // which user-managed initiative this note belongs to, if any - null = Uncategorized
   initiative?: { id: number; name: string; color: string | null } | null
   raw_text: string
+  added_by_name?: string // written by someone the space is shared with
   date: string | null
   location: string | null
   summary: string
@@ -199,8 +229,44 @@ export interface PersonFact {
   task_id: number | null // a birthday or anniversary: its yearly reminder
 }
 
+// Something dated coming up with a person in the next 30 days (people_brief.upcoming): a birthday, a to-do, a trip they are on.
+export interface PersonUpcoming {
+  kind: 'date' | 'todo' | 'away'
+  label: string
+  date: string
+  in_days: number
+  task_id: number | null
+}
+
+// The newest note that has something about a person, and the lines of it that are about them.
+export interface LastConversation {
+  found: boolean
+  note_id?: number
+  date?: string | null
+  days_ago?: number | null
+  space?: string
+  initiative_id?: number | null
+  lines?: string[]
+}
+
+// "Before you meet": a few sentences and points written from what is saved.
+export interface PersonBrief {
+  empty: boolean
+  cached: boolean
+  summary: string
+  points: string[]
+}
+
+export interface PersonAnswer {
+  answered: boolean
+  answer: string
+  sources: AnswerSource[]
+}
+
 export interface PersonProfile {
   person: PersonRow
+  upcoming: PersonUpcoming[]
+  meetings: { id: number; title: string; date: string; place: string | null; summary: string }[]
   facts: PersonFact[]
   history: PersonFact[] // what was true before: a job that was replaced, something that ended
   dates: { task_id: number | null; from_fact?: boolean; description: string; date: string | null }[]
@@ -232,7 +298,7 @@ export type CaptureResult = CaptureSavedResult
 // One item the answer relied on (agent.py) - shown as a tappable chip.
 export interface AnswerSource {
   ref: string
-  kind: 'note' | 'task' | 'person'
+  kind: 'note' | 'task' | 'person' | 'document'
   id: number
   title: string
   date: string | null
@@ -268,6 +334,13 @@ export interface ChatMessage {
   // A question the app is waiting on before doing something it can't take back ("Delete the space Work?") - shown as
   // Yes / No buttons under the message until answered.
   confirm?: ConfirmDelete
+  // Files that were asked for, and a link that was just saved.
+  documents?: DocumentAnswer
+  link?: LinkCardData
+  // Shows something out of a Private space: never sent along with the next question (the conversation goes to the AI).
+  private?: boolean
+  waiting?: string // written with no internet: the id of the queued message (lib/outbox.ts)
+  privateMatches?: PrivateMatch[]
 }
 
 export interface ConfirmDelete {
@@ -283,8 +356,8 @@ export interface ConfirmDelete {
 // question about the user's own data) - see api/routers/chat.py's
 // docstring.
 
-export type ChatCaptureResult = { intent: 'capture' } & CaptureResult
-export type ChatAskResult = { intent: 'ask' } & AskResult
+export type ChatCaptureResult = { intent: 'capture'; private?: boolean } & CaptureResult
+export type ChatAskResult = { intent: 'ask'; documents?: DocumentAnswer; private?: boolean; private_matches?: PrivateMatch[] } & AskResult
 export interface ChatBlockedResult {
   intent: 'blocked'
   status: 'answered'
@@ -297,9 +370,11 @@ export interface ChatCommandResult {
   intent: 'command'
   status: 'answered'
   answer: string
-  changed: ('lists' | 'initiatives')[]
+  private?: boolean
+  changed: ('lists' | 'initiatives' | 'boards')[]
   capture?: CaptureSavedResult
   confirm?: ConfirmDelete
+  link?: LinkCardData
 }
 export type ChatResult = ChatCaptureResult | ChatAskResult | ChatBlockedResult | ChatCommandResult
 
@@ -308,6 +383,12 @@ export type ChatResult = ChatCaptureResult | ChatAskResult | ChatBlockedResult |
 export type Theme = 'dark' | 'light'
 export type FontSize = 'small' | 'default' | 'large'
 export type UsageMode = 'work' | 'personal' | 'both'
+
+export interface EmailChoice {
+  morning_on: boolean
+  morning_time: string
+  timezone: string | null // where the person is; null = never told
+}
 
 export interface UserPreference {
   user_id: string
@@ -319,5 +400,7 @@ export interface UserPreference {
   // entirely (undefined) until schema.sql section 25 is applied - the
   // feature stays dormant then; see lib/usageMode.ts.
   usage_mode?: UsageMode | null
+  offline?: boolean // the server takes changes made with no internet (only GET /api/settings says so)
+  email?: EmailChoice | null // null: this server can't send emails
   updated_at: string
 }

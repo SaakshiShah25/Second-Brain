@@ -16,15 +16,17 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from groq import RateLimitError
 from starlette.concurrency import run_in_threadpool
 
+import access
+import commands
 import db
 import observability
-import embeddings
 import entitlements
 import extraction
 import google_maps
 import llm_budget
 import moderation
 import people
+import privacy
 import search_index
 import text_utils
 import voice
@@ -32,7 +34,7 @@ from timing import step
 from api.auth import get_current_user_id
 
 from api.schemas import CaptureRequest
-from date_utils import first_occurrence, normalize_repeat, resolve_relative_phrase, to_valid_time
+from date_utils import day_written, first_occurrence, normalize_repeat, resolve_relative_phrase, to_valid_time
 
 router = APIRouter()
 
@@ -57,6 +59,17 @@ def _reject_if_unsafe(text: str) -> None:
         raise HTTPException(400, "This content can't be logged - it looks unsafe or attempts to manipulate the assistant.")
 
 
+def stop_if_used_up(user_id: str, text: str) -> None:
+    """Before any AI looks at a message: is there allowance left? "Add milk to my groceries" and "create a list" need none,
+    so they always go through."""
+    try:
+        entitlements.require(user_id)
+    except entitlements.LimitExceeded as e:
+        if commands.parse(text) or extraction.quick_extract(text, _list_names(user_id)):
+            return
+        raise HTTPException(402, entitlements.message(e)) from e
+
+
 def _enforce(user_id: str, resource: str):
     """Raises a 402 with an upgrade-shaped message if this free-tier
     account has hit its monthly cap for `resource` - called right before
@@ -68,24 +81,14 @@ def _enforce(user_id: str, resource: str):
     try:
         entitlements.check_and_increment(user_id, resource)
     except entitlements.LimitExceeded as e:
-        if e.window == "day":
-            raise HTTPException(
-                402,
-                f"You've used today's free allowance ({e.limit} a day for this). It starts over tomorrow morning - to-dos and "
-                "list items you add by hand are always unlimited.",
-            )
-        raise HTTPException(
-            402,
-            f"You've reached this month's free plan limit ({e.limit}/month) for this - it resets next month, "
-            "or upgrade to Premium for unlimited use.",
-        )
+        raise HTTPException(503 if e.window == "outage" else 402, entitlements.message(e)) from e
 
 
 # ---------- Shared capture tail (mirrors chat_view.py) ----------
 
 def _resolve_interaction_date(extracted: dict):
     raw_date = extracted.get("date_mentioned")
-    resolved = resolve_relative_phrase(raw_date) or date.today().isoformat()
+    resolved = resolve_relative_phrase(raw_date) or day_written().isoformat()
     warning = None
     if raw_date and not resolve_relative_phrase(raw_date):
         warning = f"note: extracted date '{raw_date}' wasn't understood, used {resolved} instead"
@@ -239,7 +242,7 @@ def _finish_capture_storage(user_id: str, raw_text: str, extracted: dict, intera
                              initiative_id: Optional[int] = None,
                              geo_lat: Optional[float] = None, geo_lng: Optional[float] = None,
                              geo_address: Optional[str] = None, maps_url: Optional[str] = None,
-                             embedding=None, batch: Optional[str] = None,
+                             batch: Optional[str] = None,
                              source_id: Optional[int] = None, save_note: bool = True,
                              lists: Optional[_ListResolver] = None) -> dict:
     """Saves ONE initiative's share of a logged message as its own note (with its own items) and returns what to
@@ -273,7 +276,6 @@ def _finish_capture_storage(user_id: str, raw_text: str, extracted: dict, intera
             location=extracted.get("location"),
             summary=summary,
             topics=extracted.get("topics", []),
-            embedding=embedding,
             geo_lat=geo_lat,
             geo_lng=geo_lng,
             geo_address=geo_address,
@@ -295,7 +297,7 @@ def _finish_capture_storage(user_id: str, raw_text: str, extracted: dict, intera
         due_date = resolve_relative_phrase(raw_due_date)
         due_time = to_valid_time(item.get("due_time"))
         if (due_time or repeat) and not due_date:
-            due_date = date.today().isoformat()  # "finish it by 7pm" / "every night" with no day starts today
+            due_date = day_written().isoformat()  # "finish it by 7pm" / "every night" with no day starts today
         if raw_due_date and not resolve_relative_phrase(raw_due_date):
             skipped_due_dates.append({"description": task_desc, "raw_due_date": raw_due_date})
         if repeat:
@@ -361,6 +363,24 @@ def _list_names(user_id: str) -> list:
         return []
 
 
+def _names_for_ai(user_id: str) -> tuple:
+    """The spaces and lists the model may choose from: not even the name of a private one is sent."""
+    with privacy.for_ai(user_id):
+        return db.get_initiatives(user_id), _list_names(user_id)
+
+
+def save_by_rules(user_id: str, raw_text: str, space_id: int) -> dict:
+    """A message for a private space (privacy.py): list entries, to-dos and notes as the rules read them. No AI, so it isn't counted."""
+    with access.no_ai():
+        lists = db.get_lists(user_id)
+        extracted = privacy.read(raw_text, [r["name"] for r in lists if r.get("initiative_id") in (space_id, None)])
+        done = _process_extracted(user_id, raw_text, extracted, forced_initiative_id=space_id)
+        for part in done["parts"]:
+            people.link_known(user_id, raw_text, note_ids=[part["interaction_id"]] if part["interaction_id"] else [], task_ids=[t["id"] for t in part["tasks_created"]])
+    _record_outcome(user_id, True)
+    return done
+
+
 def _process_extracted(user_id: str, raw_text: str, extracted: dict,
                         geo_lat: Optional[float] = None, geo_lng: Optional[float] = None,
                         forced_initiative_id: Optional[int] = None, found_people: Optional[list] = None) -> dict:
@@ -394,11 +414,6 @@ def _process_extracted(user_id: str, raw_text: str, extracted: dict,
         maps_url = google_maps.build_maps_url(geo_lat, geo_lng)
         geo_address = google_maps.reverse_geocode(geo_lat, geo_lng)
 
-    # The original text is the same for every note of this message, so it is embedded once.
-    embedding = None
-    if keep_note:
-        with step("embedding"):
-            embedding = embeddings.compute_embedding((raw_text or "").strip())
     # A message that lands in several initiatives is saved once, with the original text on its first note; the other
     # notes only point at it (so deleting or editing the original reaches every initiative it touches).
     link = keep_note and len(groups) > 1 and db.source_links_supported()
@@ -436,7 +451,7 @@ def _process_extracted(user_id: str, raw_text: str, extracted: dict,
         saved.append(_finish_capture_storage(
             user_id, "" if follower else group["raw_text"], group, interaction_date, initiative_id=initiative_id,
             geo_lat=geo_lat, geo_lng=geo_lng, geo_address=geo_address, maps_url=maps_url,
-            embedding=None if follower else embedding, batch=batch,
+            batch=batch,
             source_id=saved[0]["interaction_id"] if follower else None,
             save_note=keep_note, lists=lists,
         ))
@@ -521,14 +536,11 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
     and "saving") rather than one per line above: the 2026-10 timing
     instrumentation showed extraction is essentially the entire duration of
     a slow capture, while entitlement-check/get_initiatives/
-    embeddings/db-writes are consistently sub-second - not worth
+    db-writes are consistently sub-second - not worth
     distinguishing to the user. The plain (non-streaming) capture_text route
     below never passes on_stage, so this is a no-op for every other caller."""
-    with step("enforce_entitlement"):
-        await run_in_threadpool(_enforce, user_id, "interactions_logged")
     with step("get_initiatives"):
-        initiatives = await run_in_threadpool(db.get_initiatives, user_id)
-        list_names = await run_in_threadpool(_list_names, user_id)
+        initiatives, list_names = await run_in_threadpool(_names_for_ai, user_id)
     initiative_names = [i["name"] for i in initiatives]
     # "@Work ..." - the space is already known, so the model is not asked to pick one (a shorter prompt).
     forced = next((i["name"] for i in initiatives if initiative_id is not None and i["id"] == initiative_id), None)
@@ -540,12 +552,15 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
             # An obvious list add ("add Dune to my reading list") is read in code - no LLM call.
             extracted = extraction.quick_extract(raw_text, list_names)
             if not extracted:
+                await run_in_threadpool(_enforce, user_id, "interactions_logged")
                 # Who is involved is read at the same time (a small model, only when someone might be), so it
                 # adds no waiting; it never raises.
                 extracted, found_people = await asyncio.gather(
                     run_in_threadpool(extraction.extract_info, raw_text, None,
                                       None if forced else initiative_names, list_names, forced),
                     run_in_threadpool(people.find, user_id, raw_text))
+    except HTTPException:
+        raise
     except RateLimitError:
         raise HTTPException(429, llm_budget.BUSY_MESSAGE)
     except Exception as e:
@@ -570,6 +585,9 @@ async def capture_text(body: CaptureRequest, request: Request, user_id: str = De
     # (which calls _capture_text_core directly, above) - this is this
     # route's one and only moderation check, not a second one layered on
     # top of chat.py's.
+    if space_id := await run_in_threadpool(privacy.space_for, user_id, body.raw_text, None):
+        return await run_in_threadpool(save_by_rules, user_id, body.raw_text, space_id)
+    await run_in_threadpool(stop_if_used_up, user_id, body.raw_text)
     await run_in_threadpool(_reject_if_unsafe, body.raw_text)
     return await _capture_text_core(user_id, body.raw_text, body.geo_lat, body.geo_lng, request)
 
@@ -601,10 +619,9 @@ async def capture_voice(
     # from Whisper), same as a typed capture would be.
     _enforce(user_id, "interactions_logged")
     try:
-        initiatives = db.get_initiatives(user_id)
+        initiatives, list_names = _names_for_ai(user_id)
         initiative_names = [i["name"] for i in initiatives]
         try:
-            list_names = _list_names(user_id)
             extracted = extraction.quick_extract(text, list_names)
             found_people = []
             if not extracted:

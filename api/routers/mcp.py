@@ -12,13 +12,15 @@ import json
 import time
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
+import connections
 import db
 import mcp_server
 import mcp_tokens as tokens
 from api.auth import allowed_now, get_current_user_id
-from api.routers.mcp_oauth import base_url
+from api.routers.mcp_oauth import _client_name, base_url
 
 router = APIRouter()
 
@@ -77,33 +79,40 @@ def is_revoked(claims: dict) -> bool:
 
 
 def _user_for(request: Request):
-    """(user_id, None) or (None, the 401/403 response)."""
+    """(user_id, connection, None) or (None, None, the 401/403 response). The connection says what may be seen (connections.py); it is None
+    for the person's own session, and before migration 60."""
     auth = request.headers.get("authorization", "")
     if not auth.lower().startswith("bearer "):
-        return None, _unauthorized(request, bad_token=False)
+        return None, None, _unauthorized(request, bad_token=False)
     token = auth[7:].strip()
     claims = tokens.verify(token, "mcp-access")
     if claims:
         if claims.get("aud") != f"{base_url(request)}/mcp":
-            return None, _unauthorized(request, bad_token=True)  # a token meant for some other server
+            return None, None, _unauthorized(request, bad_token=True)  # a token meant for some other server
         if is_revoked(claims):
-            return None, _unauthorized(request, bad_token=True)  # the person disconnected Claude
+            return None, None, _unauthorized(request, bad_token=True)  # the person disconnected Claude
         if not _still_invited(claims["sub"]):
-            return None, JSONResponse({"error": "forbidden", "error_description": "This account isn't on the MyConfía invite list."}, status_code=403)
-        return claims["sub"], None
+            return None, None, JSONResponse({"error": "forbidden", "error_description": "This account isn't on the MyConfía invite list."}, status_code=403)
+        try:
+            connection = connections.for_token(claims, _client_name(claims))
+        except connections.Unavailable:
+            return None, None, JSONResponse({"error": "unavailable", "error_description": "MyConfía couldn't check what this connection may see. Please try again."}, status_code=503)
+        if connections.is_revoked(connection, claims):
+            return None, None, _unauthorized(request, bad_token=True)  # this one was disconnected
+        return claims["sub"], connection, None
     try:  # a plain MyConfía session token
-        return get_current_user_id(f"Bearer {token}"), None
+        return get_current_user_id(f"Bearer {token}"), None, None
     except HTTPException as e:
         if e.status_code == 401:
-            return None, _unauthorized(request, bad_token=True)
-        return None, JSONResponse({"error": "forbidden" if e.status_code == 403 else "unavailable", "error_description": str(e.detail)}, status_code=e.status_code)
+            return None, None, _unauthorized(request, bad_token=True)
+        return None, None, JSONResponse({"error": "forbidden" if e.status_code == 403 else "unavailable", "error_description": str(e.detail)}, status_code=e.status_code)
 
 
 @router.post("")
 async def mcp_post(request: Request):
     if not tokens.enabled():
         raise HTTPException(404, "Claude connection isn't set up on this server.")
-    user_id, problem = _user_for(request)
+    user_id, connection, problem = await run_in_threadpool(_user_for, request)
     if problem is not None:
         return problem
     raw = await request.body()
@@ -114,9 +123,9 @@ async def mcp_post(request: Request):
     except ValueError:
         return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status_code=400)
     if isinstance(payload, list):  # a batch
-        answers = [a for a in [await mcp_server.handle(m, user_id) for m in payload[:20]] if a is not None]
+        answers = [a for a in [await mcp_server.handle(m, user_id, connection) for m in payload[:20]] if a is not None]
         return JSONResponse(answers) if answers else Response(status_code=202)
-    answer = await mcp_server.handle(payload, user_id)
+    answer = await mcp_server.handle(payload, user_id, connection)
     return JSONResponse(answer) if answer is not None else Response(status_code=202)
 
 

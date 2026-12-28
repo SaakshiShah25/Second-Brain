@@ -317,7 +317,10 @@ export default function LandingPage() {
       <footer className="border-t border-border">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-5 py-8 text-sm text-text-muted">
           <span className="flex items-center gap-2 font-semibold text-text"><ConfiaLogo size={20} className="text-text" /> MyConfía</span>
+          <Link to="/pricing" className="hover:text-text">Pricing</Link>
           <Link to="/privacy" className="hover:text-text">Privacy</Link>
+          <Link to="/refunds" className="hover:text-text">Refunds</Link>
+          <Link to="/contact" className="hover:text-text">Contact</Link>
           <Link to="/account-deletion" className="hover:text-text">Delete your account</Link>
           <a href={LINKEDIN} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 hover:text-text"><LinkedInIcon size={15} /> LinkedIn</a>
           <Link to={session ? '/' : '/login'} className="ml-auto font-medium text-text">{session ? 'Open MyConfía' : 'Sign in'}</Link>

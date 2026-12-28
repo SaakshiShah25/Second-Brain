@@ -2,33 +2,65 @@ import { useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useNavigate } from 'react-router-dom'
-import { Flag, ListChecks, NotebookText, UserRound } from 'lucide-react'
+import { Check, FileText, Flag, ListChecks, NotebookText, UserRound } from 'lucide-react'
+import { useTasks, useUpdateTaskStatus } from '../../api/tasks'
 import type { AnswerSource, CaptureSavedResult, ChatMessage } from '../../api/types'
 import { friendlyDate } from '../../lib/dates'
 import CopyButton from '../CopyButton'
+import DocumentPicks from '../documents/DocumentPicks'
+import LinkCard from '../LinkCard'
 import { useOpenSpace } from '../../lib/useOpenSpace'
 import CaptureReply from './CaptureReply'
+import PrivateMatches from './PrivateMatches'
+import { useOutbox } from '../../lib/outbox'
 
-const SOURCE_ICON = { note: NotebookText, task: ListChecks, person: UserRound }
+const SOURCE_ICON = { note: NotebookText, task: ListChecks, person: UserRound, document: FileText }
 
 
 // Where a tap on a source chip goes: a list entry or a note opens in its own space (Lists / Notes part), where it is stored;
 // a to-do opens its sheet (Today), whichever space it is in.
-function Sources({ sources }: { sources: AnswerSource[] }) {
+export function Sources({ sources }: { sources: AnswerSource[] }) {
   const navigate = useNavigate()
   const openSpace = useOpenSpace()
   const go = (s: AnswerSource) => {
+    if (s.kind === 'document') return navigate(`/documents?open=${s.id}`)
     if (s.kind === 'person') return navigate(`/people/${s.id}`)
     if (s.kind === 'task' && s.in_list && s.space_id !== undefined) return openSpace(s.space_id ?? null, 'lists')
     if (s.kind === 'task') return navigate(`/today?open=${s.id}`)
     if (s.space_id !== undefined) return openSpace(s.space_id ?? null, 'notes')
     navigate('/notes')
   }
+  // A to-do in an answer can be ticked right here, without leaving the conversation.
+  const { data } = useTasks('all')
+  const setStatus = useUpdateTaskStatus()
+  const todo = (s: AnswerSource) => (s.kind === 'task' && !s.in_list ? data?.tasks.find((t) => t.id === s.id) : undefined)
   return (
     <div className="no-scrollbar -mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4">
       {sources.map((s) => {
         const Icon = SOURCE_ICON[s.kind] ?? NotebookText
         const label = s.kind === 'task' ? s.title.replace(/^Task · /, '') : s.title.replace(/^(Note|Follow-up) · /, '')
+        const task = todo(s)
+        if (task) {
+          const done = task.status === 'done'
+          return (
+            <span key={s.ref} className="flex h-9 max-w-72 flex-shrink-0 items-center rounded-full border border-border bg-bg-card pr-3 text-xs">
+              <button
+                type="button"
+                aria-label={done ? `${label}: done, tap to reopen` : `Mark ${label} done`}
+                disabled={setStatus.isPending}
+                onClick={() => setStatus.mutate({ taskId: task.id, status: done ? 'open' : 'done', repeats: !!task.repeat })}
+                className="pressable flex h-9 w-9 flex-shrink-0 items-center justify-center"
+              >
+                <span className={`flex h-[1.125rem] w-[1.125rem] items-center justify-center rounded-full border-[1.5px] ${done ? 'border-accent bg-accent text-accent-contrast' : 'border-text-faint'}`}>
+                  {done && <Check size={11} strokeWidth={3} />}
+                </span>
+              </button>
+              <button type="button" onClick={() => go(s)} className={`pressable min-w-0 truncate py-2 ${done ? 'text-text-faint line-through' : 'text-text-muted'}`}>
+                {label}
+              </button>
+            </span>
+          )
+        }
         return (
           <button
             key={s.ref}
@@ -75,6 +107,12 @@ function ConfirmButtons({ label, onConfirm, onDecline }: { label: string; onConf
   )
 }
 
+// Written with no internet and not sent yet. When it was taken off the queue ("Don't send"), it says that instead.
+function Waiting({ id }: { id: string }) {
+  const kept = useOutbox().some((o) => o.id === id)
+  return <p className="mt-1 mr-1 text-[0.75rem] text-text-faint">{kept ? 'On this phone. Sorted when you are back online.' : 'Not sent'}</p>
+}
+
 export default function ChatBubble({
   message,
   onSaveAsNote,
@@ -102,10 +140,11 @@ export default function ChatBubble({
     // No copy button on your own message - same as every mainstream chat
     // UI; you already have what you typed.
     return (
-      <div className="flex justify-end" style={{ animation: 'fade-in 0.2s ease-out' }}>
+      <div className="flex flex-col items-end" style={{ animation: 'fade-in 0.2s ease-out' }}>
         <div className="prose-chat max-w-[85%] rounded-[1.25rem] rounded-br-md bg-bg-hover px-4 py-2.5 text-[0.9375rem] leading-relaxed text-text">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
         </div>
+        {message.waiting && <Waiting id={message.waiting} />}
       </div>
     )
   }
@@ -133,7 +172,10 @@ export default function ChatBubble({
           Save it as a note instead
         </button>
       )}
+      {message.documents && message.documents.groups.length > 0 && <DocumentPicks groups={message.documents.groups} />}
+      {message.link && <LinkCard link={message.link} askWhy={!message.link.known} />}
       {message.sources && message.sources.length > 0 && <Sources sources={message.sources} />}
+      {message.privateMatches && message.privateMatches.length > 0 && <PrivateMatches found={message.privateMatches} />}
       {!message.status && (
         <div className="-ml-1.5 mt-1 flex items-center gap-1">
           <CopyButton text={message.content} source={bodyRef} />

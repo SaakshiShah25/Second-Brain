@@ -78,6 +78,12 @@ EXTRACTION = (
     _n(MINIMAX_NVIDIA),
     _n(KIMI_NVIDIA, timeout=50),
 )
+# A message of a sentence or two, read with a short prompt (extraction._SHORT_RULES): the small model first.
+SHORT_NOTE = (
+    _g(FAST_MODEL_NAME, 1800, reasoning_effort="low"),
+    _g(MODEL_NAME, 1800, 0.6, reasoning_effort="low"),
+    _n(QWEN_NVIDIA, timeout=12),
+)
 # Writing an answer from what the search found (also the fixed pipeline's answer step).
 ANSWER = (
     _g(MODEL_NAME, ANSWER_TOKENS, reasoning_effort="low"),

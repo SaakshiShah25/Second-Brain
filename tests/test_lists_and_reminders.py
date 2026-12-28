@@ -100,7 +100,6 @@ def _capture_db(saved):
 
 def _wire(cap, saved):
     cap.db = _capture_db(saved)
-    cap.embeddings = types.SimpleNamespace(compute_embedding=lambda text, **kw: saved.update(embedded=True) or [0.1])
     cap.search_index = types.SimpleNamespace(enqueue=lambda *a, **k: saved["indexed"].append(a[1:]))
 
 
@@ -118,7 +117,6 @@ def test_an_items_only_capture_saves_no_note_and_files_list_entries():
     out = cap._process_extracted("u", "add sapiens to my reading list ...", extracted)
     (part,) = out["parts"]   # one part: the items only, no note
     assert part["interaction_id"] is None and part["note_saved"] is False and "interaction" not in saved
-    assert "embedded" not in saved                           # no note -> no embedding call
     assert ("note", [7]) not in saved["indexed"]
     by_desc = {d: (i, kw) for i, d, kw in saved["tasks"]}
     assert all(i is None for i, _ in by_desc.values())

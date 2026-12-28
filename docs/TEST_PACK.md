@@ -193,6 +193,27 @@ If an answer invents details that aren't in your notes, that is a bug — please
 
 ---
 
+### Answers with no AI, family words and typos
+
+Log "Rekha is my mom's sister" and "Rekha's birthday is 4 March", then ask (each answers at once and uses no question of the day):
+- "When is my maasi's birthday?" -> Rekha, 4 March. "mummy ki behen ka birthday kab hai" -> the same.
+- "What's overdue?", "What's on my grocery list?" -> exactly what Today and the list show.
+- "What gift should I get for my maasi?" -> not a look-up: answered by the AI from what is saved, or says it isn't saved.
+- "Renew car insurance before 18 May" -> one to-do due the next 18 May, no note kept.
+
+### Boards, Home cards and You (needs `scripts/migration_56_boards.sql`)
+
+1. **Menu:** three places, Home, Spaces, You. No Today or People tab; `/today` still opens from "All to-dos" on Home, People from You.
+2. **Home cards:** with an overdue to-do, a card says "3 days overdue". **Done** ticks it, **Later** hides it until tomorrow. With a conversation on screen, "2 now" at the top opens the same cards.
+3. **Board:** open Family: cards for to-dos, birthdays, people, coming up, notes. Before migration 56 there is no "Add a card" or "Arrange".
+4. **Add a card:** type "a tracker for Dad's BP" -> preview -> Add. Tap it, log 130 and 85 twice: a line appears. Say "Dad BP 128/84" on Home: "Logged **Dad's BP**: 128/84 mmHg." and the card shows it. "What was Dad's BP?" must not log anything.
+5. **Water:** "8 glasses of water a day" -> + adds one; the bar fills. **Habit:** the tick counts today once only.
+6. **Arrange:** arrows move a card, the size button widens it, X removes it. Removing a card with entries asks first. Notes and to-dos are never deleted.
+7. **Space chat:** the box at the foot of Family opens Family's own conversation. "Buy a cake on Friday" lands in Family. Ask about something saved only in Work: it says it was found elsewhere. Home's conversation is untouched.
+8. **You -> What I remember:** facts by person; search; tap one -> Edit, Forget, or the note it came from.
+9. **A to-do under an answer** ("what's overdue?") can be ticked in the reply.
+10. **Round mic** on Spaces, You and People: opens Home already recording.
+
 ## 4. Screens and buttons to check
 
 - **Tasks tab:** one block per **initiative** (Work, Personal, Learning, Health, then Others) — never Overdue / Today / Next 7 days; nearest deadline first inside each, undated last; overdue dates in red; the initiative chips at the top focus one initiative; **I owe / Others owe** switch; tick a task → it moves to **Completed**. Tap a task → the **From a note** card, **Edit wording or deadline** (date and time), **Mark done**, **Actually, someone else owes this**. There is **no** morning brief and **no** calendar.
@@ -264,6 +285,11 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 - **Report a problem:** Settings → Help → **Send feedback → Report a problem**, or the **flag** under a reply (its category is pre-picked). Needs a category (optional) and a description. The box "Include this reply…" is **off** unless you tick it - nothing from your notes is attached otherwise.
 - **Admin → Feedback:** "When people are asked" explains the rule in words and says how many people have saved 5+ notes so far, how many rated and how many tapped "Not now" (this is why feedback is rare early on). Then the average rating out of 4 with a bar per face and **who gave each rating** listed under it (name and date), the common reasons, and **Comments and reports** - each written comment, reason or reported problem with who sent it, where, and **New / Seen / Fixed** buttons on reports. Feedback covers all time. A Poor rating or a report also emails the admin (throttled). Before the migration, the card says to run it.
 
+### Saved work survives a restart (needs `scripts/migration_55_jobs.sql`)
+
+1. Save a note, then restart the server straight away (Render > Manual Deploy > Restart).
+2. Ask about the note: it is found. In Supabase, the `job` table is empty again within a minute.
+
 ### People (needs `scripts/migration_52_people.sql`; the four fact kinds need `scripts/migration_54_person_facts.sql`)
 
 | Type this on Home | What should happen |
@@ -284,6 +310,18 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 
 How the answer is chosen is in `people_context.py` (the question's topic picks which facts, notes and to-dos are looked up; every
 part has a cap; the lines kept from a note are the ones that name the person).
+
+A person's page: Before you meet, Ask about, last conversation (people with at least one note and one dated item, e.g. Priya with a birthday in 10 days and a to-do due in 3):
+
+| Do this | What should happen |
+|---|---|
+| Open Priya's page | The top card **Before you meet** lists, highlighted, the birthday ("In 10 days") and the to-do ("In 3 days"); a date 40 days away is not listed. Tapping the to-do opens it |
+| Tap **Summarise** | A few sentences and up to five points about Priya, mentioning what is coming up; nothing that is not in her notes; button reads "Refresh" afterwards |
+| Tap **Refresh** straight away | Same text, no extra question used (check Admin > questions, or the free-tier count); after a new note about her, a fresh summary |
+| Someone added by hand, nothing noted | Summarise says nothing is saved yet, and uses no question |
+| Type `Does she have kids?` in **Ask about Priya** | One answer from her saved facts with her page/notes as chips; asking "what is Rohan's job?" there gives "I couldn't find that" (Rohan is not hers) |
+| Use up the day's questions, then Summarise or Ask | The same "You've used today's free allowance" message as chat |
+| People tab: tap the speech icon on Priya's row | A sheet: her newest note's date ("Today · today · Work"), the lines that name her only, and **See everything about Priya**; a person with no notes says no note has anything about them |
 
 Four kinds of fact (migration 54 run):
 
@@ -411,3 +449,96 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 
 - **Landing top (phone):** under the "Try it free" button there is only the seat line ("Limited free spots"); the "Free to start..." and "Your notes are encrypted..." lines are no longer there (the privacy statement is in the "Yours alone" tile further down).
 - **"Sorted into the right spaces" box (phone):** the four space panels have the same small margin on top, bottom and both sides, and the same gap between them.
+
+### Documents and links (needs migration 57)
+1. You → Documents → + → Choose files: pick a photo, type "my passport", leave **Just keep it locked** on, Save. Add a second one as "mom's PAN card". Both show with a small picture and a lock.
+2. On Home type "my passport and my mom's PAN card": exactly those two files come up, ticked. **Download ZIP** gives one file holding "Passport" and "Mom's PAN card". On a phone, **Share** opens the phone's share sheet with the files.
+3. Type "renew my passport": it is saved as a to-do, not treated as a request. Ask for something you don't have ("my visa"): it says so.
+4. Open the passport → pencil → set an expiry date 12 days away: Home shows "Expires in 12 days". Do the same on a file saved with **Read and file it**: a "Renew ..." to-do appears; change the date and the to-do moves; clear it and the to-do goes.
+5. Ask "when does my passport expire?": the date, at once.
+6. Documents → New checklist → Visa documents → Save: "1 of 8", and opening it shows what is missing.
+7. Settings → App lock: set a PIN. IDs and locked files show an icon instead of the picture, and opening, sharing or downloading one asks for the PIN (good for two minutes).
+8. Paste a YouTube link in the chat: it is saved to To watch with title and picture. Paste it again: "Already on To watch". Add "Rohan said watch this": the item says "from Rohan".
+9. Ask "I have 20 minutes, what should I watch?": only links that fit.
+10. Android, installed app: YouTube → Share → MyConfía: two taps, and the title and picture are there.
+11. Settings → delete account (test account only): the files in the storage bucket are gone too.
+
+### Plans and payments (needs migration 58, `PLANS_ON=1`, Razorpay test keys)
+1. With `PLANS_ON` unset nothing changes: no Plan row in You, and the daily allowances apply.
+2. You → Plan: the plan, one bar ("12% of this month's AI used. Starts over 1 Feb."), and storage. At 80% one quiet line appears, once a month.
+3. Use up the allowance, then send a message in chat: a sheet opens, the message goes back in the box. **Keep it as a plain note** saves it with no AI. **Pay** opens Razorpay; approve in test mode: "Confirming…", then the plan is on and the message is sent without retyping.
+4. Close the payment sheet instead of paying: nothing changes, and Pay opens the same payment again.
+5. Pro → Max: the first payment date is some days away (what was left of Pro, as free days), Max is on at once, and Pro is cancelled in Razorpay. Max → Pro: Max stays until its paid time ends.
+6. Cancel plan → Cancel plan: "Cancelled. Yours until …".
+7. In the Razorpay dashboard, fail a renewal: "Your bank tries again…"; after the last retry the account is on Free with nothing deleted.
+8. Resend a webhook from the dashboard: nothing changes the second time.
+9. Admin → Plans: give an email free access, with and without a last day: that account shows "Free access" within a minute and never sees the sheet.
+10. Delete an account with an active plan (test account only): the subscription is cancelled in Razorpay first.
+11. Signed out: `/pricing`, `/refunds` and `/contact` open.
+
+### Meetings (needs migrations 58 and 59)
+1. Home → + → Record a meeting: add Priya, type "Third Wave", Start. A red bar with a timer is on top of every page. Pause stops the timer; Go on continues it.
+2. Talk for more than two minutes, saying one clear promise of yours ("I, Asha, will send Priya the quote by Friday"), one of hers, and one that could be anybody's. Stop: "Saving…", then the page opens and fills in.
+3. The page: summary, Decided, You promised (each is a to-do with its date), They promised (Remind me to ask makes a to-do), Who promised this? (Me / Them), Learned. "Was this with …?" → Yes: the meeting shows on that person's page.
+4. While recording, close the tab and open the app again: "Your recording … was cut off" → Make the summary: at most the last few seconds are missing.
+5. Turn on flight mode while recording: it goes on, and says it is waiting. Turn it off: it sends by itself, once.
+6. Add a to-do "Call with Priya" for today, within two hours: its card on Home says when you last met and what you promised.
+7. Read the transcript → Delete transcript: the page stays. Delete meeting: its note and to-dos stay.
+8. Real phone: 45 minutes with the screen on; check the battery, and what happens when a call comes in (it stops, and the page is made from what was heard).
+
+### Connected apps, Google and email (needs migrations 60 and 61)
+
+1. Connect Claude (Settings shows the address). The page lists your spaces; Family, Health and Money start off, and so do “Everything in no space” and documents. Allow only Work.
+2. In Claude: “what’s in my Family space?” It says it can’t see it. “What’s due at Work?” works. Ask about someone who is only in a Family note: nothing comes back.
+3. Settings → Claude and ChatGPT → Claude → What it did: a line for each question, in plain words, with the refused one too.
+4. “What it may do”: switch Work off, Save, ask again in Claude: refused. Choose “Only read”: “add a to-do” is refused.
+5. Pause: every question is refused. Resume: works again. Disconnect: Claude has to sign in again.
+6. An app connected before migration 60: it still works, and after its next use it is listed as “Sees everything”. Narrow it.
+7. Google Calendar on: the next meeting of today is on Home with who is coming. “Record it” opens the meeting sheet with those people filled in. A declined, cancelled or all-day event never shows. Remove MyConfía at myaccount.google.com/permissions: Home still works, and Settings shows the calendar as off.
+8. Pick two files from Drive: both are in Documents. Open one. Delete it here: it is still in Drive.
+9. Forward an email with a PDF from the address you sign in with: it is in Documents within a minute. Forward one without a file: it is a note. Send one from another address: nothing is filed.
+
+### Shared spaces (needs migration 62; two accounts, best on two phones)
+
+1. Open a space → the person with a + → it says how many notes, to-dos and documents people will see. Make a link, send it to the second person.
+2. They open it signed out, sign up or sign in (try Google too), and land on “Join …?”, not on Home. Join. The same link opened by a third person says it has been used.
+3. On their Spaces page it is under “Shared with you”. They see only that space: no other spaces, no People, no locked document.
+4. They add a note and a to-do. You see both with their name. Ask your own chat “do I love tea?” after they wrote “I love tea”: it must say it was them.
+5. Give them a to-do with a time in five minutes (“Who does it”). The reminder rings on their phone, not on yours, and opens the space.
+6. In the space's ask box they ask about something that is only in another space of yours: it says it isn't in this space.
+7. Switch them to “Can look”: adding and ticking are gone. Remove them: the space says they aren't in it any more; what they added is still there with their name.
+8. They leave by themselves (the arrow at the top): same result.
+
+### Private spaces (needs migration 63)
+
+1. Open a space → the lock → Private. The page says "Private · no AI reads this", and its tile has a lock.
+2. Its box has no mic. Type "buy milk and eggs tomorrow at 6": two to-dos with the date and time. Type a longer thought: one note, word for word.
+3. Ask in it "what did I write about the doctor?": a list of what has those words, no written answer.
+4. On Home ask something that is only in the Private space: the answer doesn't know it, and "Also in your Private spaces, found by words" lists it. Ask a follow-up: it still doesn't know.
+5. On Home: "@Diary feeling low today": saved there. Pick the space with @: the mic goes away.
+6. A connected Claude: the space isn't in its list, and asking for it is refused.
+7. Delete the space: it asks whether to delete everything or move it to Others.
+
+### Offline (needs migration 65)
+
+1. Open the app with a connection and wait ten seconds. Switch on flight mode, close the app completely and open it again: it opens, with your notes and to-dos.
+2. Add a to-do with + in a space, tick another, change the date of a third, and write "dentist tomorrow at 5" on Home. All show at once; the line at the top counts what is waiting.
+3. Ask "what's due today?": answered from the phone, and it says no AI was asked.
+4. Flight mode off: the line goes, everything is there once (look on a second device), and the reply appears under your Home message.
+5. The same with a clash: offline, change the priority of a to-do; on a second device change the same to-do's priority to something else; go online. It says "1 change needs you" and shows both.
+6. Write something offline, wait past midnight, go online: "tomorrow" is counted from the day you wrote it.
+
+### Only on this phone
+
+1. Spaces → foot of the page → "New space only here". It warns that it is lost with the phone. Make "Diary".
+2. In flight mode: add a to-do with a date and a note, tick, change, search for a word. Close the app and open it again: all there.
+3. On a second device: it isn't there. "Ask" on Home about it: the answer doesn't know it.
+4. Backup: choose a password, keep the file. Delete the space, then Backup → "I have a backup file": a wrong password is refused, the right one brings it back.
+5. Sign out and in again: still there. Sign in as somebody else on the same phone: not there.
+
+### Reminders by email (needs migration 66 and Resend)
+
+1. Settings → Email: switch on the morning email, set it a few minutes ahead, with something due today: it comes once, to your sign-in address.
+2. A to-do with a time in five minutes: Due and reminder → "Also by email". The email comes at that time, with or without notifications on.
+3. The same in a Private space: the email says that something is there, not what.
+4. Switch it off: nothing more comes. A to-do given to somebody else doesn't offer it.

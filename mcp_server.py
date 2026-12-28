@@ -14,6 +14,10 @@ that view right in the conversation; any other client just reads the text.
 import json
 from typing import Optional
 
+from fastapi.concurrency import run_in_threadpool
+
+import access
+import connections
 import mcp_tools
 import mcp_ui
 
@@ -26,6 +30,8 @@ MAX_TEXT = 24_000
 INSTRUCTIONS = (
     "MyConfía is the person's second brain: notes, to-dos with due dates and reminders, grouped into spaces (like Work or "
     "Health) and lists. Everything here is THEIR data, so act only on what they ask.\n"
+    "- Start with get_my_context when knowing the person helps: a short profile, cheap to read.\n"
+    "- They choose which spaces you can see. If something isn't there, it may be in a space that is closed to you: say so, don't guess.\n"
     "- To see what's on, use show_today. To find things, use list_tasks, open_space, list_notes, or ask_confia for a question "
     "answered from their notes.\n"
     "- Save free-form text (a meeting, a plan) with capture; use add_task for one precise to-do.\n"
@@ -41,9 +47,12 @@ def _uri(view: str) -> str:
     return f"ui://confia/{view}"
 
 
-def tool_list() -> list:
+def tool_list(seen: access.Pass = access.EVERYTHING) -> list:
+    """The tools this connection can use: one that may only read isn't offered the ones that change things."""
     out = []
     for name, (title, description, schema, annotations, view, _fn) in mcp_tools.TOOLS.items():
+        if mcp_tools.closed(name, seen):
+            continue
         tool = {"name": name, "title": title, "description": description, "inputSchema": schema,
                 "annotations": {**annotations, "title": title}}
         if view:
@@ -74,7 +83,7 @@ def _tool_result(text: str, data: Optional[dict] = None, error: bool = False) ->
     return result
 
 
-async def handle(message: dict, user_id: str) -> Optional[dict]:
+async def handle(message: dict, user_id: str, connection: Optional[dict] = None) -> Optional[dict]:
     """One JSON-RPC message in, its answer out - or None for a notification (which has no answer)."""
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
         return _err(message.get("id") if isinstance(message, dict) else None, -32600, "Invalid request")
@@ -93,7 +102,7 @@ async def handle(message: dict, user_id: str) -> Optional[dict]:
         if method == "ping":
             return _ok(msg_id, {})
         if method == "tools/list":
-            return _ok(msg_id, {"tools": tool_list()})
+            return _ok(msg_id, {"tools": tool_list(await run_in_threadpool(connections.view, user_id, connection))})
         if method == "tools/call":
             name = params.get("name")
             if name not in mcp_tools.TOOLS:
@@ -102,7 +111,7 @@ async def handle(message: dict, user_id: str) -> Optional[dict]:
             if not isinstance(args, dict):
                 return _err(msg_id, -32602, "arguments must be an object")
             try:
-                out = await mcp_tools.run(name, user_id, args)
+                out = await mcp_tools.run(name, user_id, args, connection)
             except mcp_tools.ToolError as e:
                 return _ok(msg_id, _tool_result(str(e), error=True))
             except Exception as e:  # noqa: BLE001 - one bad tool must not take the server down

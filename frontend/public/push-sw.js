@@ -60,3 +60,32 @@ self.addEventListener('notificationclick', (event) => {
     }),
   )
 })
+
+// Something shared to MyConfía from another app (vite.config.ts > share_target). It stays on the phone, in a cache the
+// Share page reads once and deletes; only what you then save is sent anywhere.
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'POST') return
+  const url = new URL(event.request.url)
+  if (url.origin !== self.location.origin || url.pathname !== '/share') return
+  event.respondWith(
+    (async () => {
+      try {
+        const form = await event.request.formData()
+        const files = form.getAll('files').filter((f) => typeof f !== 'string').slice(0, 10)
+        await caches.delete('shared-with-me')
+        const cache = await caches.open('shared-with-me')
+        for (let i = 0; i < files.length; i++) await cache.put('/shared/file-' + i, new Response(files[i]))
+        const about = {
+          title: String(form.get('title') || ''),
+          text: String(form.get('text') || ''),
+          url: String(form.get('url') || ''),
+          files: files.map((f) => ({ name: f.name || 'shared file', type: f.type })),
+        }
+        await cache.put('/shared/about', new Response(JSON.stringify(about)))
+      } catch {
+        // The page says nothing was shared.
+      }
+      return Response.redirect('/share', 303)
+    })(),
+  )
+})
