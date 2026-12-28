@@ -518,3 +518,12 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 5. On Home: "@Diary feeling low today": saved there. Pick the space with @: the mic goes away.
 6. A connected Claude: the space isn't in its list, and asking for it is refused.
 7. Delete the space: it asks whether to delete everything or move it to Others.
+
+### Offline (needs migration 65)
+
+1. Open the app with a connection and wait ten seconds. Switch on flight mode, close the app completely and open it again: it opens, with your notes and to-dos.
+2. Add a to-do with + in a space, tick another, change the date of a third, and write "dentist tomorrow at 5" on Home. All show at once; the line at the top counts what is waiting.
+3. Ask "what's due today?": answered from the phone, and it says no AI was asked.
+4. Flight mode off: the line goes, everything is there once (look on a second device), and the reply appears under your Home message.
+5. The same with a clash: offline, change the priority of a to-do; on a second device change the same to-do's priority to something else; go online. It says "1 change needs you" and shows both.
+6. Write something offline, wait past midnight, go online: "tomorrow" is counted from the day you wrote it.

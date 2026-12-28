@@ -130,7 +130,8 @@ export async function addNow(kind: 'add_task' | 'add_note', label: string, field
 export async function editNow(kind: 'edit_task' | 'edit_note', id: number, label: string, fields: Record<string, unknown>, before: Record<string, unknown>, direct: (id: number) => Promise<unknown>) {
   const at = whereIs(id)
   if (!at) throw new Error('That was just saved. Open it again to change it.')
-  const later = () => queue(makeOp(kind, label, fields, { before, ...at }))
+  const added = 'target_op' in at ? ops.find((o) => o.id === at.target_op) : undefined
+  const later = () => queue(makeOp(kind, added?.label ?? label, fields, { before, ...at }))
   if (!canQueue()) return direct(id)
   if (isOffline() || 'target_op' in at || ops.some((o) => o.state === 'waiting')) return later()
   try {

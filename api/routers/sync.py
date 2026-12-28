@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field, ValidationError
 
 import date_utils
 import db
+import llm_budget
+import moderation
 import sync
 from api.auth import get_current_user_id
 from api.routers import chat
@@ -67,6 +69,8 @@ async def send_message(body: Message, request: Request, user_id: str = Depends(g
         raise
     if result["intent"] == "blocked":
         await run_in_threadpool(db.release_sync_op, user_id, body.id)
+        if result.get("answer") in (moderation.UNAVAILABLE_MESSAGE, llm_budget.BUSY_MESSAGE):
+            raise HTTPException(503, "The AI is busy just now.")               # the phone keeps it and tries again by itself
     else:
         await run_in_threadpool(db.finish_sync_op, user_id, body.id, None)
     return {"status": "done", "result": result}

@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 import db
+import moderation
 import search_index
 import sync
 from api.auth import get_current_user_id
@@ -161,6 +162,11 @@ def test_a_message_the_ai_could_not_take_is_kept_to_send_again(app, monkeypatch)
         raise HTTPException(503, "The AI is busy")
     monkeypatch.setattr(chat, "chat", down)
     m = {"id": str(uuid.uuid4()), "message": {"text": "dentist tomorrow"}}
+    assert app.post("/api/sync/message", json=m).status_code == 503 and db.get_sync_op(U, m["id"]) is None
+
+    async def busy(body, request, user_id):
+        return {"intent": "blocked", "answer": moderation.UNAVAILABLE_MESSAGE}
+    monkeypatch.setattr(chat, "chat", busy)
     assert app.post("/api/sync/message", json=m).status_code == 503 and db.get_sync_op(U, m["id"]) is None
     db.claim_sync_op(U, m["id"])
     app.store.tables["sync_op"][-1].update(done=False, created_at="2026-01-01T00:00:00+00:00")

@@ -300,7 +300,15 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'I’m offline.',
-        a: 'You can still look at what you’ve loaded. Logging and asking need a connection - your text stays in the box until you’re back online.',
+        a: 'The app opens with a copy of your notes, to-dos, lists and people. You can add, edit and tick things, and write in the box. All of it stays on this phone and is sent by itself, once, when you are back online; “tomorrow” counts from the day you wrote it. A simple question (“what’s due today?”) is answered from the copy, without AI. Deleting, new lists and spaces, recordings, documents and shared spaces need a connection.',
+      },
+      {
+        q: 'It says “1 change needs you”.',
+        a: 'Something you did offline couldn’t just be saved. Mostly the same thing was changed on another device meanwhile: tap the line to see both versions, and choose which one stays. Nothing is overwritten or dropped without asking you.',
+      },
+      {
+        q: 'Is the copy on my phone safe?',
+        a: 'It is encrypted, and it goes when you sign out. What is still waiting to be sent stays, encrypted, until you sign in here again. App lock adds a PIN on top. On a device other people use, sign out when you are done.',
       },
       {
         q: 'How do I report a problem or give feedback?',

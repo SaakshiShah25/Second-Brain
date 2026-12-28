@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowDown, ArrowUp, Check, Maximize2, Minimize2, Plus, SlidersHorizontal, X } from 'lucide-react'
 import { useArrangeBoard, useBoard, useEditCard, useOrderCards, useRemoveCard, type BoardCard } from '../../api/boards'
 import type { Interaction, ItemList, Task } from '../../api/types'
+import { useConnection } from '../../lib/connection'
 import ConfirmDialog from '../ConfirmDialog'
 import AddCardSheet from './AddCardSheet'
 import CardFace from './CardFace'
@@ -19,6 +20,7 @@ export interface SpaceStuff {
 // A space as a board: each card is a view of what is saved in the space (or a habit, counter or tracker with its own log).
 export default function BoardView({ space, onShowNotes }: { space: SpaceStuff; onShowNotes: () => void }) {
   const { data: board, isError, refetch } = useBoard(space.spaceId)
+  const { offline, unreachable } = useConnection()
   const navigate = useNavigate()
   const arrange = useArrangeBoard(space.spaceId)
   const order = useOrderCards(space.spaceId)
@@ -28,6 +30,16 @@ export default function BoardView({ space, onShowNotes }: { space: SpaceStuff; o
   const [adding, setAdding] = useState(false)
   const [openId, setOpenId] = useState<number | null>(null)
   const [removing, setRemoving] = useState<BoardCard | null>(null)
+  if (!board && (offline || unreachable)) {
+    return (
+      <p className="py-8 text-center text-[0.9375rem] text-text-muted">
+        This board isn’t on this phone yet, because it hasn’t been opened here with a connection.{' '}
+        <button type="button" onClick={onShowNotes} className="pressable font-medium text-accent">
+          See the notes, to-dos and lists
+        </button>
+      </p>
+    )
+  }
   if (isError) {
     return (
       <p className="py-8 text-center text-[0.9375rem] text-text-muted">

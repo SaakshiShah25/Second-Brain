@@ -205,6 +205,10 @@ These are measured numbers. The admin page shows the live figures.
 
 - [ ] Run `scripts/migration_63_private_spaces.sql`. Until then the lock isn't shown and every space is Smart.
 
+## Offline
+
+- [ ] Run `scripts/migration_65_offline.sql`. Until then the app still opens and shows its copy with no internet, but adding and changing need a connection.
+
 ## Encryption keys
 
 Today one key (`ENCRYPTION_KEY`) opens everybody's text. With this on, each person's text has its own key, and those keys are stored locked with `ENCRYPTION_KEY`. One person's key leaking then opens only that person's text. Someone who has both the database **and** `ENCRYPTION_KEY` can still open everything, so keep them apart.
