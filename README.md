@@ -5,9 +5,8 @@ A simple notes-and-tasks app you can talk or type to, with everything sorted int
 **FastAPI backend** (`api/`) + **React / Vite / Tailwind frontend** (`frontend/`), on **Supabase**
 (Postgres + pgvector + Auth), **Groq** (LLMs, Whisper) and **Cohere** (embeddings + rerank).
 
-> This branch (`version/1.0`) is deliberately small. The Documents organizer,
-> business-card scanning, the Google Calendar/Drive integrations, the calendar view and the morning brief were removed from the UI **and**
-> the backend. They still exist on the `ui-revamp-pwa` branch. Production setup (invite-only access, backups,
+> Business-card scanning, the calendar view and the morning brief of earlier versions were removed from the UI **and** the backend.
+> They still exist on the `ui-revamp-pwa` branch. Production setup (invite-only access, backups,
 > alerts, the admin page) is in `PRODUCTION_SETUP.md`.
 
 ## Landing page
