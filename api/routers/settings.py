@@ -14,12 +14,15 @@ from fastapi.responses import JSONResponse
 
 import billing
 import db
+import date_utils
 import documents
+import email_reminders
 import google_link
 import meetings
 import people
+import push_notify
 from api.auth import get_current_user_id
-from api.schemas import UserPreferenceUpdate
+from api.schemas import EmailPrefUpdate, UserPreferenceUpdate
 
 router = APIRouter()
 
@@ -31,7 +34,33 @@ _USAGE_MODES = {"work", "personal", "both"}
 @router.get("")
 def get_settings(user_id: str = Depends(get_current_user_id)):
     # `offline`: this server takes changes made with no internet, and takes each one once (sync.py). The phone keeps none without it.
-    return {**db.get_user_preference(user_id), "offline": db.offline_supported()}
+    # `email`: what this person chose about emails, or null when this server can't send them (email_reminders.py).
+    return _with_server(user_id, db.get_user_preference(user_id))
+
+
+def _with_server(user_id: str, prefs: dict) -> dict:
+    return {**prefs, "offline": db.offline_supported(), "email": email_reminders.public(user_id)}
+
+
+@router.put("/email")
+def update_email(body: EmailPrefUpdate, user_id: str = Depends(get_current_user_id)):
+    if not email_reminders.ready():
+        raise HTTPException(503, "Emails aren't set up on this server yet.")
+    fields = {}
+    if body.morning_on is not None:
+        fields["morning_on"] = body.morning_on
+    if body.morning_time is not None:
+        valid = date_utils.to_valid_time(body.morning_time)
+        if not valid:
+            raise HTTPException(400, "morning_time must look like 07:30")
+        fields["morning_time"] = valid[:5]
+    if body.timezone is not None:
+        if not push_notify.valid_timezone(body.timezone):
+            raise HTTPException(400, "That time zone isn't known.")
+        fields["timezone"] = body.timezone
+    if fields:
+        db.set_email_pref(user_id, **fields)
+    return email_reminders.public(user_id)
 
 
 @router.patch("")
@@ -50,20 +79,20 @@ def update_settings(body: UserPreferenceUpdate, user_id: str = Depends(get_curre
             raise HTTPException(400, f"usage_mode must be one of {sorted(_USAGE_MODES)}")
         fields["usage_mode"] = body.usage_mode
     if not fields:
-        return db.get_user_preference(user_id)
-    return db.update_user_preference(user_id, **fields)
+        return _with_server(user_id, db.get_user_preference(user_id))
+    return _with_server(user_id, db.update_user_preference(user_id, **fields))
 
 
 @router.post("/accept-terms")
 def accept_terms(user_id: str = Depends(get_current_user_id)):
-    return db.update_user_preference(user_id, terms_accepted_at=datetime.now(timezone.utc).isoformat())
+    return _with_server(user_id, db.update_user_preference(user_id, terms_accepted_at=datetime.now(timezone.utc).isoformat()))
 
 
 @router.post("/complete-tour")
 def complete_tour(user_id: str = Depends(get_current_user_id)):
     """Marks the onboarding tour as seen - called whether the user finished
     it or hit Skip, same binary semantics as accept_terms() above."""
-    return db.update_user_preference(user_id, tour_completed_at=datetime.now(timezone.utc).isoformat())
+    return _with_server(user_id, db.update_user_preference(user_id, tour_completed_at=datetime.now(timezone.utc).isoformat()))
 
 
 @router.get("/export")
@@ -73,7 +102,7 @@ def export_data(user_id: str = Depends(get_current_user_id)):
     derived data are left out; they're rebuilt from these."""
     drop = {"embedding", "user_id"}
     clean = lambda rows: [{k: v for k, v in r.items() if k not in drop} for r in rows]
-    tasks = [{k: v for k, v in t.items() if k not in ("interaction", "item_list", "reminded_key")}
+    tasks = [{k: v for k, v in t.items() if k not in ("interaction", "item_list", "reminded_key", "emailed_key")}
              for t in db.get_all_tasks_with_context(user_id)]
     body = {
         "exported_at": datetime.now(timezone.utc).isoformat(),

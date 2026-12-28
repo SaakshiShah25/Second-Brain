@@ -205,6 +205,16 @@ These are measured numbers. The admin page shows the live figures.
 
 - [ ] Run `scripts/migration_63_private_spaces.sql`. Until then the lock isn't shown and every space is Smart.
 
+## Database: all of 55 to 66 at once
+
+- [ ] Take a backup, then paste `scripts/supabase_55_to_66.sql` into Supabase → SQL Editor and run it. It ends by listing what has run: 52, 53 and 54 must be in the list too. The file only adds; the live version/1.0 keeps working beside it.
+
+## Reminders by email
+
+- [ ] Run `scripts/migration_66_email_reminders.sql` (part of the file above).
+- [ ] Resend: verify your domain (Domains → Add), then on Render set `RESEND_API_KEY` and `RESEND_FROM_EMAIL` (an address on that domain). Without the second one the app doesn't offer it. The free plan sends 100 a day.
+- The job that sends notifications every minute (`migration_42_reminder_cron.sql`) sends these too.
+
 ## Offline
 
 - [ ] Run `scripts/migration_65_offline.sql`. Until then the app still opens and shows its copy with no internet, but adding and changing need a connection.

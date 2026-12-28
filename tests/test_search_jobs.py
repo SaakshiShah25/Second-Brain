@@ -149,3 +149,15 @@ def test_every_new_migration_records_itself_and_is_in_the_schema():
     recorded = (ROOT / "scripts" / "migration_55_jobs.sql").read_text()
     for number, name in migrations.files():
         assert f"'{name}'" in recorded or number > 55 or name in migrations.NOT_RECORDED, name
+
+
+def test_the_one_file_for_supabase_is_exactly_the_migrations_in_order():
+    """scripts/supabase_55_to_66.sql is what gets pasted: a migration changed afterwards must be changed there too."""
+    import pathlib
+    import re
+    scripts = pathlib.Path(__file__).resolve().parent.parent / "scripts"
+    joined = (scripts / "supabase_55_to_66.sql").read_text()
+    parts = sorted((p for p in scripts.glob("migration_*.sql") if 55 <= int(re.search(r"_(\d+)", p.name).group(1)) <= 66), key=lambda p: int(re.search(r"_(\d+)", p.name).group(1)))
+    assert len(parts) == 12
+    where = [joined.index(p.read_text().replace("notify pgrst, 'reload schema';\n", "").rstrip()) for p in parts]
+    assert where == sorted(where)

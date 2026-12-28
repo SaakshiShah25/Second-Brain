@@ -91,7 +91,8 @@ def _reads():
 # Not content, or the person's own account: never handed to anyone else.
 NOT_CONTENT = {"get_user_preference", "get_mcp_revoked_at", "get_user_email", "get_first_name", "get_subscription", "get_usage_count", "get_billing_subscriptions",
                "get_push_subscriptions", "get_push_prefs", "get_last_activity_day", "get_last_feedback", "get_seat_claim", "get_connection", "get_connections", "get_connection_log",
-               "get_google_grants", "get_google_grant", "get_inbound_address", "get_private_spaces"}
+               "get_google_grants", "get_google_grant", "get_inbound_address", "get_private_spaces",
+               "get_email_pref", "get_email_prefs", "get_confirmed_email", "claim_email", "release_email"}
 
 
 def _tries(h, fn):

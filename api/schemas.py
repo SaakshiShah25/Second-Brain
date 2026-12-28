@@ -88,6 +88,7 @@ class TaskStatusUpdate(BaseModel):
     remind_on: Optional[str] = Field(None, max_length=10)      # YYYY-MM-DD, null clears the reminder
     remind_time: Optional[str] = Field(None, max_length=8)     # HH:MM that day; null = the default, 9 AM (needs migration 41)
     remind_before: Optional[int] = None                         # minutes before the due time to remind; null clears it (needs migration 45)
+    remind_email: Optional[bool] = None                         # the reminder also goes out by email (needs migration 66)
     initiative_id: Optional[int] = None                         # move the task to another category; null = Others
     # Lists and repeats (needs scripts/migration_40_lists.sql).
     list_id: Optional[int] = None                          # null = the main Tasks list
@@ -147,6 +148,12 @@ class UserPreferenceUpdate(BaseModel):
     theme: Optional[str] = None                        # 'dark' | 'light'
     font_size: Optional[str] = None                     # 'small' | 'default' | 'large'
     usage_mode: Optional[str] = None                    # 'work' | 'personal' | 'both'
+
+
+class EmailPrefUpdate(BaseModel):
+    morning_on: Optional[bool] = None
+    morning_time: Optional[str] = Field(None, max_length=8)
+    timezone: Optional[str] = Field(None, max_length=64)
 
 
 class PersonCreate(BaseModel):

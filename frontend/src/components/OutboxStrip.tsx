@@ -9,7 +9,7 @@ import Button from './Button'
 import Sheet from './Sheet'
 
 const NAMES: Record<string, string> = {
-  description: 'Words', due_date: 'Date', due_time: 'Time', remind_on: 'Reminder day', remind_time: 'Reminder time', remind_before: 'Remind before', repeat: 'Repeats',
+  description: 'Words', due_date: 'Date', due_time: 'Time', remind_on: 'Reminder day', remind_time: 'Reminder time', remind_before: 'Remind before', remind_email: 'Also by email', repeat: 'Repeats',
   detail: 'Detail', priority: 'Priority', initiative_id: 'Space', list_id: 'List', status: 'Done', raw_text: 'Text', summary: 'Summary', decisions: 'Decisions', concerns: 'Concerns',
 }
 

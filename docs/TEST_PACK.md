@@ -535,3 +535,10 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 3. On a second device: it isn't there. "Ask" on Home about it: the answer doesn't know it.
 4. Backup: choose a password, keep the file. Delete the space, then Backup → "I have a backup file": a wrong password is refused, the right one brings it back.
 5. Sign out and in again: still there. Sign in as somebody else on the same phone: not there.
+
+### Reminders by email (needs migration 66 and Resend)
+
+1. Settings → Email: switch on the morning email, set it a few minutes ahead, with something due today: it comes once, to your sign-in address.
+2. A to-do with a time in five minutes: Due and reminder → "Also by email". The email comes at that time, with or without notifications on.
+3. The same in a Private space: the email says that something is there, not what.
+4. Switch it off: nothing more comes. A to-do given to somebody else doesn't offer it.

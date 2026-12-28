@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AudioLines, ChevronRight } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMeetings, type MeetingRow } from '../api/meetings'
 import Button from '../components/Button'
 import PageHeader from '../components/PageHeader'
@@ -15,7 +15,8 @@ export default function MeetingsPage() {
   const { data } = useMeetings()
   const { phase } = useMeetingRecorder()
   const navigate = useNavigate()
-  const [starting, setStarting] = useState(false)
+  const [params, setParams] = useSearchParams()
+  const [starting, setStarting] = useState(params.get('record') === '1') // the app icon's own menu
   const rows = data?.meetings ?? []
   return (
     <div>
@@ -49,7 +50,7 @@ export default function MeetingsPage() {
           </li>
         ))}
       </ul>
-      {starting && <StartMeetingSheet onClose={() => setStarting(false)} />}
+      {starting && data?.ready && canRecordMeetings() && phase === 'idle' && <StartMeetingSheet onClose={() => (setStarting(false), setParams({}, { replace: true }))} />}
     </div>
   )
 }

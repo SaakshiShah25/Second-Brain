@@ -10,6 +10,7 @@ import { useAuth } from '../auth/AuthContext'
 import AppLockSettings from '../components/AppLockSettings'
 import ClaudeSettings from '../components/ClaudeSettings'
 import InstallSettings from '../components/InstallSettings'
+import EmailSettings from '../components/EmailSettings'
 import PushSettings from '../components/PushSettings'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { ListGroup, ListRow } from '../components/ListGroup'
@@ -141,6 +142,8 @@ export default function SettingsPage() {
       </ListGroup>
 
       <PushSettings />
+
+      <EmailSettings />
 
       <InstallSettings />
 

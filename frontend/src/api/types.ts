@@ -42,6 +42,7 @@ export interface Task {
   remind_on?: string | null // the day (YYYY-MM-DD) to get a push about this task
   remind_time?: string | null // HH:MM(:SS) that day; null = 9 AM (needs migration 41)
   remind_before?: number | null // minutes before the due time to be reminded (needs migration 45)
+  remind_email?: boolean // the reminder also goes out by email (needs migration 66)
   initiative_id?: number | null // the task's own category (it can be moved without moving its note); null = Others
   // The next four exist once scripts/migration_40_lists.sql has run.
   list_id?: number | null
@@ -383,6 +384,12 @@ export type Theme = 'dark' | 'light'
 export type FontSize = 'small' | 'default' | 'large'
 export type UsageMode = 'work' | 'personal' | 'both'
 
+export interface EmailChoice {
+  morning_on: boolean
+  morning_time: string
+  timezone: string | null // where the person is; null = never told
+}
+
 export interface UserPreference {
   user_id: string
   theme: Theme
@@ -394,5 +401,6 @@ export interface UserPreference {
   // feature stays dormant then; see lib/usageMode.ts.
   usage_mode?: UsageMode | null
   offline?: boolean // the server takes changes made with no internet (only GET /api/settings says so)
+  email?: EmailChoice | null // null: this server can't send emails
   updated_at: string
 }

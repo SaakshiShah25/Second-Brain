@@ -18,6 +18,9 @@ export function useTasks(filter: TaskFilter, enabled = true) {
   return { ...query, data } as typeof query
 }
 
+// Not everything under the key 'tasks' is a list of to-dos: the Now cards (api/boards.ts) are kept there too, to be loaded again with
+// them. So each change below looks for `tasks` first.
+
 // What a to-do was before a change, for the server to see whether somebody else changed it too. Taken in onMutate, before the lists
 // show the change; the same variables object comes to mutationFn.
 const seen = new WeakMap<object, Task | undefined>()
@@ -38,6 +41,7 @@ export interface ItemEdit {
   remind_on?: string | null
   remind_time?: string | null
   remind_before?: number | null
+  remind_email?: boolean
   repeat?: Repeat | null
   list_id?: number | null
   detail?: string | null
@@ -59,7 +63,7 @@ export function useEditTask() {
       await queryClient.cancelQueries({ queryKey: ['tasks'] })
       const previous = queryClient.getQueriesData<TasksResponse>({ queryKey: ['tasks'] })
       queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) =>
-        old ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? ({ ...t, ...fields } as Task) : t)) } : old,
+        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? ({ ...t, ...fields } as Task) : t)) } : old,
       )
       return { previous }
     },
@@ -101,7 +105,7 @@ export function useDeleteItem() {
     onMutate: async (taskId) => {
       await queryClient.cancelQueries({ queryKey: ['tasks'] })
       const previous = queryClient.getQueriesData<TasksResponse>({ queryKey: ['tasks'] })
-      queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) => (old ? { ...old, tasks: old.tasks.filter((t) => t.id !== taskId) } : old))
+      queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) => (old?.tasks ? { ...old, tasks: old.tasks.filter((t) => t.id !== taskId) } : old))
       return { previous }
     },
     onError: (_err, _id, context) => {
@@ -136,7 +140,7 @@ export function useUpdateTaskStatus() {
       await queryClient.cancelQueries({ queryKey: ['tasks'] })
       const previous = queryClient.getQueriesData<TasksResponse>({ queryKey: ['tasks'] })
       queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) =>
-        old ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? { ...t, status } : t)) } : old,
+        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? { ...t, status } : t)) } : old,
       )
       return { previous }
     },
@@ -163,7 +167,7 @@ export function useUpdateTaskFields() {
       await queryClient.cancelQueries({ queryKey: ['tasks'] })
       const previous = queryClient.getQueriesData<TasksResponse>({ queryKey: ['tasks'] })
       queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) =>
-        old ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? { ...t, ...fields } : t)) } : old,
+        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? { ...t, ...fields } : t)) } : old,
       )
       return { previous }
     },

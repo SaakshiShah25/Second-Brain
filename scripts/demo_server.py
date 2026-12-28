@@ -44,7 +44,7 @@ PERSON = {"id": world.USER, "aud": "authenticated", "role": "authenticated", "em
 
 def _seed() -> None:
     world.build()
-    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen", "_meetings_seen", "_connections_seen", "_google_seen", "_sharing_seen", "_private_seen", "_offline_seen"):
+    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen", "_meetings_seen", "_connections_seen", "_google_seen", "_sharing_seen", "_private_seen", "_offline_seen", "_email_seen"):
         getattr(db, seen)["ok"] = True
     family = db.get_initiative_by_name(world.USER, "Family")["id"]
     db.get_client().table("user_preference").update({"theme": "light", "font_size": "default", "terms_accepted_at": "2026-01-01T00:00:00Z",
@@ -166,6 +166,10 @@ def _pretend_connections() -> None:
     google_link.coming_up = lambda uid: events if on["calendar"] else []
     google_link.status = lambda uid: {"ready": True, "calendar": on["calendar"], "drive": False, "email": PERSON["email"] if on["calendar"] else None}
     google_link.disconnect = lambda uid, feature: on.update({feature: False})
+    # Reminders by email can be switched on here, and nothing is ever sent.
+    import email_client
+    email_client.send_email = lambda to, subject, *text: print(f"[demo] an email to {to}: {subject}")
+    os.environ.update(RESEND_API_KEY="demo", RESEND_FROM_EMAIL="demo@example.test")
     os.environ.update(INBOUND_EMAIL_DOMAIN="in.example.test", INBOUND_WEBHOOK_SECRET="demo", RESEND_RECEIVING_KEY="demo")
     inbound_email.address(world.USER)
 

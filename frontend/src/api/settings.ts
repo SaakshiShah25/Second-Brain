@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from './client'
-import type { FontSize, Theme, UsageMode, UserPreference } from './types'
+import type { EmailChoice, FontSize, Theme, UsageMode, UserPreference } from './types'
 
 export function useSettings() {
   return useQuery({
@@ -52,5 +52,14 @@ export function useCompleteTour() {
 export function useDeleteAccount() {
   return useMutation({
     mutationFn: () => api.delete<void>('/api/settings/account'),
+  })
+}
+
+/** The morning email, and the time zone emails go by. */
+export function useEmailChoice() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Partial<EmailChoice>) => api.put<EmailChoice>('/api/settings/email', body),
+    onSuccess: (email) => queryClient.setQueryData<UserPreference>(['settings'], (old) => (old ? { ...old, email } : old)),
   })
 }

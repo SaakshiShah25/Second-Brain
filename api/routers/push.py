@@ -19,6 +19,7 @@ import os
 from fastapi import APIRouter, Depends, Header, HTTPException
 
 import db
+import email_reminders
 import push_notify
 from api.auth import get_current_user_id
 import date_utils
@@ -103,8 +104,18 @@ def send_due(x_cron_secret: str = Header(None)):
     expected = os.environ.get("CRON_SECRET")
     if not expected or not x_cron_secret or not hmac.compare_digest(x_cron_secret, expected):
         raise HTTPException(403, "Invalid or missing cron secret.")
-    _require_configured()
-    result = push_notify.send_due()
+    by_email = email_reminders.ready()
+    if not by_email:
+        _require_configured()
+    result = {}
+    if by_email:
+        try:
+            result.update(email_reminders.send_due())
+        except Exception as e:  # emails never take the notifications down with them
+            print(f"[warn] reminder emails failed: {type(e).__name__}")
+    if not push_notify.configured():
+        return result
+    result.update(push_notify.send_due())
     result.update(push_notify.send_task_reminders())  # the bell on individual tasks
     try:
         result.update(push_notify.send_inactivity_nudges())  # people who haven't opened the app for 3 days

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 import date_utils
 import db
+import email_reminders
 import people
 import search_index
 from api.auth import get_current_user_id
@@ -177,6 +178,16 @@ def update_task(task_id: int, body: TaskStatusUpdate, user_id: str = Depends(get
             edits.pop("remind_before")  # nothing to clear
         if "remind_before" in edits:
             changes["remind_before"] = minutes
+    if edits.get("remind_email") is not None:
+        if edits["remind_email"]:
+            if not email_reminders.ready():
+                raise HTTPException(503, "Reminders by email aren't set up on this server yet.")
+            if (db.get_task(user_id, task_id) or {}).get("list_id"):
+                raise HTTPException(400, "A list entry can't have a reminder - only to-dos can.")
+            if not db.get_email_pref(user_id):
+                db.set_email_pref(user_id)
+        if edits["remind_email"] or db.email_reminders_supported():
+            changes["remind_email"] = edits["remind_email"]
     if "initiative_id" in edits:
         if edits["initiative_id"] is not None and not db.get_initiative(user_id, edits["initiative_id"]):
             raise HTTPException(400, "That space doesn't exist.")

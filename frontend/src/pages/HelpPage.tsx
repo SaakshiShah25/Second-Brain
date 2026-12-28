@@ -41,6 +41,14 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'Say them naturally: “tomorrow at 5pm”, “every Monday”, “on the 20th”. To change one later, tap the to-do: you can edit the wording, date, time and repeat, set a priority (high, normal, low) and pick a reminder (a reminder doesn’t need a due date: just choose the day and time). Turn on notifications in Settings to get reminders on your phone.',
       },
       {
+        q: 'Can I get reminders by email?',
+        a: 'Yes, when it is switched on for this app. Open a to-do’s reminder and turn on “Also by email”: the email comes at the same moment, to the address you sign in with. In Settings → Email you can also have a morning email with what is overdue, due today and in the next three days. What is in a Private space is never written in an email; it only says that something is there.',
+      },
+      {
+        q: 'Is there a quick way in from my home screen?',
+        a: 'On Android, once MyConfía is installed, press and hold its icon: Speak, To-dos, Record a meeting and Spaces open directly. An iPhone doesn’t offer this for apps added from a website.',
+      },
+      {
         q: 'Why did MyConfía send me a “Long time no see” notification?',
         a: 'If you have notifications on and haven’t opened MyConfía for 3 days, you get a friendly check-in around midday (by your first name, if you gave one) inviting you to take a quick look at your to-dos. If you are still away it comes again after three more quiet days, and stops once you have been away for a month. Opening the app any time starts the count again. To stop them, switch off both the morning and evening summary in Settings → Notifications, or turn Task reminders off.',
       },

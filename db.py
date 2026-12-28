@@ -2159,3 +2159,65 @@ def release_sync_op(user_id: str, op_id: str) -> None:
 
 def forget_sync_ops(user_id: str, before: str) -> None:
     _db().table("sync_op").delete().eq("user_id", user_id).lt("created_at", before).execute()
+
+
+# ---------- Reminders by email (email_reminders.py, schema.sql section 66) ----------
+
+_email_seen = {"ok": False, "asked": 0.0}
+
+
+def email_reminders_supported() -> bool:
+    return _supported(_email_seen, "email_pref", "user_id")
+
+
+def get_tasks_to_email() -> list:
+    """Everybody's open to-dos whose reminder also goes out by email. Read by the reminder job every minute."""
+    return _decrypt_rows("task", _every(lambda: _db().table("task").select("*, item_list(name, emoji)").eq("remind_email", True).eq("status", "open")))
+
+
+def _swap(query, column: str, was):
+    """Only if it is still what was read: of two jobs running at once, one gets it."""
+    return bool((query.is_(column, "null") if was is None else query.eq(column, was)).execute().data)
+
+
+def claim_email(task_id: int, was: Optional[str], key: str) -> bool:
+    return _swap(_db().table("task").update({"emailed_key": key}).eq("id", task_id), "emailed_key", was)
+
+
+def release_email(task_id: int, key: str, was: Optional[str]) -> None:
+    _swap(_db().table("task").update({"emailed_key": was}).eq("id", task_id), "emailed_key", key)
+
+
+def get_email_prefs(morning: bool = False) -> list:
+    def rows():
+        q = _db().table("email_pref").select("*")
+        return q.eq("morning_on", True) if morning else q
+    return _every(rows, ("user_id",))
+
+
+def get_email_pref(user_id: str) -> Optional[dict]:
+    rows = _db().table("email_pref").select("*").eq("user_id", user_id).execute().data
+    return rows[0] if rows else None
+
+
+def set_email_pref(user_id: str, **fields) -> None:
+    """Made when it isn't there yet."""
+    _db().table("email_pref").upsert({"user_id": user_id, "updated_at": datetime.now(timezone.utc).isoformat(), **fields}, on_conflict="user_id").execute()
+
+
+def count_email(user_id: str, day: str, count: int) -> None:
+    _db().table("email_pref").update({"count_day": day, "count_sent": count}).eq("user_id", user_id).execute()
+
+
+def claim_morning(user_id: str, was, day: str) -> bool:
+    return _swap(_db().table("email_pref").update({"morning_sent": day}).eq("user_id", user_id), "morning_sent", was)
+
+
+def release_morning(user_id: str, was) -> None:
+    _db().table("email_pref").update({"morning_sent": was}).eq("user_id", user_id).execute()
+
+
+def get_confirmed_email(user_id: str) -> str:
+    """The account's address, or '' when nobody has shown it is theirs."""
+    user = _db().auth.admin.get_user_by_id(user_id).user
+    return (user.email or "") if getattr(user, "email_confirmed_at", None) else ""
