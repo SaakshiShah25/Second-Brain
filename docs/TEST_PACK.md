@@ -320,7 +320,7 @@ People, laid out like the phone's contacts (people with at least one note and on
 | **Coming up** | The birthday ("In 10 days") and the to-do ("In 3 days"), and that to-do is not repeated under To-dos; a date 40 days away is not listed. Tapping the to-do opens it |
 | **Recap** | A few sentences and up to five points about Priya; nothing that is not in her notes. Close and open it again: the same text, no extra question used. Someone with nothing noted: it says so and uses no question |
 | **Ask**: `Does she have kids?` | One answer from her saved facts; "what is Rohan's job?" there gives "I couldn't find that" (Rohan is not hers) |
-| **Last talk** | Her newest note's date and the lines that name her only; **Open the note** opens it |
+| **Last talk** | The day her newest note was logged (“Logged Monday, 28 December · Work”) and its summary, only what is about her, nothing twice; **Open the note** opens it |
 | **Add**: `Lives in Pune` | "Saved", and About shows Lives in: Pune in place of the old city |
 | **…** | Edit, Merge, Something here isn't about Priya (a cross on each to-do and note, until Done), Remove |
 | Log `Neha lives in Mumbai`, later `Neha has moved to Bangalore`, then ask on Home `Where does Neha live?` | Bangalore only. `Where did Neha live before?` gives Mumbai |

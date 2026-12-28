@@ -161,7 +161,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'Where do I see my last conversation with someone?',
-        a: 'On their page, tap Last talk. It shows the date of the newest note about them and what it said about them. “Open the note” shows all of it.',
+        a: 'On their page, tap Last talk. It shows the day you logged the newest note about them, and a summary of it. “Open the note” shows all of it.',
       },
       {
         q: 'Can I ask about one person?',

@@ -45,6 +45,7 @@ DATES_CAP = 6
 NOTES_CAP = 5
 NOTES_WHEN_FACTS_ANSWER = 2   # a topic question the facts already answer needs little from notes
 LINES_PER_NOTE = 3
+LINES_WHEN_SHOWN = 6            # the last conversation, read by the person themselves
 LINE_CHARS = 240
 SEARCH_K = 15
 
@@ -137,7 +138,26 @@ def _lines_of(note: dict) -> list:
     return out
 
 
-def note_lines(note: dict, person: dict, others: list, sole: bool, wanted: set) -> list:
+def said_once(lines: list, names: str = "") -> list:
+    """Without the lines that repeat what the ones before them say. The note's summary comes first (_lines_of), so what is left of
+    the person's own sentences is only what the summary doesn't have: "I met Abhishek today, he is the lead of Java at IBM" goes
+    when the summary says "Met Abhishek, lead of Java at IBM". `names` are in every line, so they show nothing."""
+    out, told, numbers, names = [], set(), set(), {w[:5] for w in _words(names)}
+    for line in lines:
+        words = {w[:5] for w in _words(line)} - _EMPTY - names  # "completing" and "complete" are one word here
+        new_numbers = set(re.findall(r"\d+", line)) - numbers            # an amount or a date nobody said yet is always kept
+        if words and not new_numbers and len(words & told) * 2 > len(words):
+            continue
+        told |= words
+        numbers |= new_numbers
+        out.append(line)
+    return out
+
+
+_EMPTY = {"today", "yeste", "tomor", "also", "said", "told", "she", "his", "her", "him", "they", "that", "this"}
+
+
+def note_lines(note: dict, person: dict, others: list, sole: bool, wanted: set, gist: bool = False) -> list:
     """The lines of one note that are about `person`. In a note that involves only them, every short key point is theirs;
     in a note that involves other people too, only a line that names this person (and not only someone else) is kept."""
     mine = people._surfaces(person)
@@ -152,7 +172,8 @@ def note_lines(note: dict, person: dict, others: list, sole: bool, wanted: set) 
             keep.append(line)
     keep.sort(key=lambda l: -_overlap(l, wanted))     # stable: the note's own order breaks ties
     by = note.get("added_by_name")                    # someone the space is shared with: their "I" is not the user's
-    return [f"{by} wrote: {line}" if by else line for line in keep[:LINES_PER_NOTE]]
+    keep = said_once(keep, " ".join([*mine, *theirs]))[:LINES_WHEN_SHOWN] if gist else keep[:LINES_PER_NOTE]
+    return [f"{by} wrote: {line}" if by else line for line in keep]
 
 
 # ---------------------------------------------------------------- what is no longer true
@@ -251,7 +272,7 @@ def _ranked_note_ids(user_id: str, question: str, person_id: int, allowed: set) 
 
 
 def _notes(user_id: str, question: str, profile: dict, wanted: set, cap: int, ranked: bool, all_links: dict,
-           known: dict, as_written: bool = False) -> list:
+           known: dict, as_written: bool = False, gist: bool = False) -> list:
     person = profile["person"]
     by_id = {n["id"]: n for n in profile["notes"]}                                       # newest first
     order = _ranked_note_ids(user_id, question, person["id"], set(by_id)) if ranked else []
@@ -262,7 +283,7 @@ def _notes(user_id: str, question: str, profile: dict, wanted: set, cap: int, ra
         note = by_id[nid]
         who = all_links.get(nid, {person["id"]})
         others = [known[i] for i in who if i != person["id"] and i in known]
-        lines = [l for l in note_lines(note, person, others, sole=not others, wanted=wanted) if l.lower() not in seen
+        lines = [l for l in note_lines(note, person, others, sole=not others, wanted=wanted, gist=gist) if l.lower() not in seen
                  and (as_written or not outdated(l, note.get("date"), profile["facts"], profile["history"]))]
         if not lines:
             continue
@@ -273,15 +294,16 @@ def _notes(user_id: str, question: str, profile: dict, wanted: set, cap: int, ra
     return out
 
 
-def recent_notes(user_id: str, profile: dict, cap: int = 3, as_written: bool = False) -> list:
+def recent_notes(user_id: str, profile: dict, cap: int = 3, as_written: bool = False, gist: bool = False) -> list:
     """The person's newest notes, newest first, as the lines that are about them - what "last conversation" and the
     before-you-meet brief read (people_brief.py). Not ranked by any question: recency is the point. `as_written`: the
-    note is being shown, not answered from, so nothing is left out of it."""
+    note is being shown, not answered from, so nothing is left out of it. `gist`: its summary, plus
+    only those of the person's own sentences that say something more (said_once)."""
     known = {p["id"]: p for p in db.get_people(user_id)}
     all_links: dict = {}
     for note_id, who in db.get_note_links(user_id):
         all_links.setdefault(note_id, set()).add(who)
-    return _notes(user_id, "", profile, set(), cap, False, all_links, known, as_written)
+    return _notes(user_id, "", profile, set(), cap, False, all_links, known, as_written, gist)
 
 
 # ---------------------------------------------------------------- the pack

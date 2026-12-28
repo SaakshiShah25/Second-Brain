@@ -1199,7 +1199,7 @@ def profile(user_id: str, person_id: int) -> Optional[dict]:
         "history": history,
         "dates": open_dates,
         "tasks": [t for t in tasks if t.get("repeat") != "yearly"],
-        "notes": [{"id": n["id"], "date": n.get("date"), "summary": n.get("summary") or "",
+        "notes": [{"id": n["id"], "date": n.get("date"), "logged_at": n.get("created_at"), "summary": n.get("summary") or "",
                    "raw_text": n.get("raw_text") or "", "decisions": n.get("decisions") or [],
                    "concerns": n.get("concerns") or [], "initiative_id": n.get("initiative_id")} for n in notes],
         "last_noted": notes[0].get("date") if notes else None,

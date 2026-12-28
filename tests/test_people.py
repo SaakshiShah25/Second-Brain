@@ -796,6 +796,26 @@ def test_last_conversation_is_the_newest_note_with_what_was_said_about_them(worl
     assert any("Pune" in line for line in last["lines"]) and not any("Acme" in line for line in last["lines"])
 
 
+def test_last_conversation_says_nothing_twice_and_leaves_nothing_out(world):
+    capture(world, "I met Abhishek today, he is the lead of Java at IBM. He emphasized on completing the DPDP task in a week's time. He sits in Goregaon office.",
+            [person("Abhishek")], summary="- Met Abhishek, lead of Java at IBM", date_mentioned="2026-12-28")
+    world.tables["interaction"][-1]["created_at"] = "2026-12-28T03:55:00+00:00"
+    last = people_brief.last_conversation(U, db.get_people(U)[0]["id"], D0)
+    assert last["lines"] == ["Met Abhishek, lead of Java at IBM", "He emphasized on completing the DPDP task in a week's time.", "He sits in Goregaon office."]
+    assert last["logged_at"] == "2026-12-28T03:55:00+00:00"
+
+
+@pytest.mark.parametrize("lines, left", [
+    (["DPDP task to be completed within a week", "He emphasized on completing the DPDP task in a week's time."], 1),
+    (["Priya wants to move to Pune", "Priya said she wants to move to Pune next year."], 1),
+    (["Priya likes golf", "Priya likes chess"], 2),
+    (["Priya will send the contract on Friday", "Priya is on leave from Monday"], 2),
+    (["Priya shared the hall budget", "Priya said the hall budget is 40000"], 2),
+])
+def test_a_line_is_dropped_only_when_it_adds_nothing(lines, left):
+    assert len(people_context.said_once(lines, "Priya")) == left
+
+
 def test_last_conversation_says_so_when_no_note_involves_them(world):
     person_ = people.add_person(U, "Rohan")
     assert people_brief.last_conversation(U, person_["id"], D0) == {"found": False}

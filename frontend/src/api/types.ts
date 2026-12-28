@@ -245,6 +245,7 @@ export interface LastConversation {
   found: boolean
   note_id?: number
   date?: string | null
+  logged_at?: string | null
   days_ago?: number | null
   space?: string
   initiative_id?: number | null

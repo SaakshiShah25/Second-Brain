@@ -71,19 +71,20 @@ def upcoming(profile: dict, today: Optional[date] = None, days: int = UPCOMING_D
 # ---------------------------------------------------------------- the last conversation
 
 def last_conversation(user_id: str, person_id: int, today: Optional[date] = None) -> Optional[dict]:
-    """The newest note that has something about this person: when, where it is filed, and what it said about them.
+    """The newest note that has something about this person: when it was logged, where it is filed, and its summary about them.
     None when the person doesn't exist; {"found": False} when no note has anything about them yet."""
     today = today or date.today()
     profile = people.profile(user_id, person_id)
     if not profile:
         return None
-    recent = people_context.recent_notes(user_id, profile, 1, as_written=True)
+    recent = people_context.recent_notes(user_id, profile, 1, as_written=True, gist=True)
     if not recent:
         return {"found": False}
     note = recent[0]
     spaces = {i["id"]: i["name"] for i in db.get_initiatives(user_id)}
     ago = _days_until(note.get("date"), today)
-    return {"found": True, "note_id": note["id"], "date": note.get("date"), "days_ago": -ago if ago is not None else None,
+    return {"found": True, "note_id": note["id"], "date": note.get("date"), "logged_at": next((n.get("logged_at") for n in profile["notes"] if n["id"] == note["id"]), None),
+            "days_ago": -ago if ago is not None else None,
             "space": spaces.get(note.get("initiative_id"), "Others"), "initiative_id": note.get("initiative_id"),
             "lines": note["lines"]}
 
