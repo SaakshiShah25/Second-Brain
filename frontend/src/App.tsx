@@ -21,6 +21,7 @@ import DocumentsPage from './pages/DocumentsPage'
 import SharePage from './pages/SharePage'
 import JoinPage from './pages/JoinPage'
 import SharedSpacePage from './pages/SharedSpacePage'
+import PhoneSpacePage from './pages/PhoneSpacePage'
 import HelpPage from './pages/HelpPage'
 import AdminPage from './pages/AdminPage'
 import AccountDeletionInfoPage from './pages/AccountDeletionInfoPage'
@@ -99,6 +100,7 @@ export default function App() {
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/google-connected" element={<GoogleConnectedPage />} />
           <Route path="/join" element={<JoinPage />} />
+          <Route path="/phone-spaces/:id" element={<PhoneSpacePage />} />
           <Route path="/shared/:spaceId" element={<SharedSpacePage />} />
           <Route path="/help" element={<HelpPage />} />
           <Route path="/admin" element={<AdminPage />} />

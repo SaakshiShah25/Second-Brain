@@ -527,3 +527,11 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 4. Flight mode off: the line goes, everything is there once (look on a second device), and the reply appears under your Home message.
 5. The same with a clash: offline, change the priority of a to-do; on a second device change the same to-do's priority to something else; go online. It says "1 change needs you" and shows both.
 6. Write something offline, wait past midnight, go online: "tomorrow" is counted from the day you wrote it.
+
+### Only on this phone
+
+1. Spaces → foot of the page → "New space only here". It warns that it is lost with the phone. Make "Diary".
+2. In flight mode: add a to-do with a date and a note, tick, change, search for a word. Close the app and open it again: all there.
+3. On a second device: it isn't there. "Ask" on Home about it: the answer doesn't know it.
+4. Backup: choose a password, keep the file. Delete the space, then Backup → "I have a backup file": a wrong password is refused, the right one brings it back.
+5. Sign out and in again: still there. Sign in as somebody else on the same phone: not there.

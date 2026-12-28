@@ -5,6 +5,7 @@ import { useIsAdmin } from '../api/admin'
 import { fetchBlob } from '../api/client'
 import { useDeleteAccount, useSettings, useUpdateSettings } from '../api/settings'
 import type { FontSize, Theme } from '../api/types'
+import { usePhoneSpaces } from '../lib/phoneSpaces'
 import { useAuth } from '../auth/AuthContext'
 import AppLockSettings from '../components/AppLockSettings'
 import ClaudeSettings from '../components/ClaudeSettings'
@@ -34,6 +35,7 @@ export default function SettingsPage() {
   const { data: settings } = useSettings()
   const updateSettings = useUpdateSettings()
   const { user, signOut } = useAuth()
+  const phoneOnly = usePhoneSpaces().spaces.length
   const { startTour } = useTour()
   const deleteAccount = useDeleteAccount()
   const isAdmin = useIsAdmin().data?.admin
@@ -205,7 +207,7 @@ export default function SettingsPage() {
       {confirmingDelete && (
         <ConfirmDialog
           title="Delete your account?"
-          message="This permanently deletes your account and everything in it — every note and task. There's no way to undo this or recover the data afterward."
+          message={`This permanently deletes your account and everything in it — every note and task${phoneOnly ? `, and the ${phoneOnly === 1 ? 'space' : `${phoneOnly} spaces`} kept only on this phone` : ''}. There's no way to undo this or recover the data afterward.`}
           confirmLabel="Delete permanently"
           busy={deleteAccount.isPending}
           busyLabel="Deleting…"

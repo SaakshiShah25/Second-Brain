@@ -58,6 +58,11 @@ export function recentErrorCode(): string | undefined {
   return lastCode && Date.now() - lastCode.at < 10 * 60_000 ? lastCode.code : undefined
 }
 
+/** Shows a popup with this text and reports nothing: for what happens only on this phone. */
+export function showNotice(title: string, message: string, hint: string) {
+  listeners.forEach((l) => l({ title, message, hint, status: 400 }))
+}
+
 /** Shows the popup for an error. The same message is not shown twice within `quietMs` (a failing screen that
  *  retries must not stack popups). */
 export function showError(err: unknown, quietMs = 8000) {

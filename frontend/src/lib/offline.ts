@@ -6,6 +6,7 @@ import { api } from '../api/client'
 import type { UserPreference } from '../api/types'
 import { isOffline } from './connection'
 import { closeOutbox, flushOutbox, openOutbox, rememberOfflineReady } from './outbox'
+import { closePhoneSpaces, openPhoneSpaces } from './phoneSpaces'
 import { vaultDelete, vaultGet, vaultPut, vaultWipe, vaultWorks } from './vault'
 
 const NAME = 'copy'
@@ -31,6 +32,8 @@ export function openOffline(forUser: string, client: QueryClient): Promise<void>
 
 async function open(forUser: string, client: QueryClient): Promise<void> {
   if (!vaultWorks) return
+  await openPhoneSpaces(forUser)
+  if (user !== forUser) return
   try {
     const copy = await vaultGet<{ version: number; state: DehydratedState }>(forUser, NAME)
     if (user !== forUser) return
@@ -87,13 +90,15 @@ function fetchForLater(client: QueryClient) {
   for (const [queryKey, path] of all) void client.prefetchQuery({ queryKey, queryFn: () => api.get(path), staleTime: 10 * 60_000, meta: { handlesOwnErrors: true } })
 }
 
-/** Signing out: the copy goes. What hasn't been sent yet stays, encrypted, for when the same person signs in here again. */
+/** Signing out: the copy goes. What hasn't been sent yet, and the spaces that exist only here, stay, encrypted, for when the same person
+ *  signs in here again. */
 export async function closeOffline(client: QueryClient, everything = false): Promise<void> {
   const was = user
   user = null
   stop?.()
   stop = null
   closeOutbox()
+  closePhoneSpaces()
   client.clear()
   if (was && vaultWorks) await (everything ? vaultWipe(was) : vaultDelete(was, NAME)).catch(() => {})
 }

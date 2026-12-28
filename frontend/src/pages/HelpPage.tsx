@@ -264,6 +264,14 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         q: 'What if I change my mind?',
         a: 'Making a space Private stops everything from then on; what an AI read before can’t be un-read. Making it Smart again, or moving a note from it to a Smart space, lets AI read it. When you delete a Private space you choose: delete everything in it, or move it to Others, where AI may read it.',
       },
+      {
+        q: 'Can I keep something only on my phone?',
+        a: 'Yes. At the foot of Spaces, under “Only on this phone”, make a space there. Notes and to-dos in it never leave the phone: not to our server, not to an AI, not to a connected app. You can add, tick, change and search them, with or without internet. It has no reminders, no questions and answers, and isn’t on your other devices.',
+      },
+      {
+        q: 'What if I lose that phone?',
+        a: 'Then what is only on it is gone, and we can’t bring it back. The same happens if you remove the app or clear its data. Tap “Backup” next to “Only on this phone” to make one file with everything in those spaces, locked with a password you choose, and keep it somewhere else. The same button puts a backup back. Without its password nobody can open the file. Signing out keeps these spaces for you; deleting your account deletes them.',
+      },
     ],
   },
   {

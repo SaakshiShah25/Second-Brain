@@ -14,6 +14,7 @@ import NewSpaceSheet from '../components/NewSpaceSheet'
 import SpaceGrid from '../components/SpaceGrid'
 import SpaceTile from '../components/SpaceTile'
 import ItemRow from '../components/ItemRow'
+import OnThisPhone, { PhoneHits, usePhoneHitCount } from '../components/phone/OnThisPhone'
 import SharedWithYou from '../components/sharing/SharedWithYou'
 import ItemSheet from '../components/ItemSheet'
 import InteractionCard from '../components/InteractionCard'
@@ -107,7 +108,8 @@ export default function NotesPage() {
   const searchResults = words.length
     ? (notes ?? []).filter((n) => inFocus(n.initiative_id) && matchesAll(words, [n.summary, n.raw_text, n.initiative?.name, n.initiative_id ? undefined : 'others']))
     : []
-  const nothingFound = spaceHits.length + listHits.length + itemHits.length + searchResults.length === 0
+  const phoneHits = usePhoneHitCount(focusId === null ? words : [])
+  const nothingFound = phoneHits + spaceHits.length + listHits.length + itemHits.length + searchResults.length === 0
   const updateStatus = useUpdateTaskStatus()
   const [openItemId, setOpenItemId] = useState<number | null>(null)
   const openItem = (taskData?.tasks ?? []).find((t) => t.id === openItemId) ?? null
@@ -329,6 +331,7 @@ export default function NotesPage() {
               </div>
             </section>
           )}
+          {phoneHits > 0 && <PhoneHits words={words} />}
           {openItem && <ItemSheet task={openItem} onClose={() => setOpenItemId(null)} />}
         </div>
       ) : focusId !== null ? (
@@ -374,6 +377,7 @@ export default function NotesPage() {
       )}
 
       {!q && focusId === null && <SharedWithYou />}
+      {!q && focusId === null && <OnThisPhone />}
 
       {newSpace && <NewSpaceSheet onClose={() => setNewSpace(false)} />}
 
