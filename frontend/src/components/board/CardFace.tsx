@@ -8,6 +8,7 @@ import type { Task } from '../../api/types'
 import { friendlyDate, shortDate } from '../../lib/dates'
 import { noteHead } from '../../lib/noteText'
 import { byDue, isOverdue, todayIso } from '../../lib/items'
+import { inListOrder, inOrder } from '../../lib/order'
 import { docName } from '../../lib/documentShare'
 import ItemSheet from '../ItemSheet'
 import { linkFacts, LinkPicture } from '../LinkCard'
@@ -137,7 +138,7 @@ function Body({ card, space, busy, onQuick }: { card: BoardCard; space: SpaceStu
     </button>
   )
   if (card.kind === 'todos' || card.kind === 'list') {
-    const all = openItems(cardItems(card, space)).sort(byDue)
+    const all = openItems(cardItems(card, space)).sort(card.kind === 'list' ? inListOrder : inOrder(todayIso()))
     const rows = all.slice(0, card.size === 'full' ? 6 : 4)
     const task = space.items.find((t) => t.id === taskId)
     return (

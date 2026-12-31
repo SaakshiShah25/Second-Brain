@@ -496,6 +496,14 @@ def update_task_fields(user_id: str, task_id: int, **fields):
         _db().table("task").update(_encrypt_fields("task", fields, user_id)).eq("id", task_id).eq("user_id", user_id).execute()
 
 
+_order_seen = {"ok": False, "asked": 0.0}
+
+
+def todo_order_supported() -> bool:
+    """scripts/migration_68_todo_order.sql has run."""
+    return _supported(_order_seen, "task", "sort_order")
+
+
 def set_tasks_initiative(user_id: str, interaction_id: int, initiative_id) -> None:
     """A note moved to another category: the tasks it created follow it. No-op until the task options SQL has run."""
     if not task_extras_supported():

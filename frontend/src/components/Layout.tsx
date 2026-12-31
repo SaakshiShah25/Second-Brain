@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { CalendarDays, FileText, Home, Keyboard, LayoutGrid, Mic, Search, Settings as SettingsIcon, UserRound, type LucideIcon } from 'lucide-react'
+import { CalendarCheck, CalendarDays, FileText, Home, Keyboard, LayoutGrid, Mic, Search, Settings as SettingsIcon, UserRound, type LucideIcon } from 'lucide-react'
 import ConfiaLogo from './ConfiaLogo'
 import Toaster from './Toast'
 import FeedbackMoment from './FeedbackMoment'
@@ -27,11 +27,11 @@ const IS_MAC = /Mac|iPhone|iPad/.test(navigator.userAgent)
 const SEARCH_KEYS = IS_MAC ? '⌘ K' : 'Ctrl K'
 
 // Pages that use a laptop's width; the rest (the chat, Settings, Help) stay a readable column.
-const WIDE = [/^\/today$/, /^\/notes$/, /^\/links$/, /^\/calendar$/, /^\/admin$/]
+const WIDE = [/^\/today$/, /^\/notes$/, /^\/links$/, /^\/calendar$/, /^\/my-today$/, /^\/admin$/]
 
 // Four places only: new features arrive as cards or inside these, never as a tab. `also`: the pages that belong to a tab.
 const tabs: { to: string; label: string; icon: LucideIcon; end: boolean; also: RegExp }[] = [
-  { to: '/', label: 'Home', icon: Home, end: true, also: /^\/(today|rediscover)/ },
+  { to: '/', label: 'Home', icon: Home, end: true, also: /^\/(my-today|today|rediscover)/ },
   { to: '/calendar', label: 'Calendar', icon: CalendarDays, end: false, also: /^\/calendar/ },
   { to: '/notes', label: 'Spaces', icon: LayoutGrid, end: false, also: /^\/(spaces\/|links|note\/)/ },
   { to: '/you', label: 'You', icon: UserRound, end: false, also: /^\/(people|settings|help|meetings|documents|apps)/ },
@@ -122,11 +122,12 @@ function useHoverLabels() {
 }
 
 // Keyboard shortcuts for a laptop (ignored while typing in a field, and on a phone-sized window):
-//   g then h / c / s / y / t / p   go to Home / Calendar / Spaces / You / all to-dos / People      / or n   jump to the add / search box      ?   this list
+//   g then h / m / c / s / y / t / p   go to Home / My today / Calendar / Spaces / You / all to-dos / People      / or n   jump to the add / search box      ?   this list
 const SHORTCUTS: { keys: string; does: string }[] = [
   { keys: SEARCH_KEYS, does: 'Search everything' },
   { keys: 'g  then  t', does: 'Go to all to-dos' },
   { keys: 'g  then  h', does: 'Go to Home' },
+  { keys: 'g  then  m', does: 'Go to My today' },
   { keys: 'g  then  c', does: 'Go to Calendar' },
   { keys: 'g  then  s', does: 'Go to Spaces' },
   { keys: 'g  then  y', does: 'Go to You' },
@@ -150,7 +151,7 @@ function useShortcuts(onHelp: () => void) {
       if (waitingForSecondKey) {
         waitingForSecondKey = false
         window.clearTimeout(timer)
-        const to = { t: '/today', h: '/', c: '/calendar', s: '/notes', y: '/you', p: '/people' }[e.key.toLowerCase()]
+        const to = { t: '/today', h: '/', m: '/my-today', c: '/calendar', s: '/notes', y: '/you', p: '/people' }[e.key.toLowerCase()]
         if (to) {
           e.preventDefault()
           navigate(to)
@@ -244,7 +245,7 @@ export default function Layout() {
   // bare tab address is sent Home; a link that opens something specific (a notification, ?open=<id>) is left alone.
   useEffect(() => {
     setInitiativeFilter(null, 'spaces')
-    if ((pathname === '/today' || pathname === '/notes' || pathname === '/calendar' || pathname === '/you') && !search) navigate('/', { replace: true })
+    if ((pathname === '/today' || pathname === '/notes' || pathname === '/calendar' || pathname === '/my-today' || pathname === '/you') && !search) navigate('/', { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   // If task reminders are on, tell the server this device's current time zone each time the app opens.
@@ -291,12 +292,17 @@ export default function Layout() {
                 data-tour-nav={tab.to}
                 onClick={() => tab.to === '/notes' && setInitiativeFilter(null, 'spaces')}
                 className={({ isActive }) =>
-                  `pressable flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] ${isActive || tab.also.test(pathname) ? 'bg-accent-soft font-semibold text-accent' : 'text-text-muted hover:bg-bg-hover'}`
+                  `pressable flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] ${isActive || (tab.also.test(pathname) && pathname !== '/my-today') ? 'bg-accent-soft font-semibold text-accent' : 'text-text-muted hover:bg-bg-hover'}`
                 }
               >
                 <tab.icon size={20} strokeWidth={1.9} />
                 {tab.label}
               </NavLink>
+              {tab.to === '/' && (
+                <NavLink to="/my-today" className={({ isActive }) => `pressable mt-1 flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] ${isActive ? 'bg-accent-soft font-semibold text-accent' : 'text-text-muted hover:bg-bg-hover'}`}>
+                  <CalendarCheck size={20} strokeWidth={1.9} /> My today
+                </NavLink>
+              )}
               {tab.to === '/notes' && <SidebarSpaces />}
             </div>
           ))}

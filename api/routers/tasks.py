@@ -16,7 +16,7 @@ import email_reminders
 import people
 import search_index
 from api.auth import get_current_user_id
-from api.schemas import TaskCreate, TaskStatusUpdate
+from api.schemas import TaskCreate, TaskOrder, TaskStatusUpdate
 
 router = APIRouter()
 
@@ -98,6 +98,18 @@ def create_task(body: TaskCreate, user_id: str = Depends(get_current_user_id)):
 def delete_task(task_id: int, user_id: str = Depends(get_current_user_id)):
     db.delete_task(user_id, task_id)
     search_index.enqueue(user_id, "task", [], prune_after=True)
+    return {"ok": True}
+
+
+@router.put("/order")
+def order_tasks(body: TaskOrder, user_id: str = Depends(get_current_user_id)):
+    """The to-dos (or entries of one list) shown together, in the order they were dragged into."""
+    if not db.todo_order_supported():
+        raise HTTPException(503, "Changing the order of to-dos isn't available yet.")
+    if len(body.ids) > 300:
+        raise HTTPException(400, "That is too many to put in order at once.")
+    for n, task_id in enumerate(dict.fromkeys(body.ids), 1):
+        db.update_task_fields(user_id, task_id, sort_order=n)
     return {"ok": True}
 
 

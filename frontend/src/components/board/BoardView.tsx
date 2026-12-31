@@ -1,12 +1,13 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { DndContext, DragOverlay, MouseSensor, TouchSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { DndContext, DragOverlay, MouseSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragOverEvent } from '@dnd-kit/core'
 import { ArrowDown, ArrowUp, Check, ChevronRight, Link2, ListChecks, ListTodo, Maximize2, Minimize2, NotebookText, Plus, X } from 'lucide-react'
 import { useArrangeBoard, useBoard, useEditCard, useOrderCards, useRemoveCard, type BoardCard } from '../../api/boards'
 import { useDocuments } from '../../api/documents'
 import { usePeople } from '../../api/people'
 import type { Interaction, ItemList, Task } from '../../api/types'
 import { useConnection } from '../../lib/connection'
+import { buzz, dragOn, moveIn } from '../../lib/order'
 import Button from '../Button'
 import ConfirmDialog from '../ConfirmDialog'
 import AddCardSheet from './AddCardSheet'
@@ -39,7 +40,8 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
   const [draggingId, setDraggingId] = useState<number | null>(null)
   // The order just chosen, shown until the server's answer has it too.
   const [moved, setMoved] = useState<number[] | null>(null)
-  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 180, tolerance: 8 } }))
+  const lastOver = useRef<number | null>(null)
+  const sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(TouchSensor, { activationConstraint: { delay: 260, tolerance: 8 } }))
 
   const message = (text: string, action: string, onClick: () => void) => (
     <p className="py-8 text-center text-[0.9375rem] text-text-muted">
@@ -85,18 +87,38 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
     setOpenId(card.id < 0 && ['habit', 'counter', 'tracker'].includes(card.kind) ? await stored(card) : card.id)
   }
 
-  function put(id: number, to: number) {
+  const placed = (id: number, to: number) => {
     const ids = all.map((c) => c.id)
-    const from = ids.indexOf(id)
-    if (from < 0 || to < 0 || to >= ids.length || from === to) return
-    ids.splice(from, 1)
-    ids.splice(to, 0, id)
-    setMoved(ids)
-    order.mutate(ids, { onSettled: () => setMoved(null) })
+    return to < 0 || to >= ids.length ? ids : moveIn(ids, id, ids[to])
   }
-  const onDragEnd = (e: DragEndEvent) => {
+  async function save(ids: number[]) {
+    setMoved(ids)
+    try {
+      if (!board!.stored) {
+        // Moving a card is the first change to a starting board: it is written down, and its cards get their own ids.
+        const at = new Map(all.map((c) => [c.id, c.position]))
+        const rows = await arrange.mutateAsync()
+        ids = ids.map((id) => rows.find((r) => r.position === at.get(id))?.id ?? id)
+        setMoved(ids)
+      }
+      await order.mutateAsync(ids)
+    } catch {
+      // said by the app; the cards go back
+    }
+    setMoved(null)
+  }
+  const put = (id: number, to: number) => void save(placed(id, to))
+  // While a card is held over another, the others make room; letting go keeps it there.
+  const onDragOver = (e: DragOverEvent) => {
+    const over = e.over ? Number(e.over.id) : null
+    if (over === null || over === lastOver.current) return
+    lastOver.current = over
+    if (over !== Number(e.active.id)) setMoved(placed(Number(e.active.id), all.findIndex((c) => c.id === over)))
+  }
+  const onDragEnd = () => {
     setDraggingId(null)
-    if (e.over) put(Number(e.active.id), all.findIndex((c) => c.id === Number(e.over!.id)))
+    if (moved && moved.some((id, i) => id !== board.cards[i]?.id)) void save(moved)
+    else setMoved(null)
   }
 
   const face = (c: BoardCard) => <CardFace card={c} space={space} onOpen={() => open(c)} cardId={() => stored(c)} />
@@ -107,7 +129,7 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
     <section aria-label={space.spaceName}>
       {arranging && (
         <div className="mb-3 flex items-center gap-3">
-          <p className="min-w-0 flex-1 text-[0.875rem] text-text-muted">Hold and drag a card to move it.</p>
+          <p className="min-w-0 flex-1 text-[0.875rem] text-text-muted">Move, widen or remove cards.</p>
           <Button size="sm" variant="primary" onClick={() => onArranging(false)}>
             <Check size={16} strokeWidth={2.4} /> Done
           </Button>
@@ -116,12 +138,26 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
       {arranging && !ready ? (
         <StoreFirst run={stored} />
       ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={(e) => setDraggingId(Number(e.active.id))} onDragEnd={onDragEnd} onDragCancel={() => setDraggingId(null)}>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={pointerWithin}
+          onDragStart={(e) => {
+            buzz()
+            lastOver.current = null
+            setDraggingId(Number(e.active.id))
+          }}
+          onDragOver={onDragOver}
+          onDragEnd={onDragEnd}
+          onDragCancel={() => {
+            setDraggingId(null)
+            setMoved(null)
+          }}
+        >
           <div className="grid grid-flow-dense grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
             {cards.map((c, i) => (
               <div key={c.id} className={c.size === 'full' ? 'col-span-2' : ''}>
                 {arranging ? (
-                  <Movable id={c.id}>
+                  <Movable id={c.id} framed>
                     <div inert>{face(c)}</div>
                     <div className="absolute inset-x-0 bottom-0 flex justify-center gap-0.5 rounded-b-2xl border-t border-border bg-bg-elevated p-1">
                       <Tool label={`Move ${c.title} earlier`} disabled={i === 0} onClick={() => put(c.id, i - 1)} icon={ArrowUp} />
@@ -131,7 +167,9 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
                     </div>
                   </Movable>
                 ) : (
-                  face(c)
+                  <Movable id={c.id} disabled={!board.can_change || offline || unreachable}>
+                    {face(c)}
+                  </Movable>
                 )}
               </div>
             ))}
@@ -159,6 +197,7 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
           <Plus size={16} strokeWidth={2.2} /> Add a card
         </button>
       )}
+      {board.can_change && !arranging && cards.length > 1 && <p className="mt-1 text-center text-[0.8125rem] text-text-faint">Hold a card and drag it to move it.</p>}
       {adding && <AddCardSheet space={space} cards={all} onClose={() => setAdding(false)} />}
       {opened && <CardSheet card={opened} space={space} onClose={() => setOpenId(null)} />}
       {removing && (
@@ -196,18 +235,20 @@ function StoreFirst({ run }: { run: () => Promise<unknown> }) {
   )
 }
 
-function Movable({ id, children }: { id: number; children: ReactNode }) {
-  const drag = useDraggable({ id })
-  const drop = useDroppable({ id })
+// A card that can be held and moved. `framed`: while arranging, with room for its buttons.
+function Movable({ id, framed = false, disabled = false, children }: { id: number; framed?: boolean; disabled?: boolean; children: ReactNode }) {
+  const drag = useDraggable({ id, disabled })
+  const drop = useDroppable({ id, disabled })
   return (
     <div
       ref={(node) => {
         drag.setNodeRef(node)
         drop.setNodeRef(node)
       }}
-      {...drag.listeners}
-      className={`relative h-full rounded-2xl bg-bg-card pb-10 select-none [-webkit-touch-callout:none] ${drag.isDragging ? 'opacity-30' : ''} ${drop.isOver && !drag.isDragging ? 'ring-2 ring-accent' : 'ring-1 ring-border-strong'}`}
-      style={{ touchAction: 'manipulation', cursor: 'grab' }}
+      {...dragOn(drag.listeners)}
+      onContextMenu={(e) => window.matchMedia('(pointer: coarse)').matches && e.preventDefault()}
+      className={`relative h-full rounded-2xl bg-bg-card select-none [-webkit-touch-callout:none] ${drag.isDragging ? 'opacity-30' : ''} ${framed ? 'pb-10 ring-1 ring-border-strong' : ''}`}
+      style={{ touchAction: 'manipulation', cursor: framed ? 'grab' : undefined }}
     >
       {children}
     </div>

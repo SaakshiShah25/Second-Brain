@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
-Calm colours for something opened every day: a soft tinted paper, dark (never black) ink, and ONE accent. Four palettes share the
+The page is plain white (near-black in the dark theme), never tinted: colour comes from ONE accent and from the things themselves. Four accents share the
 same tokens; <html data-palette> picks one (lib/palette.ts, Settings > Appearance) and data-theme picks light or dark. In every one of
 them, text, faint text, the accent as text and the words on a filled button have a contrast of at least 4.5 to 1 on the page.
 
@@ -12,189 +12,189 @@ them, text, faint text, the accent as text and the words on a filled button have
 Exposed as CSS variables here and mapped into Tailwind's theme below via @theme: extend these tokens rather than hardcoding a colour.
 */
 
-/* Clay - warm oat paper, terracotta. The default. */
+/* White, warm red-orange. The default. */
 :root {
-  --sb-bg: #faf6f0;
-  --sb-bg-elevated: #f3ede4;
+  --sb-bg: #ffffff;
+  --sb-bg-elevated: #f5f5f6;
   --sb-bg-card: #ffffff;
-  --sb-bg-hover: #ebe4d9;
-  --sb-border: rgba(43, 38, 34, 0.08);
-  --sb-border-strong: rgba(43, 38, 34, 0.16);
-  --sb-text: #2b2622;
-  --sb-text-muted: #6a6057;
-  --sb-text-faint: #796f64;
-  --sb-accent: #a84b28;
-  --sb-accent-hover: #8f3d1f;
-  --sb-accent-soft: rgba(168, 75, 40, 0.09);
+  --sb-bg-hover: #efeff1;
+  --sb-border: rgba(20, 20, 24, 0.09);
+  --sb-border-strong: rgba(20, 20, 24, 0.17);
+  --sb-text: #18181b;
+  --sb-text-muted: #5a5a62;
+  --sb-text-faint: #6c6c75;
+  --sb-accent: #c4421a;
+  --sb-accent-hover: #a63512;
+  --sb-accent-soft: rgba(196, 66, 26, 0.08);
   --sb-accent-contrast: #ffffff;
-  --sb-brand: #a84b28;
-  --sb-brand-soft: rgba(168, 75, 40, 0.14);
-  --sb-brand-ink: #a84b28;
-  --sb-link: #a84b28;
+  --sb-brand: #c4421a;
+  --sb-brand-soft: rgba(196, 66, 26, 0.13);
+  --sb-brand-ink: #c4421a;
+  --sb-link: #c4421a;
 }
 :root[data-theme="dark"] {
-  --sb-bg: #1a1715;
-  --sb-bg-elevated: #221e1b;
-  --sb-bg-card: #26221f;
-  --sb-bg-hover: #2f2a26;
-  --sb-border: rgba(241, 235, 227, 0.08);
-  --sb-border-strong: rgba(241, 235, 227, 0.16);
-  --sb-text: #f1ebe3;
-  --sb-text-muted: #b7ada1;
-  --sb-text-faint: #8f867b;
-  --sb-accent: #e8916b;
-  --sb-accent-hover: #f0a685;
-  --sb-accent-soft: rgba(232, 145, 107, 0.16);
-  --sb-accent-contrast: #1a1715;
-  --sb-brand: #e8916b;
-  --sb-brand-soft: rgba(232, 145, 107, 0.2);
-  --sb-brand-ink: #e8916b;
-  --sb-link: #e8916b;
+  --sb-bg: #121213;
+  --sb-bg-elevated: #1c1c1e;
+  --sb-bg-card: #1c1c1e;
+  --sb-bg-hover: #29292c;
+  --sb-border: rgba(255, 255, 255, 0.1);
+  --sb-border-strong: rgba(255, 255, 255, 0.18);
+  --sb-text: #f4f4f5;
+  --sb-text-muted: #b0b0b6;
+  --sb-text-faint: #8e8e95;
+  --sb-accent: #ff9166;
+  --sb-accent-hover: #ffa885;
+  --sb-accent-soft: rgba(255, 145, 102, 0.16);
+  --sb-accent-contrast: #121213;
+  --sb-brand: #ff9166;
+  --sb-brand-soft: rgba(255, 145, 102, 0.2);
+  --sb-brand-ink: #ff9166;
+  --sb-link: #ff9166;
 }
 
-/* Dusk - cool grey paper, slate blue. */
+/* White, clear blue. */
 :root[data-palette="dusk"] {
-  --sb-bg: #f6f7f9;
-  --sb-bg-elevated: #edeff3;
+  --sb-bg: #ffffff;
+  --sb-bg-elevated: #f5f5f6;
   --sb-bg-card: #ffffff;
-  --sb-bg-hover: #e3e7ed;
-  --sb-border: rgba(35, 42, 51, 0.08);
-  --sb-border-strong: rgba(35, 42, 51, 0.16);
-  --sb-text: #232a33;
-  --sb-text-muted: #5b6673;
-  --sb-text-faint: #687380;
-  --sb-accent: #3f6795;
-  --sb-accent-hover: #33557d;
-  --sb-accent-soft: rgba(63, 103, 149, 0.09);
+  --sb-bg-hover: #efeff1;
+  --sb-border: rgba(20, 20, 24, 0.09);
+  --sb-border-strong: rgba(20, 20, 24, 0.17);
+  --sb-text: #18181b;
+  --sb-text-muted: #5a5a62;
+  --sb-text-faint: #6c6c75;
+  --sb-accent: #2563c9;
+  --sb-accent-hover: #1d50a6;
+  --sb-accent-soft: rgba(37, 99, 201, 0.08);
   --sb-accent-contrast: #ffffff;
-  --sb-brand: #3f6795;
-  --sb-brand-soft: rgba(63, 103, 149, 0.14);
-  --sb-brand-ink: #3f6795;
-  --sb-link: #3f6795;
+  --sb-brand: #2563c9;
+  --sb-brand-soft: rgba(37, 99, 201, 0.13);
+  --sb-brand-ink: #2563c9;
+  --sb-link: #2563c9;
 }
 :root[data-palette="dusk"][data-theme="dark"] {
-  --sb-bg: #14181d;
-  --sb-bg-elevated: #1b2027;
-  --sb-bg-card: #1f252d;
-  --sb-bg-hover: #272e37;
-  --sb-border: rgba(232, 237, 243, 0.08);
-  --sb-border-strong: rgba(232, 237, 243, 0.16);
-  --sb-text: #e8edf3;
-  --sb-text-muted: #a8b3c0;
-  --sb-text-faint: #808b98;
-  --sb-accent: #8db4e2;
-  --sb-accent-hover: #a7c6ec;
-  --sb-accent-soft: rgba(141, 180, 226, 0.16);
-  --sb-accent-contrast: #14181d;
-  --sb-brand: #8db4e2;
-  --sb-brand-soft: rgba(141, 180, 226, 0.2);
-  --sb-brand-ink: #8db4e2;
-  --sb-link: #8db4e2;
+  --sb-bg: #121213;
+  --sb-bg-elevated: #1c1c1e;
+  --sb-bg-card: #1c1c1e;
+  --sb-bg-hover: #29292c;
+  --sb-border: rgba(255, 255, 255, 0.1);
+  --sb-border-strong: rgba(255, 255, 255, 0.18);
+  --sb-text: #f4f4f5;
+  --sb-text-muted: #b0b0b6;
+  --sb-text-faint: #8e8e95;
+  --sb-accent: #86b4f8;
+  --sb-accent-hover: #a3c6fa;
+  --sb-accent-soft: rgba(134, 180, 248, 0.16);
+  --sb-accent-contrast: #121213;
+  --sb-brand: #86b4f8;
+  --sb-brand-soft: rgba(134, 180, 248, 0.2);
+  --sb-brand-ink: #86b4f8;
+  --sb-link: #86b4f8;
 }
 
-/* Lagoon - sea-mist paper, deep teal blue. */
+/* White, teal blue. */
 :root[data-palette="lagoon"] {
-  --sb-bg: #f5f8f8;
-  --sb-bg-elevated: #eaf0f0;
+  --sb-bg: #ffffff;
+  --sb-bg-elevated: #f5f5f6;
   --sb-bg-card: #ffffff;
-  --sb-bg-hover: #dfe8e8;
-  --sb-border: rgba(31, 44, 47, 0.08);
-  --sb-border-strong: rgba(31, 44, 47, 0.16);
-  --sb-text: #1f2c2f;
-  --sb-text-muted: #56676b;
-  --sb-text-faint: #64757a;
-  --sb-accent: #226f7f;
-  --sb-accent-hover: #1a5a68;
-  --sb-accent-soft: rgba(34, 111, 127, 0.09);
+  --sb-bg-hover: #efeff1;
+  --sb-border: rgba(20, 20, 24, 0.09);
+  --sb-border-strong: rgba(20, 20, 24, 0.17);
+  --sb-text: #18181b;
+  --sb-text-muted: #5a5a62;
+  --sb-text-faint: #6c6c75;
+  --sb-accent: #0c7489;
+  --sb-accent-hover: #095c6d;
+  --sb-accent-soft: rgba(12, 116, 137, 0.08);
   --sb-accent-contrast: #ffffff;
-  --sb-brand: #226f7f;
-  --sb-brand-soft: rgba(34, 111, 127, 0.14);
-  --sb-brand-ink: #226f7f;
-  --sb-link: #226f7f;
+  --sb-brand: #0c7489;
+  --sb-brand-soft: rgba(12, 116, 137, 0.13);
+  --sb-brand-ink: #0c7489;
+  --sb-link: #0c7489;
 }
 :root[data-palette="lagoon"][data-theme="dark"] {
-  --sb-bg: #121919;
-  --sb-bg-elevated: #192222;
-  --sb-bg-card: #1d2727;
-  --sb-bg-hover: #243030;
-  --sb-border: rgba(230, 239, 239, 0.08);
-  --sb-border-strong: rgba(230, 239, 239, 0.16);
-  --sb-text: #e6efef;
-  --sb-text-muted: #a3b5b6;
-  --sb-text-faint: #7b8e90;
-  --sb-accent: #6fbccb;
-  --sb-accent-hover: #8dcdd9;
-  --sb-accent-soft: rgba(111, 188, 203, 0.16);
-  --sb-accent-contrast: #121919;
-  --sb-brand: #6fbccb;
-  --sb-brand-soft: rgba(111, 188, 203, 0.2);
-  --sb-brand-ink: #6fbccb;
-  --sb-link: #6fbccb;
+  --sb-bg: #121213;
+  --sb-bg-elevated: #1c1c1e;
+  --sb-bg-card: #1c1c1e;
+  --sb-bg-hover: #29292c;
+  --sb-border: rgba(255, 255, 255, 0.1);
+  --sb-border-strong: rgba(255, 255, 255, 0.18);
+  --sb-text: #f4f4f5;
+  --sb-text-muted: #b0b0b6;
+  --sb-text-faint: #8e8e95;
+  --sb-accent: #62c3d6;
+  --sb-accent-hover: #85d2e1;
+  --sb-accent-soft: rgba(98, 195, 214, 0.16);
+  --sb-accent-contrast: #121213;
+  --sb-brand: #62c3d6;
+  --sb-brand-soft: rgba(98, 195, 214, 0.2);
+  --sb-brand-ink: #62c3d6;
+  --sb-link: #62c3d6;
 }
 
-/* Rosewood - soft blush paper, muted rose. */
+/* White, rose. */
 :root[data-palette="rose"] {
-  --sb-bg: #fbf6f5;
-  --sb-bg-elevated: #f4ecea;
+  --sb-bg: #ffffff;
+  --sb-bg-elevated: #f5f5f6;
   --sb-bg-card: #ffffff;
-  --sb-bg-hover: #ece2df;
-  --sb-border: rgba(46, 36, 39, 0.08);
-  --sb-border-strong: rgba(46, 36, 39, 0.16);
-  --sb-text: #2e2427;
-  --sb-text-muted: #6d5d61;
-  --sb-text-faint: #7b6a6f;
-  --sb-accent: #a24660;
-  --sb-accent-hover: #88384f;
-  --sb-accent-soft: rgba(162, 70, 96, 0.09);
+  --sb-bg-hover: #efeff1;
+  --sb-border: rgba(20, 20, 24, 0.09);
+  --sb-border-strong: rgba(20, 20, 24, 0.17);
+  --sb-text: #18181b;
+  --sb-text-muted: #5a5a62;
+  --sb-text-faint: #6c6c75;
+  --sb-accent: #c22f5c;
+  --sb-accent-hover: #a1244a;
+  --sb-accent-soft: rgba(194, 47, 92, 0.08);
   --sb-accent-contrast: #ffffff;
-  --sb-brand: #a24660;
-  --sb-brand-soft: rgba(162, 70, 96, 0.14);
-  --sb-brand-ink: #a24660;
-  --sb-link: #a24660;
+  --sb-brand: #c22f5c;
+  --sb-brand-soft: rgba(194, 47, 92, 0.13);
+  --sb-brand-ink: #c22f5c;
+  --sb-link: #c22f5c;
 }
 :root[data-palette="rose"][data-theme="dark"] {
-  --sb-bg: #1b1517;
-  --sb-bg-elevated: #241c1f;
-  --sb-bg-card: #292023;
-  --sb-bg-hover: #31272a;
-  --sb-border: rgba(243, 233, 235, 0.08);
-  --sb-border-strong: rgba(243, 233, 235, 0.16);
-  --sb-text: #f3e9eb;
-  --sb-text-muted: #b9a8ad;
-  --sb-text-faint: #91808a;
-  --sb-accent: #e58fa4;
-  --sb-accent-hover: #eda8b9;
-  --sb-accent-soft: rgba(229, 143, 164, 0.16);
-  --sb-accent-contrast: #1b1517;
-  --sb-brand: #e58fa4;
-  --sb-brand-soft: rgba(229, 143, 164, 0.2);
-  --sb-brand-ink: #e58fa4;
-  --sb-link: #e58fa4;
+  --sb-bg: #121213;
+  --sb-bg-elevated: #1c1c1e;
+  --sb-bg-card: #1c1c1e;
+  --sb-bg-hover: #29292c;
+  --sb-border: rgba(255, 255, 255, 0.1);
+  --sb-border-strong: rgba(255, 255, 255, 0.18);
+  --sb-text: #f4f4f5;
+  --sb-text-muted: #b0b0b6;
+  --sb-text-faint: #8e8e95;
+  --sb-accent: #f88fab;
+  --sb-accent-hover: #faa9bf;
+  --sb-accent-soft: rgba(248, 143, 171, 0.16);
+  --sb-accent-contrast: #121213;
+  --sb-brand: #f88fab;
+  --sb-brand-soft: rgba(248, 143, 171, 0.2);
+  --sb-brand-ink: #f88fab;
+  --sb-link: #f88fab;
 }
 
 /* The same in every palette. */
 :root {
-  --sb-danger: #bf3b3f;
-  --sb-success: #2f7d55;
+  --sb-danger: #c9302c;
+  --sb-success: #1c7c4a;
   /* Task priority: high / normal / low, and the text colour on a filled one. */
-  --sb-prio-high: #b8446a;
-  --sb-prio-normal: #94690f;
-  --sb-prio-low: #2f7d62;
+  --sb-prio-high: #c2335b;
+  --sb-prio-normal: #8f6400;
+  --sb-prio-low: #16785a;
   --sb-prio-on: #ffffff;
   /* "Owed by them": not --sb-danger, which means an error or something destructive. */
-  --sb-them-task: #a8447f;
-  --sb-scrim: rgba(24, 22, 20, 0.36);
-  --sb-shadow: 0 1px 2px rgba(30, 26, 22, 0.04);
-  --sb-shadow-float: 0 2px 6px rgba(30, 26, 22, 0.06), 0 10px 30px rgba(30, 26, 22, 0.1);
+  --sb-them-task: #b2357c;
+  --sb-scrim: rgba(15, 15, 18, 0.4);
+  --sb-shadow: 0 1px 2px rgba(15, 15, 20, 0.04);
+  --sb-shadow-float: 0 2px 6px rgba(15, 15, 20, 0.06), 0 10px 30px rgba(15, 15, 20, 0.1);
 
-  --sb-fun-orange: #b5602f;
-  --sb-fun-sun: #94690f;
-  --sb-fun-sky: #37719b;
-  --sb-fun-pink: #a8487a;
-  --sb-fun-teal: #2c7a75;
-  --sb-fun-blue: #4a65ab;
-  --sb-fun-red: #b24755;
-  --sb-fun-grey: #736b63;
+  --sb-fun-orange: #b84a14;
+  --sb-fun-sun: #8f6400;
+  --sb-fun-sky: #1f6fa8;
+  --sb-fun-pink: #b8327a;
+  --sb-fun-teal: #0f766e;
+  --sb-fun-blue: #3d5bd0;
+  --sb-fun-red: #c93545;
+  --sb-fun-grey: #6b6b74;
 
   /* Settings > Text size, applied on top of the base size below. */
   --user-font-scale: 1;
@@ -208,7 +208,7 @@ Exposed as CSS variables here and mapped into Tailwind's theme below via @theme:
   --sb-prio-high: #ee93af;
   --sb-prio-normal: #e0b765;
   --sb-prio-low: #7fc9ac;
-  --sb-prio-on: #1b1a17;
+  --sb-prio-on: #121213;
   --sb-them-task: #e59cc4;
   --sb-scrim: rgba(0, 0, 0, 0.55);
   --sb-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
@@ -221,7 +221,7 @@ Exposed as CSS variables here and mapped into Tailwind's theme below via @theme:
   --sb-fun-teal: #7cc8c1;
   --sb-fun-blue: #a2b6ea;
   --sb-fun-red: #ec97a2;
-  --sb-fun-grey: #b0a89e;
+  --sb-fun-grey: #a9a9b2;
 
   color-scheme: dark;
 }

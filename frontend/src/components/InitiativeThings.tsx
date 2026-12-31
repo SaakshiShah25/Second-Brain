@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Check, ListChecks, Pencil, Plus, Trash2, X, type LucideIcon } from 'lucide-react'
 import { useUpdateList, useDeleteList } from '../api/lists'
-import { useDeleteItem, useUpdateTaskStatus } from '../api/tasks'
+import { useDeleteItem, useOrderTasks, useUpdateTaskStatus } from '../api/tasks'
 import type { ItemList, Task } from '../api/types'
-import { shiftDays } from '../lib/dueReminder'
-import { byDue, todayIso } from '../lib/items'
+import { todayIso } from '../lib/items'
+import { DUE_GROUPS, dueGroup, inListOrder, inOrder, moveIn } from '../lib/order'
 import ConfirmDialog from './ConfirmDialog'
-import DragToSpace, { Draggable } from './DragToSpace'
+import DragToSpace, { Sortable } from './DragToSpace'
 import ItemRow from './ItemRow'
 import ItemSheet from './ItemSheet'
 import AddToSpace from './AddToSpace'
@@ -126,11 +127,13 @@ function ListBlock({
       {adding && <QuickAdd listId={list.id} initiativeId={spaceId} placeholder={`Add to ${list.name}`} autoFocus />}
       {items.length > 0 ? (
         <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
+          <SortableContext items={items.map((t) => t.id)} strategy={verticalListSortingStrategy}>
           {items.map((t) => (
-            <Draggable key={t.id} task={t}>
+            <Sortable key={t.id} task={t} group={`list${list.id}`}>
               <ItemRow task={t} compactDate onToggle={row.onToggle} onOpen={row.onOpen} onDelete={editing ? row.onDelete : undefined} onSwipeRemove={row.onSwipeRemove} swipe={false} />
-            </Draggable>
+            </Sortable>
           ))}
+          </SortableContext>
         </div>
       ) : (
         <p className="px-1 text-[0.875rem] text-text-faint">Nothing on this list yet - tap + to add.</p>
@@ -162,6 +165,7 @@ export default function InitiativeThings({
   const updateStatus = useUpdateTaskStatus()
   const deleteItem = useDeleteItem()
   const deleteList = useDeleteList()
+  const order = useOrderTasks()
   const [openId, setOpenId] = useState<number | null>(null)
   // The to-do just added: it glows for a moment, is scrolled into view and named in a toast, so you can see where it went.
   const [flashId, setFlashId] = useState<number | null>(null)
@@ -179,12 +183,12 @@ export default function InitiativeThings({
   const [justDone, setJustDone] = useState<Set<number>>(new Set())
   const [removing, setRemoving] = useState<{ id: number; name: string; count: number } | null>(null)
   const active = items.find((t) => t.id === openId) ?? null
-  const todos = items.filter((t) => (t.status === 'open' || justDone.has(t.id)) && !t.list_id).sort((a, b) => byDue(a, b) || a.id - b.id)
+  const todos = items.filter((t) => (t.status === 'open' || justDone.has(t.id)) && !t.list_id).sort(inOrder(todayIso()))
   const lists = new Map<number, { title: string; name: string; items: Task[] }>()
   // A list made for this space shows from the start, empty or not.
   for (const l of labels) lists.set(l.id, { title: `${l.emoji ? `${l.emoji} ` : ''}${l.name}`, name: l.name, items: [] })
-  // Entries stay in the order they were added, ticked or not.
-  for (const t of [...items].filter((x) => x.list_id).sort((a, b) => a.id - b.id)) {
+  // Entries stay in the order they were added, or dragged into, ticked or not.
+  for (const t of [...items].filter((x) => x.list_id).sort(inListOrder)) {
     const l = t.item_list
     const entry = lists.get(t.list_id!) ?? { title: `${l?.emoji ? `${l.emoji} ` : ''}${l?.name ?? 'List'}`, name: l?.name ?? 'list', items: [] }
     entry.items.push(t)
@@ -201,15 +205,11 @@ export default function InitiativeThings({
     onSwipeRemove: (t) => deleteItem.mutate(t.id),
   }
   const today = todayIso()
-  const soon = shiftDays(today, 7)
-  const groups: { title: string; test: (t: Task) => boolean }[] = [
-    { title: 'Overdue', test: (t) => !!t.due_date && t.due_date < today },
-    { title: 'Today', test: (t) => t.due_date === today },
-    { title: 'Next 7 days', test: (t) => !!t.due_date && t.due_date > today && t.due_date <= soon },
-    { title: 'Later', test: (t) => !!t.due_date && t.due_date > soon },
-    { title: 'No date', test: (t) => !t.due_date },
-  ]
-  const filled = groups.map((g) => ({ ...g, rows: todos.filter(g.test) })).filter((g) => g.rows.length)
+  const filled = DUE_GROUPS.map((title, n) => ({ title, rows: todos.filter((t) => dueGroup(t, today) === n) })).filter((g) => g.rows.length)
+  function reorder(moved: Task, over: number) {
+    const beside = moved.list_id ? (lists.get(moved.list_id)?.items ?? []) : todos.filter((t) => dueGroup(t, today) === dueGroup(moved, today))
+    order.mutate(moveIn(beside.map((t) => t.id), moved.id, over))
+  }
   const todosNode = (
     <section key="todos" aria-label="To-dos">
       <QuickAdd
@@ -230,15 +230,18 @@ export default function InitiativeThings({
             </h2>
           )}
           <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
+            <SortableContext items={g.rows.map((t) => t.id)} strategy={verticalListSortingStrategy}>
             {g.rows.map((t) => (
-              <Draggable key={t.id} task={t} flash={t.id === flashId}>
+              <Sortable key={t.id} task={t} group={g.title} flash={t.id === flashId}>
                 <ItemRow task={t} compactDate onToggle={row.onToggle} onOpen={row.onOpen} onSwipeRemove={row.onSwipeRemove} swipe={false} />
-              </Draggable>
+              </Sortable>
             ))}
+            </SortableContext>
           </div>
         </div>
       ))}
       {todos.length === 0 && <p className={EMPTY}>Nothing to do here.</p>}
+      {filled.some((g) => g.rows.length > 1) && <p className="px-1 text-[0.8125rem] text-text-faint">Hold a to-do and drag it to change the order.</p>}
     </section>
   )
   const listsNode = (
@@ -274,7 +277,7 @@ export default function InitiativeThings({
   </section>
   )
   return (
-    <DragToSpace tasks={items}>
+    <DragToSpace tasks={items} onOrder={reorder}>
       <div className="mb-4">
         {only === 'todos' ? todosNode : listsNode}
         {active && <ItemSheet task={active} onClose={() => setOpenId(null)} />}

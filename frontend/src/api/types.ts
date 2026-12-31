@@ -50,6 +50,7 @@ export interface Task {
   item_list?: { id: number; name: string; emoji: string | null } | null
   repeat?: Repeat | null
   detail?: string | null
+  sort_order?: number | null // its place among the ones beside it once it was dragged (needs migration 68)
   // A saved link (needs migration 57).
   link?: TaskLink | null
   // In a space shared with others (api/sharing.ts): who added it, and who it was given to. Empty = you.

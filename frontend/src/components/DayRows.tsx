@@ -14,7 +14,8 @@ const COLOR = { event: 'var(--sb-fun-sky)', birthday: 'var(--sb-fun-pink)', todo
 export const thingColor = (t: DayThing) => COLOR[t.kind]
 
 // A day's things as rows: the time on the left, so the day reads down the page. A to-do is ticked here; anything opens with a tap.
-export default function DayRows({ things, showDate = false }: { things: DayThing[]; showDate?: boolean }) {
+// `big`: the one thing coming next, in its own colour.
+export default function DayRows({ things, showDate = false, big = false }: { things: DayThing[]; showDate?: boolean; big?: boolean }) {
   const { data } = useTasks('all')
   const setStatus = useUpdateTaskStatus()
   const [taskId, setTaskId] = useState<number | null>(null)
@@ -23,7 +24,7 @@ export default function DayRows({ things, showDate = false }: { things: DayThing
   const task = data?.tasks.find((t) => t.id === taskId)
   return (
     <>
-      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
+      <ul className={big ? 'overflow-hidden rounded-2xl py-1.5' : 'divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card'} style={big && things[0] ? { background: `color-mix(in srgb, ${thingColor(things[0])} 10%, var(--sb-bg-card))` } : undefined}>
         {things.map((t) => {
           const done = t.task?.status === 'done'
           const late = !!t.task && !t.later && isOverdue(t.task)
@@ -55,10 +56,10 @@ export default function DayRows({ things, showDate = false }: { things: DayThing
               )}
               <button type="button" onClick={() => (t.task ? setTaskId(t.task.id) : setEvent(t.event))} className="pressable flex min-h-13 min-w-0 flex-1 items-center gap-3 py-2 pr-4 text-left">
                 <span className="min-w-0 flex-1">
-                  <span className={`line-clamp-2 text-[0.9375rem] leading-snug font-medium ${done ? 'text-text-faint line-through' : ''}`}>{t.title}</span>
+                  <span className={`line-clamp-2 leading-snug ${big ? 'text-[1.125rem] font-semibold' : 'text-[0.9375rem] font-medium'} ${done ? 'text-text-faint line-through' : ''}`}>{t.title}</span>
                   {under.length > 0 && <span className={`block truncate text-[0.8125rem] ${late && showDate ? 'text-danger' : 'text-text-muted'}`}>{under.join(' · ')}</span>}
                 </span>
-                {t.time && t.time !== '00:00' && <span className={`flex-shrink-0 text-[0.8125rem] font-medium tabular-nums ${late ? 'text-danger' : 'text-text-muted'}`}>{timeLabel(t.time)}</span>}
+                {t.time && t.time !== '00:00' && <span className={`flex-shrink-0 tabular-nums ${big ? 'text-[1rem] font-semibold' : 'text-[0.8125rem] font-medium'} ${late ? 'text-danger' : big ? '' : 'text-text-muted'}`}>{timeLabel(t.time)}</span>}
               </button>
             </li>
           )

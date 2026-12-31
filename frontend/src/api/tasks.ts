@@ -184,3 +184,22 @@ export function useUpdateTaskFields() {
     },
   })
 }
+
+// To-dos of one heading, or entries of one list, in the order they were just dragged into. Shown at once, put back if it can't be kept.
+export function useOrderTasks() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (ids: number[]) => api.put('/api/tasks/order', { ids }),
+    onMutate: async (ids) => {
+      await queryClient.cancelQueries({ queryKey: ['tasks', 'all'] })
+      const before = queryClient.getQueryData<TasksResponse>(['tasks', 'all'])
+      queryClient.setQueryData<TasksResponse>(['tasks', 'all'], (old) =>
+        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (ids.includes(t.id) ? { ...t, sort_order: ids.indexOf(t.id) + 1 } : t)) } : old)
+      return { before }
+    },
+    onError: (_e, _ids, context) => {
+      if (context?.before) queryClient.setQueryData(['tasks', 'all'], context.before)
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['tasks'] }),
+  })
+}

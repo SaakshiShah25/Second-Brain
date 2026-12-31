@@ -8,6 +8,7 @@ import ResetPasswordPage from './pages/ResetPasswordPage'
 import TodayPage from './pages/TodayPage'
 import CalendarPage from './pages/CalendarPage'
 import ChatPage from './pages/ChatPage'
+import MyTodayPage from './pages/MyTodayPage'
 import NotesPage from './pages/NotesPage'
 import PeoplePage from './pages/PeoplePage'
 import PersonPage from './pages/PersonPage'
@@ -93,6 +94,7 @@ export default function App() {
         >
           <Route path="/" element={<ChatPage />} />
           <Route path="/notes" element={<NotesPage />} />
+          <Route path="/my-today" element={<MyTodayPage />} />
           <Route path="/calendar" element={<CalendarPage />} />
           <Route path="/links" element={<LinksPage />} />
           <Route path="/rediscover" element={<RediscoverPage />} />

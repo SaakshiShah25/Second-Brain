@@ -61,7 +61,7 @@ const STEPS: Step[] = [
   {
     icon: CalendarCheck,
     title: 'My today',
-    description: 'Tap “My today” at the top of Home for everything there is today: to-dos, reminders and events. Calendar shows the other days, and you can add to any of them.',
+    description: 'Tap “My today” at the top of Home for your day on one page: what is next, what is overdue and what can wait. Calendar shows the other days, and you can add to any of them.',
     path: '/',
     demo: 'today',
   },

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, History, ListTodo, MapPin, MessageCircle, MessageCircleQuestion, MessageSquarePlus, Mic, X } from 'lucide-react'
+import { ArrowDown, CalendarCheck, ListTodo, MapPin, MessageCircle, MessageCircleQuestion, Mic, SquarePen, TextAlignStart, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { stopMessage, useChat, useInvalidateOnCapture, whatBecameOf } from '../api/chat'
 import { api, ApiError } from '../api/client'
 import { useInitiatives } from '../api/initiatives'
@@ -11,8 +11,7 @@ import { canRecordMeetings } from '../lib/meetingRecorder'
 import { upgradeShown, whenUpgraded } from '../lib/upgrade'
 import type { CaptureSavedResult, ChatMessage, ChatResult, PeopleResponse, PersonProfile } from '../api/types'
 import Greeting from '../components/Greeting'
-import MyToday from '../components/MyToday'
-import ChatsSheet from '../components/chat/ChatsSheet'
+import ChatsDrawer from '../components/chat/ChatsDrawer'
 import ChatBubble from '../components/chat/ChatBubble'
 import TypingIndicator from '../components/chat/TypingIndicator'
 import ChatInput, { type ChatInputHandle } from '../components/chat/ChatInput'
@@ -24,7 +23,8 @@ import { looksLikeQuestion } from '../lib/outboxRules'
 import { sayError } from '../lib/plainWords'
 import { wentWell } from '../lib/wentWell'
 import { canQueue, makeOp, queue } from '../lib/outbox'
-import { friendlyDate, isoLocal } from '../lib/dates'
+import { useMyToday } from '../lib/useMyToday'
+import { useSwipeDrawer } from '../lib/useSwipeDrawer'
 import { todayIso } from '../lib/items'
 import { useChatSession } from '../chat/ChatSessionContext'
 import { deleteCapture } from '../lib/undoCapture'
@@ -54,10 +54,13 @@ function openHistory(messages: ChatMessage[], privateIds: Set<number>) {
 // Home, and the one chat for everything. A space can be attached to it: what is said is then saved there, and answered from there first.
 export default function ChatPage() {
   const { current, messages, setMessages, space: spaceId, setSpace, start, chats: allChats, open } = useChatSession()
-  const chats = allChats.filter((c) => c.count > 0)
-  const recent = chats.slice(0, 4)
+  const last = allChats.find((c) => c.count > 0)
   const [params, setParams] = useSearchParams()
-  const [showChats, setShowChats] = useState(false)
+  const pageRef = useRef<HTMLDivElement>(null)
+  const drawerRef = useRef<HTMLElement>(null)
+  const scrimRef = useRef<HTMLDivElement>(null)
+  const [showChats, setShowChats] = useSwipeDrawer(pageRef, drawerRef, scrimRef)
+  const { count: todayCount } = useMyToday()
   const [rested, setRested] = useState(() => {
     const last = messages[messages.length - 1]?.at
     return !!last && Date.now() - new Date(last).getTime() > RESTED
@@ -408,17 +411,20 @@ export default function ChatPage() {
   }[usage.mode]
 
   return (
-    <div className="flex w-full flex-1 flex-col ">
+    <div ref={pageRef} className="flex w-full flex-1 flex-col" style={{ touchAction: 'pan-y' }}>
       {/* Sticky: after a long conversation the profile button must still be in reach without scrolling back up. */}
       <header className="sticky top-0 z-20 -mx-4 -mt-2 flex h-[3.25rem] items-center gap-2 bg-bg px-4 pt-2">
         <button type="button" onClick={() => setShowChats(true)} aria-label="All chats" className="pressable -ml-2 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-text-muted">
-          <History size={20} strokeWidth={1.9} />
+          <TextAlignStart size={22} strokeWidth={1.9} />
         </button>
         <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium text-text-muted">{isEmpty ? '' : current.title}</span>
-        <MyToday />
+        <Link to="/my-today" className="pressable flex h-9 flex-shrink-0 items-center gap-1.5 rounded-full bg-accent-soft pr-3 pl-2.5 text-[0.875rem] font-semibold text-accent">
+          <CalendarCheck size={17} strokeWidth={2.1} /> My today
+          {todayCount > 0 && <span className="min-w-5 rounded-full bg-accent px-1.5 text-center text-[0.75rem] leading-5 text-accent-contrast tabular-nums">{todayCount}</span>}
+        </Link>
         {messages.length > 0 && (
           <button type="button" onClick={newChat} disabled={isBusy} aria-label="New chat" className="pressable flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-text-muted disabled:opacity-40">
-            <MessageSquarePlus size={20} strokeWidth={1.9} />
+            <SquarePen size={20} strokeWidth={1.9} />
           </button>
         )}
       </header>
@@ -431,37 +437,23 @@ export default function ChatPage() {
               <Greeting />
               <p className="mt-1.5 text-[0.9375rem] text-text-muted">Say or write anything. It finds its own place.</p>
             </div>
-            {recent.length > 0 && (
-              <section aria-label="Your chats">
-                <div className="mb-1.5 flex items-center justify-between px-1">
-                  <h2 className="text-[0.875rem] font-semibold text-text-muted">Your chats</h2>
-                  {chats.length > recent.length && (
-                    <button type="button" onClick={() => setShowChats(true)} className="pressable h-8 text-[0.875rem] font-medium text-accent">
-                      See all
-                    </button>
-                  )}
-                </div>
-                <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
-                  {recent.map((c) => (
-                    <li key={c.id}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          open(c.id)
-                          setRested(false)
-                        }}
-                        className="pressable flex min-h-13 w-full items-center gap-3 px-4 py-2 text-left"
-                      >
-                        <MessageCircle size={18} strokeWidth={2} className="flex-shrink-0 text-accent" />
-                        <span className="min-w-0 flex-1 truncate text-[0.9375rem]">{c.title || 'Chat'}</span>
-                        <span className="flex-shrink-0 text-[0.8125rem] text-text-faint">{friendlyDate(isoLocal(new Date(c.updatedAt)))}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+            {last && (
+              <button
+                type="button"
+                onClick={() => {
+                  open(last.id)
+                  setRested(false)
+                }}
+                className="pressable mb-3 flex min-h-14 w-full items-center gap-3.5 rounded-2xl border border-border px-4 py-2.5 text-left"
+              >
+                <MessageCircle size={19} strokeWidth={2} className="flex-shrink-0 text-accent" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[0.8125rem] text-text-muted">Carry on with</span>
+                  <span className="block truncate text-[0.9375rem] font-medium">{last.title || 'Your last chat'}</span>
+                </span>
+              </button>
             )}
-            {recent.length === 0 && (
+            {!last && (
               <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
                 {starters.map(({ icon: Icon, title, body, onClick }) => (
                   <li key={title}>
@@ -611,10 +603,16 @@ export default function ChatPage() {
 
       {reporting && <ReportSheet about={reporting.about} reply={reporting.reply} initialTag={reporting.tag} onClose={() => setReporting(null)} />}
 
-      {showChats && <ChatsSheet spaceName={(id) => initiativeList.find((i) => i.id === id)?.name} onClose={() => {
-        setShowChats(false)
-        setRested(false)
-      }} />}
+      <ChatsDrawer
+        open={showChats}
+        onClose={() => setShowChats(false)}
+        onPick={() => {
+          setShowChats(false)
+          setRested(false)
+        }}
+        panel={drawerRef}
+        scrim={scrimRef}
+      />
     </div>
   )
 }

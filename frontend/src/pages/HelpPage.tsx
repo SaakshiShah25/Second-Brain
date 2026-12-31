@@ -21,7 +21,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'What are Home, Calendar, Spaces and You?',
-        a: 'Home is where you log things, ask questions and pick up your last chats. “My today” at the top lists everything there is today. Calendar shows your days: to-dos, reminders, birthdays and, if you connect it, Google Calendar. Spaces is everything you logged, grouped by area of your life (Work, Family, Health…). You holds what is yours: your memory, people, meetings, documents, links and the settings.',
+        a: 'Home is where you log things, and ask questions. Swipe right (or tap the lines at the top left) for your chats. “My today” at the top opens a page about your day. Calendar shows your days: to-dos, reminders, birthdays and, if you connect it, Google Calendar. Spaces is everything you logged, grouped by area of your life (Work, Family, Health…). You holds what is yours: your memory, people, meetings, documents, links and the settings.',
       },
     ],
   },
@@ -59,6 +59,10 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       {
         q: 'Can I speak into a note?',
         a: 'Yes. Open any note and tap Speak at the bottom. What you say goes in where your cursor is, and you can change it like anything you typed. In a space, Notes → Speak starts a new note this way. Private spaces have no Speak button, because turning speech into words uses an AI provider.',
+      },
+      {
+        q: 'Can I change the order of things?',
+        a: 'Yes. Hold something for a moment, then drag it up or down: a card on a space’s page, a to-do or a list entry in a space, or a space in the list of spaces. To-dos stay under their own heading (Today, Next 7 days…), because that comes from their date.',
       },
       {
         q: 'How do I plan something for a day?',
@@ -132,11 +136,11 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'Does each space have its own chat?',
-        a: 'There is one chat, on Home. Open it from a space and it is about that space: what you save goes there and answers look there first. Tap the ✕ on the space’s name to go back to everything. If a chat gets long, start a new one with the button at the top right; the clock at the top left lists them all.',
+        a: 'There is one chat, on Home. Open it from a space and it is about that space: what you save goes there and answers look there first. Tap the ✕ on the space’s name to go back to everything. If a chat gets long, start a new one with the button at the top right. Swipe right on Home for all your chats, by day; hold one to rename or delete it.',
       },
       {
         q: 'What is “My today” at the top of Home?',
-        a: 'Everything there is for you today, in one list: what is overdue, today’s to-dos, reminders and calendar events in order, and anything marked high priority. The number is how many there are. Tick a to-do there, tap it to change it, or add something for today.',
+        a: 'A page about your day: one sentence on how it looks, what is next and how soon, then what is overdue, your schedule, your to-dos and anything marked high priority. Below that: what you gave to others, tomorrow, and what is coming up. “Move to today” brings everything overdue to today in one tap. The number on the button is how many things still need you.',
       },
       {
         q: 'Why is this under Coming up?',

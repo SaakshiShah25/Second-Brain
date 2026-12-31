@@ -81,6 +81,10 @@ class NoteCreate(BaseModel):
     initiative_id: Optional[int] = None
 
 
+class TaskOrder(BaseModel):
+    ids: list[int]
+
+
 class TaskStatusUpdate(BaseModel):
     status: Optional[str] = None  # "open" | "done"
     owner: Optional[str] = None  # "me" | "them"

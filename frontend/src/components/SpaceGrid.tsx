@@ -4,36 +4,25 @@ import {
   DragOverlay,
   MouseSensor,
   TouchSensor,
-  pointerWithin,
-  rectIntersection,
-  useDraggable,
-  useDroppable,
+  closestCenter,
   useSensor,
   useSensors,
-  type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import { useReorderInitiatives } from '../api/initiatives'
 import type { Initiative } from '../api/types'
+import { buzz } from '../lib/order'
 import DeleteSpaceDialog from './DeleteSpaceDialog'
-
-// The tile under the finger (or mouse) wins; if the pointer is over none, whichever the dragged tile overlaps most.
-const collide: CollisionDetection = (args) => {
-  const under = pointerWithin(args)
-  return under.length > 0 ? under : rectIntersection(args)
-}
 
 // One tile that can be picked up and dropped on another. "Others" (id 0) always stays last, so it is neither.
 function Slot({ id, onMenu, children }: { id: number; onMenu: (id: number) => void; children: ReactNode }) {
   const movable = id !== 0
-  const drag = useDraggable({ id, disabled: !movable })
-  const drop = useDroppable({ id, disabled: !movable })
+  const drag = useSortable({ id, disabled: !movable })
   return (
     <div
-      ref={(node) => {
-        drag.setNodeRef(node)
-        drop.setNodeRef(node)
-      }}
+      ref={drag.setNodeRef}
       {...drag.listeners}
       onContextMenu={(e) => {
         // A mouse's right-click offers Delete. A phone's long press is handled when the finger lifts (see onDragEnd),
@@ -41,11 +30,12 @@ function Slot({ id, onMenu, children }: { id: number; onMenu: (id: number) => vo
         e.preventDefault()
         if (movable && !(e.nativeEvent as unknown as { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities?.firesTouchEvents) onMenu(id)
       }}
-      className="outline-none transition-shadow select-none [-webkit-touch-callout:none]"
+      className="bg-bg-card outline-none select-none [-webkit-touch-callout:none]"
       style={{
         opacity: drag.isDragging ? 0.35 : 1,
         touchAction: 'manipulation',
-        boxShadow: drop.isOver && !drag.isDragging ? 'inset 0 0 0 2px var(--sb-accent)' : undefined,
+        transform: CSS.Translate.toString(drag.transform),
+        transition: drag.transition,
       }}
     >
       {children}
@@ -76,7 +66,7 @@ export default function SpaceGrid<T extends { id: number }>({
   // Plain taps and scrolling still work: a touch has to rest for a moment (and a mouse move a little) to pick a tile up.
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 350, tolerance: 8 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 260, tolerance: 8 } }),
   )
   const dragging = blocks.find((b) => b.id === draggingId) ?? null
 
@@ -109,13 +99,18 @@ export default function SpaceGrid<T extends { id: number }>({
   }
 
   return (
-    <DndContext sensors={sensors} collisionDetection={collide} onDragStart={(e) => setDraggingId(Number(e.active.id))} onDragEnd={onDragEnd} onDragCancel={() => setDraggingId(null)}>
+    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={(e) => {
+        buzz()
+        setDraggingId(Number(e.active.id))
+      }} onDragEnd={onDragEnd} onDragCancel={() => setDraggingId(null)}>
       <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
+        <SortableContext items={blocks.filter((b) => b.id !== 0).map((b) => b.id)} strategy={verticalListSortingStrategy}>
         {blocks.map((b) => (
           <Slot key={b.id} id={b.id} onMenu={setDeleting}>
             {renderTile(b)}
           </Slot>
         ))}
+        </SortableContext>
         {trailing}
       </div>
       {blocks.filter((b) => b.id !== 0).length > 0 && (

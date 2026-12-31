@@ -1926,3 +1926,10 @@ alter table plan_grant add column if not exists plan text not null default 'test
 insert into schema_migration (number, name) values (67, 'migration_67_next_version') on conflict (name) do nothing;
 
 notify pgrst, 'reload schema';
+
+-- 68. task.sort_order: its place among the ones beside it, once somebody has moved them. Null = by date, as before.
+alter table task add column if not exists sort_order integer;
+
+insert into schema_migration (number, name) values (68, 'migration_68_todo_order') on conflict (name) do nothing;
+
+notify pgrst, 'reload schema';

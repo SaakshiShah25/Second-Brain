@@ -202,3 +202,15 @@ def test_the_download_has_the_new_things_too(client):
     client.put("/api/context", json={"about": "I run a bakery."})
     got = client.get("/api/settings/export").json()
     assert got["my_context"]["about"] == "I run a bakery." and got["chats"] == [] and isinstance(got["names_hidden_from_ai"], list)
+
+
+def test_to_dos_keep_the_order_they_are_dragged_into(client, monkeypatch):
+    ids = [client.post("/api/tasks", json={"description": f"Thing {n}"}).json()["id"] for n in range(3)]
+    monkeypatch.setattr(db, "todo_order_supported", lambda: False)
+    assert client.put("/api/tasks/order", json={"ids": ids}).status_code == 503
+    monkeypatch.setattr(db, "todo_order_supported", lambda: True)
+    others = db.get_client().table("task").insert({"user_id": "somebody-else", "description": "x", "status": "open"}).execute().data[0]["id"]
+    assert client.put("/api/tasks/order", json={"ids": [ids[2], others, ids[0], ids[1]]}).status_code == 200
+    rows = {r["id"]: r.get("sort_order") for r in db.get_client().table("task").select("*").execute().data}
+    assert rows[ids[2]] < rows[ids[0]] < rows[ids[1]] and rows[others] is None
+    assert client.put("/api/tasks/order", json={"ids": list(range(301))}).status_code == 400

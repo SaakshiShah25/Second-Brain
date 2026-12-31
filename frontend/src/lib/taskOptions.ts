@@ -1,5 +1,5 @@
 import type { Task } from '../api/types'
-import { isoLocal } from './dates'
+import { isoLocal } from './dates.ts'
 
 export type Priority = 'high' | 'normal' | 'low'
 
