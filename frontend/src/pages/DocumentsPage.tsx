@@ -35,7 +35,7 @@ export default function DocumentsPage() {
   return (
     <div>
       <PageHeader
-        title="Documents"
+        title="My documents"
         backTo="/you"
         subtitle={all.length > 0 ? <span className="inline-flex items-center gap-1"><Lock size={13} strokeWidth={2} /> {all.length} file{all.length === 1 ? '' : 's'}, encrypted</span> : undefined}
         actions={data?.ready && (

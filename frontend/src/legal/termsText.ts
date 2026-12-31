@@ -1,11 +1,11 @@
 // Standard Terms of Service + Privacy template, written specifically for
 // what MyConfía actually does (a personal notes/CRM app that sends
-// captured text to Groq, Cohere, and Supabase - named honestly below
+// captured text to Groq, NVIDIA and Cohere, and stores it with Supabase - named honestly below
 // rather than left as generic boilerplate). This is a reasonable starting
 // point, not a substitute for a lawyer's review before any real public
 // or commercial launch.
 
-export const TERMS_LAST_UPDATED = 'December 28, 2026'
+export const TERMS_LAST_UPDATED = 'December 31, 2026'
 
 export const TERMS_TEXT = `
 _Last updated: ${TERMS_LAST_UPDATED}_
@@ -26,13 +26,15 @@ You're responsible for keeping your login credentials secure and for all activit
 
 You retain ownership of the notes, tasks, and other content you enter into the App ("Your Content"). You're solely responsible for Your Content, including making sure you have the right to record and store information about the people you log - for example, being mindful of your own local privacy obligations when noting personal details about someone else.
 
-You grant us a limited license to process, store, and transmit Your Content solely to provide the App's features to you (extracting structured info, answering your questions, generating briefings, and similar). We don't use Your Content to train AI models or share it for advertising.
+You grant us a limited license to process, store, and transmit Your Content solely to provide the App's features to you (extracting structured info, answering your questions, generating briefings, and similar). We don't use Your Content to train AI models or share it for advertising. The providers in Section 5 handle what they receive under their own terms.
 
 ## 5. Third-Party Services
 
 The App relies on the following third parties to function. Using the App means Your Content (or parts of it) will be sent to them for processing:
 
 - **Groq** - turns your voice into text, and processes your notes and questions to extract structured information and generate answers.
+- **NVIDIA** - runs AI models that process your notes and questions, alongside Groq or when Groq is busy.
+- **Google Gemini** - may read a document you ask us to read and file, on a paid plan of ours with Google.
 - **Razorpay** - takes payments for paid plans. It sees your payment details; we never do.
 - **Cohere** - generates semantic embeddings of your notes to power search.
 - **Supabase** - hosts the database and authentication that stores your account and content.
@@ -45,7 +47,9 @@ We collect the account information you provide at signup (email), the content yo
 
 When a note mentions someone in your life, the App keeps a page for them: their name, which notes and to-dos involve them, and lasting details you wrote (such as their family, work or likes). Only you can see it, and you can edit or delete any of it.
 
-**Please don't log anything you wouldn't want shared with our AI providers.** As described in Section 5, the content you enter is sent to Groq and Cohere to extract information, answer your questions, and power search - this is necessary for the App to work, and applies to everything you log, not just what you mark as sensitive. Avoid typing into notes or questions things like government ID numbers, passwords, financial account details, or other highly sensitive information you wouldn't want processed by a third-party AI service.
+**Please don't log anything you wouldn't want shared with our AI providers.** As described in Section 5, the content you enter is sent to Groq, NVIDIA and Cohere to extract information, answer your questions, and power search - this is necessary for the App to work, and applies to everything you log, not just what you mark as sensitive. Avoid typing into notes or questions things like government ID numbers, passwords, financial account details, or other highly sensitive information you wouldn't want processed by a third-party AI service.
+
+**Names.** Unless you switch it off in Settings, the names of people you have saved, words you add yourself, phone numbers and email addresses are swapped for stand-ins (such as "Person3") before text goes to an AI provider, and swapped back in the answer. The list of stand-ins is stored encrypted, for your account only. This lowers what a provider learns; it does not make your text anonymous. A name you have not saved yet is sent as written, and so are other details in the text. Recordings, pictures and scanned documents are sent as they are, because what is in them isn't known until they have been read.
 
 **Private spaces.** You can make a space Private. From then on nothing in it, and nothing you write or ask inside it, is sent to an AI provider or shown to an app you connected. It is stored encrypted on our server like everything else. What was sent to an AI provider before you made the space Private cannot be called back, and a message you write on Home without choosing the space first is read by an AI provider to work out where it belongs. Someone you share a Private space with sees what is in it.
 
@@ -57,11 +61,13 @@ When a note mentions someone in your life, the App keeps a page for them: their 
 
 **Recorded meetings.** When you record a meeting, the sound is sent to Groq in short pieces to be turned into words, and is not stored on our server; your phone keeps each piece only until that is done. The words are stored encrypted, and sent to an AI provider once to write the summary. You can delete the transcript, or the whole meeting, at any time. **You are responsible for getting the agreement of everyone being recorded**, wherever the law asks for it.
 
-**Apps you connect.** If you connect Claude or ChatGPT, you choose which spaces it may see and whether it may change anything. What it reads goes to the company behind it (Anthropic or OpenAI) and is handled under that company's terms, not ours. Settings lists what each app read or changed for the last 90 days, and lets you pause or disconnect it.
+**Apps you connect.** If you connect Claude or ChatGPT, you choose which spaces it may see and whether it may change anything. What it reads goes to the company behind it (Anthropic or OpenAI) and is handled under that company's terms, not ours. Settings lists what each app read or changed for the last 90 days, and lets you pause or disconnect it. Under You, My context shows exactly what these apps are told about you at the start, and lets you change it.
 
 **Spaces you share.** People you invite into a space see everything in it, including what was there before they joined, and your name. You see their name and email; members see each other's names. They don't see the rest of your account. What someone adds to a space belongs to that space and stays there when they leave. Whoever asks a question in a shared space sends that space's notes to our AI providers, as with your own questions.
 
-**Google.** If you connect Google Calendar, we read your events to show the next one and who is coming. We do not store them, change them, or send them to an AI provider or to an app you connected. From Google Drive we can open only the files you pick. We keep their names, and fetch a file from your Drive when you open it. Our use of information received from Google follows the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including its Limited Use requirements. Disconnecting deletes our access.
+**Google.** If you connect Google Calendar, we read your events to show them in your calendar here, with where they are and who is coming. We do not store them, change them, or send them to an AI provider or to an app you connected. From Google Drive we can open only the files you pick. We keep their names, and fetch a file from your Drive when you open it. Our use of information received from Google follows the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including its Limited Use requirements. If you connect Gmail or allow Drive search, we can read, but never send, change or delete. We look only when you search, show you what was found, and do not store it or send it to an AI provider. When you save a result as a note or a to-do, that copy becomes your content here and is treated like anything else you write, including by our AI providers unless it is in a Private space. Disconnecting deletes our access.
+
+**Slack.** The same applies if you connect Slack: we search what you yourself can see, only when you ask, and keep only what you save.
 
 **Emails you forward.** If you turn on your forwarding address, emails you send to it pass through Resend, our email provider, and are filed as documents or notes. No AI reads one when it arrives; after that it is treated like any other note or document. Emails that you did not send yourself are dropped.
 

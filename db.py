@@ -111,6 +111,10 @@ _ENCRYPTED_TEXT_FIELDS = {
     "connection_log": ["said"],
     "google_grant": ["access_token", "refresh_token", "email"],
     "space_member": ["name", "email"],
+    "conversation": ["title"],
+    "name_alias": ["value"],
+    "my_context": ["about"],
+    "slack_grant": ["access_token", "team"],
 }
 _ENCRYPTED_JSON_FIELDS = {
     "interaction": ["sentiment", "topics", "extracted_facts", "decisions", "concerns"],
@@ -120,6 +124,7 @@ _ENCRYPTED_JSON_FIELDS = {
     "bundle": ["items"],
     "task": ["link"],
     "meeting": ["who", "card"],
+    "conversation": ["messages"],
 }
 
 
@@ -1050,8 +1055,9 @@ def get_plan_grant(email: str) -> Optional[dict]:
     return rows[0] if rows else None
 
 
-def set_plan_grant(email: str, until: Optional[str], note: str, granted_by: str) -> None:
-    _db().table("plan_grant").upsert({"email": email.lower(), "until": until, "note": note, "granted_by": granted_by}, on_conflict="email").execute()
+def set_plan_grant(email: str, until: Optional[str], note: str, granted_by: str, plan: str = "tester") -> None:
+    which = {"plan": plan} if next_version_supported() else {}
+    _db().table("plan_grant").upsert({"email": email.lower(), "until": until, "note": note, "granted_by": granted_by, **which}, on_conflict="email").execute()
 
 
 def delete_plan_grant(grant_id: int) -> None:
@@ -2257,3 +2263,98 @@ def get_confirmed_email(user_id: str) -> str:
     """The account's address, or '' when nobody has shown it is theirs."""
     user = _db().auth.admin.get_user_by_id(user_id).user
     return (user.email or "") if getattr(user, "email_confirmed_at", None) else ""
+
+
+# ---------- Saved chats (schema.sql section 67, api/routers/conversations.py) ----------
+
+_next_seen = {"ok": False, "asked": 0.0}
+
+
+def next_version_supported() -> bool:
+    """scripts/migration_67_next_version.sql has run: saved chats, stand-in names, my own context, plan interest, Slack."""
+    return _supported(_next_seen, "slack_grant", "user_id")
+
+
+def get_conversations(user_id: str) -> list:
+    """Every chat without its messages, newest first."""
+    rows = _db().table("conversation").select("id, title, message_count, space_id, version, updated_at").eq("user_id", user_id).order("updated_at", desc=True).limit(500).execute().data
+    return _decrypt_rows("conversation", rows)
+
+
+def get_conversation(user_id: str, conversation_id: str) -> Optional[dict]:
+    rows = _db().table("conversation").select("*").eq("user_id", user_id).eq("id", conversation_id).execute().data
+    return _decrypt_row("conversation", rows[0]) if rows else None
+
+
+def add_conversation(user_id: str, conversation_id: str, **fields) -> bool:
+    """False when that id is taken already."""
+    row = _encrypt_fields("conversation", {"id": conversation_id, "user_id": user_id, "version": 1, "updated_at": datetime.now(timezone.utc).isoformat(), **fields})
+    return bool(_db().table("conversation").upsert(row, on_conflict="id", ignore_duplicates=True).execute().data)
+
+
+def save_conversation(user_id: str, conversation_id: str, version: int, **fields) -> bool:
+    """Only if it is still the version that was read."""
+    row = _encrypt_fields("conversation", {"version": version + 1, "updated_at": datetime.now(timezone.utc).isoformat(), **fields}, user_id)
+    return bool(_db().table("conversation").update(row).eq("user_id", user_id).eq("id", conversation_id).eq("version", version).execute().data)
+
+
+def delete_conversation(user_id: str, conversation_id: str) -> None:
+    _db().table("conversation").delete().eq("user_id", user_id).eq("id", conversation_id).execute()
+
+
+# ---------- Stand-ins for names (names_hidden.py, schema.sql section 67) ----------
+
+def hides_names(user_id: str) -> bool:
+    rows = _db().table("user_preference").select("*").eq("user_id", user_id).execute().data
+    return not rows or rows[0].get("hide_names") is not False
+
+
+def get_name_aliases(user_id: str) -> list:
+    return _decrypt_rows("name_alias", _db().table("name_alias").select("alias, kind, value").eq("user_id", user_id).execute().data)
+
+
+def add_name_aliases(user_id: str, rows: list) -> None:
+    """A stand-in that is taken already stays as it is."""
+    _db().table("name_alias").upsert([_encrypt_fields("name_alias", {**r, "user_id": user_id}) for r in rows], on_conflict="user_id,alias", ignore_duplicates=True).execute()
+
+
+def delete_name_aliases(user_id: str, aliases: list) -> None:
+    _db().table("name_alias").delete().eq("user_id", user_id).in_("alias", aliases).execute()
+
+
+# ---------- My context, plan requests and Slack (schema.sql section 67) ----------
+
+def get_my_context(user_id: str) -> dict:
+    rows = _db().table("my_context").select("about, parts").eq("user_id", user_id).execute().data
+    return _decrypt_rows("my_context", rows)[0] if rows else {}
+
+
+def save_my_context(user_id: str, **fields) -> None:
+    fields["updated_at"] = datetime.now(timezone.utc).isoformat()
+    _db().table("my_context").upsert(_encrypt_fields("my_context", {"user_id": user_id, **fields}), on_conflict="user_id").execute()
+
+
+def get_plan_interest(user_id: str) -> Optional[str]:
+    rows = _db().table("plan_interest").select("plan").eq("user_id", user_id).execute().data
+    return rows[0]["plan"] if rows else None
+
+
+def get_all_plan_interest() -> list:
+    return _db().table("plan_interest").select("email, plan, created_at").order("created_at", desc=True).execute().data
+
+
+def save_plan_interest(user_id: str, email: str, plan: str) -> None:
+    _db().table("plan_interest").upsert({"user_id": user_id, "email": email, "plan": plan}, on_conflict="user_id").execute()
+
+
+def get_slack_grant(user_id: str) -> Optional[dict]:
+    rows = _db().table("slack_grant").select("*").eq("user_id", user_id).execute().data
+    return _decrypt_rows("slack_grant", rows)[0] if rows else None
+
+
+def save_slack_grant(user_id: str, **fields) -> None:
+    _db().table("slack_grant").upsert(_encrypt_fields("slack_grant", {"user_id": user_id, **fields}), on_conflict="user_id").execute()
+
+
+def delete_slack_grant(user_id: str) -> None:
+    _db().table("slack_grant").delete().eq("user_id", user_id).execute()

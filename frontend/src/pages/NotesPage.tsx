@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronRight, LayoutGrid, Mic, Plus, Search, X } from 'lucide-react'
+import { ChevronRight, LayoutGrid, Link2, Mic, Plus, Search, X } from 'lucide-react'
 import { useInitiatives } from '../api/initiatives'
 import { useNotes } from '../api/notes'
 import { useLists } from '../api/lists'
@@ -17,7 +17,7 @@ import ItemRow from '../components/ItemRow'
 import OnThisPhone, { PhoneHits, usePhoneHitCount } from '../components/phone/OnThisPhone'
 import SharedWithYou from '../components/sharing/SharedWithYou'
 import ItemSheet from '../components/ItemSheet'
-import InteractionCard from '../components/InteractionCard'
+import { NoteRows } from '../components/SpaceNotes'
 import PageHeader from '../components/PageHeader'
 import { useConnection } from '../lib/connection'
 import { useInitiativeFilter } from '../lib/initiativeFilter'
@@ -42,9 +42,6 @@ export default function NotesPage() {
   const { data: allLists } = useLists()
   const [filter, setFilter] = useInitiativeFilter()
   const [query, setQuery] = useState('')
-  // ?open=<note id> (from a task's "View the note") opens that note straight away.
-  const [searchParams, setSearchParams] = useSearchParams()
-  const openNote = notes?.find((n) => n.id === (Number(searchParams.get('open')) || -1)) ?? null
 
   // Notes grouped by initiative id, 0 = Others.
   const groups = useMemo(() => {
@@ -157,6 +154,12 @@ export default function NotesPage() {
   const hasSomething = !!notes && (notes.length > 0 || (initiatives?.length ?? 0) > 0 || (taskData?.tasks.length ?? 0) > 0)
   const inSpace = filter !== null
   const navigate = useNavigate()
+  // An old link to a note (?open=<id>).
+  const [searchParams] = useSearchParams()
+  const oldLink = Number(searchParams.get('open')) || 0
+  useEffect(() => {
+    if (oldLink) navigate(`/note/${oldLink}`, { replace: true })
+  }, [oldLink, navigate])
   const [searchingHere, setSearchingHere] = useState(false)
   useEffect(() => setSearchingHere(false), [focusId])
   // Inside a space the box at the foot talks to that space (its own chat); the magnifier turns it into a search.
@@ -166,10 +169,10 @@ export default function NotesPage() {
         <Search size={18} strokeWidth={2} />
       </button>
       <div className="flex min-h-11 min-w-0 flex-1 items-center rounded-[1.4rem] border border-border-strong bg-bg-card shadow-card">
-        <button type="button" onClick={() => navigate(`/spaces/${focusId}/chat`)} className="pressable min-w-0 flex-1 truncate py-2.5 pl-4 text-left text-base text-text-faint">
+        <button type="button" onClick={() => navigate(`/?space=${focusId}`)} className="pressable min-w-0 flex-1 truncate py-2.5 pl-4 text-left text-base text-text-faint">
           Ask or add in {focusName}
         </button>
-        {initiatives?.find((i) => i.id === focusId)?.privacy !== 'private' && <button type="button" onClick={() => navigate(`/spaces/${focusId}/chat?mic=1`)} aria-label={`Talk to ${focusName}`} className="pressable m-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-accent text-accent-contrast">
+        {initiatives?.find((i) => i.id === focusId)?.privacy !== 'private' && <button type="button" onClick={() => navigate(`/?space=${focusId}&mic=1`)} aria-label={`Talk to ${focusName}`} className="pressable m-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-accent text-accent-contrast">
           <Mic size={18} strokeWidth={2.1} />
         </button>}
       </div>
@@ -222,28 +225,17 @@ export default function NotesPage() {
     <div className="flex flex-1 flex-col">
       {/* Inside a space its own card is the heading, under "‹ All spaces": a "Spaces" title above that only said the same
           thing twice. A laptop searches from the sidebar there, so the page's own search box is for the list of spaces. */}
-      {inSpace ? !desktop && <PageHeader showProfile /> : <PageHeader title="Spaces" showProfile />}
-      {desktop && !inSpace && searchBar && <div className="mb-5 lg:max-w-2xl">{searchBar}</div>}
-
-      {openNote && (
-        // The note's sheet floats above the page, so the card itself can stay out of sight.
-        <div hidden>
-          <InteractionCard
-            key={openNote.id}
-            interaction={openNote}
-            autoOpen
-            onClosed={() =>
-              setSearchParams(
-                (prev) => {
-                  prev.delete('open')
-                  return prev
-                },
-                { replace: true },
-              )
-            }
-          />
-        </div>
+      {!inSpace && (
+        <PageHeader
+          title="Spaces"
+          actions={
+            <button type="button" onClick={() => navigate('/links')} className="pressable flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.9375rem] font-medium text-text-muted">
+              <Link2 size={18} strokeWidth={2} /> Links
+            </button>
+          }
+        />
       )}
+      {desktop && !inSpace && searchBar && <div className="mb-5 lg:max-w-2xl">{searchBar}</div>}
 
       {!notes && (
         <div className="py-8 text-center">
@@ -324,11 +316,7 @@ export default function NotesPage() {
           {searchResults.length > 0 && (
             <section>
               {heading('Notes', searchResults.length)}
-              <div className="flex flex-col gap-2.5">
-                {searchResults.map((n) => (
-                  <InteractionCard key={n.id} interaction={n} />
-                ))}
-              </div>
+              <NoteRows notes={searchResults} />
             </section>
           )}
           {phoneHits > 0 && <PhoneHits words={words} />}
@@ -339,7 +327,6 @@ export default function NotesPage() {
         <InitiativeView
           key={focusId}
           onCollapse={() => setFilter(null)}
-          id={focusId}
           initiative={focusInitiative}
           notes={(groups.get(focusId) ?? empty).notes}
           items={itemGroups.get(focusId) ?? []}
@@ -354,10 +341,12 @@ export default function NotesPage() {
             <button
               type="button"
               onClick={() => setNewSpace(true)}
-              className="pressable flex h-full min-h-[10.5rem] w-full flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-border-strong p-3.5 text-text-muted"
+              className="pressable flex min-h-14 w-full items-center gap-3.5 px-4 text-left text-text-muted"
             >
-              <Plus size={26} strokeWidth={2} />
-              <span className="text-[0.9375rem] font-semibold">New space</span>
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-dashed border-border-strong">
+                <Plus size={19} strokeWidth={2} />
+              </span>
+              <span className="text-[0.9375rem] font-medium">New space</span>
             </button>
           }
           all={initiatives ?? []}

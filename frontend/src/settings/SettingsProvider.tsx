@@ -2,13 +2,11 @@ import { useLayoutEffect, useEffect, type ReactNode } from 'react'
 import { useEmailChoice, useSettings } from '../api/settings'
 import type { FontSize, Theme } from '../api/types'
 import { isOffline } from '../lib/connection'
+import { applyPalette } from '../lib/palette'
 import { deviceTimeZone } from '../lib/push'
 
 const THEME_KEY = 'sb-theme'
 const FONT_SIZE_KEY = 'sb-font-size'
-
-// Must match --sb-bg in styles/index.css for each theme.
-const THEME_BAR_COLOR: Record<Theme, string> = { light: '#fdfbf7', dark: '#141210' }
 
 function applyToDocument(theme: Theme, fontSize: FontSize) {
   document.documentElement.dataset.theme = theme
@@ -17,9 +15,7 @@ function applyToDocument(theme: Theme, fontSize: FontSize) {
   // picked in-app, not just the OS-level scheme index.html's media-query
   // metas key off - otherwise a dark-mode user on a light-mode phone gets
   // a paper-colored bar over a graphite app.
-  document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
-    meta.content = THEME_BAR_COLOR[theme]
-  })
+  applyPalette(theme)
 }
 
 // Applies the theme/font-size preference to <html> (see index.css's

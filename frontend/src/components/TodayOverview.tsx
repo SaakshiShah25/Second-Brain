@@ -192,7 +192,7 @@ export function TodaySide({ tasks, onOpenTask }: { tasks: Task[]; onOpenTask: (t
       title: notePoints(n.summary)[0] ?? n.raw_text,
       where: spaceName(n.initiative_id),
       icon: <FileText size={15} strokeWidth={2} className="text-text-muted" />,
-      open: () => navigate(`/notes?open=${n.id}`),
+      open: () => navigate(`/note/${n.id}`),
     })),
   ]
     .sort((a, b) => b.at.localeCompare(a.at))

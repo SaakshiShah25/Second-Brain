@@ -295,7 +295,7 @@ def add_why(user_id: str, task: dict, words: str) -> dict:
 def card(task: dict, list_name: Optional[str]) -> dict:
     link = task.get("link") or {}
     return {"task_id": task["id"], "title": task["description"], "list": list_name, "why": task.get("detail"),
-            **{k: link.get(k) for k in ("url", "image", "source", "minutes", "by", "kind")}}
+            **{k: link.get(k) for k in ("url", "image", "source", "minutes", "by", "kind", "tags")}}
 
 
 def saved_reply(done: dict) -> dict:

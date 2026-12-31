@@ -3,6 +3,7 @@ api/routers/billing.py - plans, paying, cancelling, and the messages Razorpay se
 
   GET  /api/billing            the person's plan, what they have used, and the plans to choose from
   GET  /api/billing/plans      the same plans for the public pricing page, no sign-in
+  POST /api/billing/interest   "I want this plan", while it can't be paid for yet
   POST /api/billing/start      begins a payment; the browser then opens Razorpay's own sheet
   POST /api/billing/cancel     no more payments; the plan stays until the end of what was paid for
   POST /api/billing/webhook    from Razorpay only: checked by its signature, not by a sign-in
@@ -25,6 +26,10 @@ from api.rate_limit import limiter
 router = APIRouter()
 
 
+class Wanted(BaseModel):
+    plan: Literal["pro", "max"]
+
+
 class Choice(BaseModel):
     plan: Literal["pro", "max"]
     period: Literal["month", "year"]
@@ -38,7 +43,22 @@ def mine(user_id: str = Depends(get_current_user_id)):
             "ai": {"used": entitlements.units_used(user_id), "limit": plan.ai_units if plans.on() else 0,
                    "resets": date.fromordinal(next_month).replace(day=1).isoformat()},
             "storage": {"used": entitlements.storage_used(user_id), "limit": plan.storage},
-            "payment": billing.status(user_id) if db.billing_supported() else None, "plans": plans.public()}
+            "payment": billing.status(user_id) if db.billing_supported() else None, "plans": plans.public(),
+            "today": [] if plans.on() else entitlements.today_used(user_id),
+            "can_ask": db.next_version_supported(), "wants": db.get_plan_interest(user_id) if db.next_version_supported() else None}
+
+
+@router.post("/interest")
+@limiter.limit("10/minute")
+def interest(request: Request, body: Wanted, user_id: str = Depends(get_current_user_id)):
+    """The admin sees who asked, and can give them the plan."""
+    if not db.next_version_supported():
+        raise HTTPException(503, "Asking for a plan isn't available yet.")
+    email = (db.get_user_email(user_id) or "").lower()
+    if not email:
+        raise HTTPException(400, "Your account has no email address, so we couldn't write to you.")
+    db.save_plan_interest(user_id, email, body.plan)
+    return {"wants": body.plan}
 
 
 @router.get("/plans")

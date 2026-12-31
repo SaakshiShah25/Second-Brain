@@ -4,6 +4,7 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import PageHeader from '../components/PageHeader'
 import PlanPicker from '../components/PlanPicker'
 import { toast } from '../components/Toast'
+import { ALLOWANCE } from '../lib/plan'
 import { fullDate, shortDate } from '../lib/dates'
 
 const mb = (bytes: number) => (bytes > 0 && bytes < 1024 ** 2 ? 'under 1 MB' : bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1).replace('.0', '')} GB` : `${Math.round(bytes / 1024 ** 2)} MB`)
@@ -22,9 +23,16 @@ export default function PlanPage() {
       {mine && (
         <>
           <section className="mb-6 rounded-2xl border border-border bg-bg-card p-4">
-            <p className="text-[1.25rem] font-semibold tracking-tight">{mine.title}</p>
+            <p className="text-[1.25rem] font-semibold tracking-tight">{mine.on ? mine.title : 'Free during early access'}</p>
             <PaymentLine payment={mine.payment} />
-            {mine.ai.limit > 0 ? (
+            {mine.today.map((t) => (
+              <div key={t.what}>
+                <p className="mt-3 text-[0.875rem] text-text-muted">{t.used} of {t.limit} {ALLOWANCE[t.what] ?? 'AI actions'} today</p>
+                <Bar percent={Math.min(100, Math.round((t.used / t.limit) * 100))} label={ALLOWANCE[t.what] ?? 'AI actions'} />
+              </div>
+            ))}
+            {mine.today.length > 0 && <p className="mt-2 text-[0.875rem] text-text-muted">Starts over tomorrow morning.</p>}
+            {mine.today.length > 0 ? null : mine.ai.limit > 0 ? (
               <>
                 <Bar percent={usedPercent(mine)} />
                 <p className="mt-1.5 text-[0.875rem] text-text-muted">{usedPercent(mine)}% of this month’s AI used. Starts over {shortDate(mine.ai.resets)}.</p>
@@ -35,9 +43,9 @@ export default function PlanPage() {
             <p className="mt-1 text-[0.875rem] text-text-muted">Documents: {mb(mine.storage.used)} of {mb(mine.storage.limit)}.</p>
             <p className="mt-3 border-t border-border pt-3 text-[0.8125rem] leading-relaxed text-text-faint">Notes, lists, reminders, search, answers that need no AI, and downloading your data are free and unlimited, always.</p>
           </section>
-          {mine.on && mine.plan !== 'tester' && (
+          {mine.plan !== 'tester' && (mine.on || mine.can_ask) && (
             <section className="mb-6">
-              <h2 className="mb-2 px-1 text-[0.9375rem] font-medium text-text-muted">{mine.plan === 'free' ? 'More room' : 'Change plan'}</h2>
+              <h2 className="mb-2 px-1 text-[0.9375rem] font-medium text-text-muted">{mine.plan === 'free' ? 'Need more?' : 'Change plan'}</h2>
               <PlanPicker mine={mine} onPaid={() => toast('You’re all set')} />
             </section>
           )}
@@ -72,9 +80,9 @@ function PaymentLine({ payment: p }: { payment: MyPlan['payment'] }) {
   return <p className={`mt-0.5 text-[0.875rem] leading-relaxed ${p.state === 'failed' || p.state === 'retrying' ? 'text-danger' : 'text-text-muted'}`}>{text}</p>
 }
 
-function Bar({ percent }: { percent: number }) {
+function Bar({ percent, label = 'This month’s AI' }: { percent: number; label?: string }) {
   return (
-    <div role="progressbar" aria-label="This month’s AI" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="mt-3 h-2 overflow-hidden rounded-full bg-bg-hover">
+    <div role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="mt-3 h-2 overflow-hidden rounded-full bg-bg-hover">
       <div className={`h-full rounded-full ${percent >= 100 ? 'bg-danger' : 'bg-accent'}`} style={{ width: `${percent}%` }} />
     </div>
   )

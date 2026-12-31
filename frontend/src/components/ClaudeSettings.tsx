@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AtSign, Bot, CalendarDays, Check, Copy, HardDrive, Plug, Unplug } from 'lucide-react'
+import { AtSign, BookUser, Bot, CalendarDays, Check, Copy, HardDrive, Mails, Plug, Unplug } from 'lucide-react'
 import { api } from '../api/client'
 import { choiceLine, useConnections, useEmailAddress, useGoogle, useGoogleOff, useStartGoogle } from '../api/connections'
 import { isPhoneApp } from '../lib/phoneApp'
@@ -8,10 +8,10 @@ import ConnectionSheet from './connections/ConnectionSheet'
 import { ListGroup, ListRow } from './ListGroup'
 import { toast } from './Toast'
 import { sayError } from '../lib/plainWords'
+import { MCP_URL } from '../lib/mcpUrl'
 
 // Settings > Connected apps: Claude and ChatGPT (what each may see and what it did), Google Calendar and Drive, and the address to
 // forward email to.
-const MCP_URL = `${import.meta.env.VITE_API_URL ?? ''}/mcp`
 
 async function copyText(text: string, done: () => void) {
   try {
@@ -61,7 +61,11 @@ export default function ClaudeSettings() {
           trailing={copied ? <Check size={18} strokeWidth={2.4} className="text-accent" /> : <Copy size={18} strokeWidth={2} className="text-text-muted" />}
           onClick={() => copyText(MCP_URL, () => { setCopied(true); window.setTimeout(() => setCopied(false), 2000) })}
         />
+        <ListRow icon={BookUser} iconColor="var(--sb-text-muted)" soft label="My context" detail="What they are told about you, and how to connect" to="/you/context" />
         <ListRow icon={Unplug} iconColor="var(--sb-danger)" soft danger label="Disconnect all" detail="Cuts off every connected app right away" chevron onClick={() => setConfirming(true)} />
+      </ListGroup>
+      <ListGroup title="Your other apps">
+        <ListRow icon={Mails} iconColor="var(--sb-text-muted)" soft label="Gmail, Slack and Drive" detail="Search them here, and keep what matters" to="/apps" />
       </ListGroup>
       <GoogleAndEmail />
       {open && data && <ConnectionSheet connection={open} options={data} onClose={() => setOpenId(null)} />}
@@ -94,7 +98,7 @@ function GoogleAndEmail() {
       <ListGroup title="Google and email" footer="The calendar is only looked at, and nothing in it is saved. From Drive we can open only the files you pick, and they stay in Drive.">
         {data.ready && (
           <ListRow icon={CalendarDays} iconColor="var(--sb-text-muted)" soft label="Google Calendar" disabled={start.isPending}
-            detail={data.calendar ? `On${data.email ? `, ${data.email}` : ''}. Your next meeting shows on Home` : 'See your next meeting on Home, with who is coming'}
+            detail={data.calendar ? `On${data.email ? `, ${data.email}` : ''}. Its events show in Calendar and My today` : 'See its events in Calendar and My today'}
             chevron onClick={() => (data.calendar ? setAsking('calendar') : connect('calendar'))} />
         )}
         {data.ready && (
@@ -112,7 +116,7 @@ function GoogleAndEmail() {
       {(asking === 'calendar' || asking === 'drive') && (
         <ConfirmDialog
           title={asking === 'calendar' ? 'Disconnect Google Calendar?' : 'Disconnect Google Drive?'}
-          message={asking === 'calendar' ? 'Your meetings stop showing on Home. Nothing in your calendar changes.' : 'The files you picked stay listed in Documents, but can’t be opened from here until you connect again. Nothing in your Drive changes.'}
+          message={asking === 'calendar' ? 'Its events stop showing here. Nothing in your calendar changes.' : 'The files you picked stay listed in Documents, but can’t be opened from here until you connect again. Nothing in your Drive changes.'}
           confirmLabel="Disconnect"
           busy={off.isPending}
           onCancel={() => setAsking(null)}

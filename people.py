@@ -1037,9 +1037,9 @@ def _sentences(texts) -> list:
     return [s for s in pieces if s]
 
 
-def note_wording(user_id: str, note_id: int) -> Optional[dict]:
+def note_wording(user_id: str, note_id: int, said: Optional[str] = None) -> Optional[dict]:
     """What a note says now, together with the others split from the same message. Taken before an edit, so the
-    edit can be compared with it."""
+    edit can be compared with it. `said`: what this note's own text was, when it has been saved since (the editor saves as you write)."""
     try:
         if not db.people_supported():
             return None
@@ -1050,7 +1050,7 @@ def note_wording(user_id: str, note_id: int) -> Optional[dict]:
         ids = [root, *db.get_follower_note_ids(user_id, [root])]
         notes = sorted(db.get_interactions_by_ids(user_id, ids), key=lambda n: n["id"])
         return {"ids": [n["id"] for n in notes], "date": found[0].get("date"),
-                "said": _sentences(n.get("raw_text") for n in notes),
+                "said": _sentences(said if said is not None and n["id"] == note_id else n.get("raw_text") for n in notes),
                 "points": _sentences(text for n in notes for text in
                                      [n.get("summary"), *(n.get("decisions") or []), *(n.get("concerns") or [])])}
     except Exception as e:  # noqa: BLE001 - never stop an edit

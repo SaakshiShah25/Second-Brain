@@ -26,8 +26,13 @@ export default function GoogleConnectedPage() {
     finishGoogle({ code, state, picked: params.get('picked_file_ids') ?? '' })
       .then(({ feature, added }) => {
         void queryClient.invalidateQueries()
+        if (feature === 'gmail' || feature === 'drive_search') {
+          toast(feature === 'gmail' ? 'Gmail is connected' : 'Drive is connected')
+          navigate(`/apps?in=${feature === 'gmail' ? 'gmail' : 'drive'}`, { replace: true })
+          return
+        }
         toast(feature === 'calendar' ? 'Your calendar is connected' : added === 0 ? 'No new files were added' : `${added} file${added === 1 ? '' : 's'} added from Drive`)
-        navigate(feature === 'calendar' ? '/' : '/documents', { replace: true })
+        navigate(feature === 'calendar' ? '/calendar' : '/documents', { replace: true })
       })
       .catch((e) => setError(sayError(e, 'That didn’t work. Please try again.')))
   }, [params, navigate, queryClient])

@@ -1,117 +1,227 @@
 @import "tailwindcss";
 
 /*
-"Paper & Ink, brightened" - the mobile-PWA brand system that replaced the old
-indigo/amber (and before it, purple) themes. Modeled on how the calmest
-note apps on the market look on a phone (Bear, Things, Granola, Apple
-Notes): a warm paper canvas instead of stark white, near-black ink text,
-and color with a job. Color is split into four jobs:
-  - accent (tangerine): filled buttons, selected chips/segments, focus rings
-  - fun hues (--sb-fun-*): one cheerful color per section/feature, for
-    icon tiles, tab icons and avatars - so screens aren't grey
-  - brand (amber, the logo's own dot): the few "this is MyConfía"
-    moments - the active tab, the mic button, briefings, highlights
-  - link (quiet blue): any tappable TEXT - back buttons, phone numbers,
-    emails, inline links.
+Calm colours for something opened every day: a soft tinted paper, dark (never black) ink, and ONE accent. Four palettes share the
+same tokens; <html data-palette> picks one (lib/palette.ts, Settings > Appearance) and data-theme picks light or dark. In every one of
+them, text, faint text, the accent as text and the words on a filled button have a contrast of at least 4.5 to 1 on the page.
 
-Dark theme is a warm graphite (no blue/purple cast); hues brighten.
+  - accent: the one main action on a screen, what is selected, focus
+  - fun hues (--sb-fun-*): only to tell people and kinds of thing apart (avatars, file kinds)
+  - the colour of a space belongs to its icon, never to a whole tile
 
-Exposed as CSS variables here and mapped into Tailwind's theme below via
-@theme, so both plain CSS and utility classes (bg-accent, text-muted,
-etc.) use them - extend these tokens rather than hardcoding a color.
+Exposed as CSS variables here and mapped into Tailwind's theme below via @theme: extend these tokens rather than hardcoding a colour.
 */
+
+/* Clay - warm oat paper, terracotta. The default. */
 :root {
-  --sb-bg: #fdfbf7; /* bright cream paper */
-  --sb-bg-elevated: #f4f1eb; /* grouped-list ground, segmented tracks */
+  --sb-bg: #faf6f0;
+  --sb-bg-elevated: #f3ede4;
   --sb-bg-card: #ffffff;
-  --sb-bg-hover: #ece8e0;
-  --sb-border: rgba(40, 30, 20, 0.07);
-  --sb-border-strong: rgba(40, 30, 20, 0.14);
-  --sb-text: #1c1917; /* ink */
-  --sb-text-muted: #6b645a;
-  --sb-text-faint: #a39d92;
-  --sb-accent: #ea580c; /* tangerine - main actions */
-  --sb-accent-hover: #c2410c;
-  --sb-accent-soft: rgba(234, 88, 12, 0.1);
-  /* Text/icon color drawn ON TOP of --sb-accent (filled buttons, the
-     send button). */
+  --sb-bg-hover: #ebe4d9;
+  --sb-border: rgba(43, 38, 34, 0.08);
+  --sb-border-strong: rgba(43, 38, 34, 0.16);
+  --sb-text: #2b2622;
+  --sb-text-muted: #6a6057;
+  --sb-text-faint: #796f64;
+  --sb-accent: #a84b28;
+  --sb-accent-hover: #8f3d1f;
+  --sb-accent-soft: rgba(168, 75, 40, 0.09);
   --sb-accent-contrast: #ffffff;
-  --sb-brand: #f5a524; /* amber - fills; ink icons sit on top */
-  --sb-brand-soft: rgba(245, 165, 36, 0.2);
-  --sb-brand-ink: #a3570a; /* amber dark enough to read as text on paper */
-  --sb-link: #2563eb;
-  --sb-danger: #e5383b;
-  --sb-success: #16a34a;
-  /* Task priority: clearly coloured but not harsh - rose, gold, teal-green. High / normal / low, and the text colour on a filled one. */
-  --sb-prio-high: #e04f7c;
-  --sb-prio-normal: #e3a01c;
-  --sb-prio-low: #2ea67e;
+  --sb-brand: #a84b28;
+  --sb-brand-soft: rgba(168, 75, 40, 0.14);
+  --sb-brand-ink: #a84b28;
+  --sb-link: #a84b28;
+}
+:root[data-theme="dark"] {
+  --sb-bg: #1a1715;
+  --sb-bg-elevated: #221e1b;
+  --sb-bg-card: #26221f;
+  --sb-bg-hover: #2f2a26;
+  --sb-border: rgba(241, 235, 227, 0.08);
+  --sb-border-strong: rgba(241, 235, 227, 0.16);
+  --sb-text: #f1ebe3;
+  --sb-text-muted: #b7ada1;
+  --sb-text-faint: #8f867b;
+  --sb-accent: #e8916b;
+  --sb-accent-hover: #f0a685;
+  --sb-accent-soft: rgba(232, 145, 107, 0.16);
+  --sb-accent-contrast: #1a1715;
+  --sb-brand: #e8916b;
+  --sb-brand-soft: rgba(232, 145, 107, 0.2);
+  --sb-brand-ink: #e8916b;
+  --sb-link: #e8916b;
+}
+
+/* Dusk - cool grey paper, slate blue. */
+:root[data-palette="dusk"] {
+  --sb-bg: #f6f7f9;
+  --sb-bg-elevated: #edeff3;
+  --sb-bg-card: #ffffff;
+  --sb-bg-hover: #e3e7ed;
+  --sb-border: rgba(35, 42, 51, 0.08);
+  --sb-border-strong: rgba(35, 42, 51, 0.16);
+  --sb-text: #232a33;
+  --sb-text-muted: #5b6673;
+  --sb-text-faint: #687380;
+  --sb-accent: #3f6795;
+  --sb-accent-hover: #33557d;
+  --sb-accent-soft: rgba(63, 103, 149, 0.09);
+  --sb-accent-contrast: #ffffff;
+  --sb-brand: #3f6795;
+  --sb-brand-soft: rgba(63, 103, 149, 0.14);
+  --sb-brand-ink: #3f6795;
+  --sb-link: #3f6795;
+}
+:root[data-palette="dusk"][data-theme="dark"] {
+  --sb-bg: #14181d;
+  --sb-bg-elevated: #1b2027;
+  --sb-bg-card: #1f252d;
+  --sb-bg-hover: #272e37;
+  --sb-border: rgba(232, 237, 243, 0.08);
+  --sb-border-strong: rgba(232, 237, 243, 0.16);
+  --sb-text: #e8edf3;
+  --sb-text-muted: #a8b3c0;
+  --sb-text-faint: #808b98;
+  --sb-accent: #8db4e2;
+  --sb-accent-hover: #a7c6ec;
+  --sb-accent-soft: rgba(141, 180, 226, 0.16);
+  --sb-accent-contrast: #14181d;
+  --sb-brand: #8db4e2;
+  --sb-brand-soft: rgba(141, 180, 226, 0.2);
+  --sb-brand-ink: #8db4e2;
+  --sb-link: #8db4e2;
+}
+
+/* Lagoon - sea-mist paper, deep teal blue. */
+:root[data-palette="lagoon"] {
+  --sb-bg: #f5f8f8;
+  --sb-bg-elevated: #eaf0f0;
+  --sb-bg-card: #ffffff;
+  --sb-bg-hover: #dfe8e8;
+  --sb-border: rgba(31, 44, 47, 0.08);
+  --sb-border-strong: rgba(31, 44, 47, 0.16);
+  --sb-text: #1f2c2f;
+  --sb-text-muted: #56676b;
+  --sb-text-faint: #64757a;
+  --sb-accent: #226f7f;
+  --sb-accent-hover: #1a5a68;
+  --sb-accent-soft: rgba(34, 111, 127, 0.09);
+  --sb-accent-contrast: #ffffff;
+  --sb-brand: #226f7f;
+  --sb-brand-soft: rgba(34, 111, 127, 0.14);
+  --sb-brand-ink: #226f7f;
+  --sb-link: #226f7f;
+}
+:root[data-palette="lagoon"][data-theme="dark"] {
+  --sb-bg: #121919;
+  --sb-bg-elevated: #192222;
+  --sb-bg-card: #1d2727;
+  --sb-bg-hover: #243030;
+  --sb-border: rgba(230, 239, 239, 0.08);
+  --sb-border-strong: rgba(230, 239, 239, 0.16);
+  --sb-text: #e6efef;
+  --sb-text-muted: #a3b5b6;
+  --sb-text-faint: #7b8e90;
+  --sb-accent: #6fbccb;
+  --sb-accent-hover: #8dcdd9;
+  --sb-accent-soft: rgba(111, 188, 203, 0.16);
+  --sb-accent-contrast: #121919;
+  --sb-brand: #6fbccb;
+  --sb-brand-soft: rgba(111, 188, 203, 0.2);
+  --sb-brand-ink: #6fbccb;
+  --sb-link: #6fbccb;
+}
+
+/* Rosewood - soft blush paper, muted rose. */
+:root[data-palette="rose"] {
+  --sb-bg: #fbf6f5;
+  --sb-bg-elevated: #f4ecea;
+  --sb-bg-card: #ffffff;
+  --sb-bg-hover: #ece2df;
+  --sb-border: rgba(46, 36, 39, 0.08);
+  --sb-border-strong: rgba(46, 36, 39, 0.16);
+  --sb-text: #2e2427;
+  --sb-text-muted: #6d5d61;
+  --sb-text-faint: #7b6a6f;
+  --sb-accent: #a24660;
+  --sb-accent-hover: #88384f;
+  --sb-accent-soft: rgba(162, 70, 96, 0.09);
+  --sb-accent-contrast: #ffffff;
+  --sb-brand: #a24660;
+  --sb-brand-soft: rgba(162, 70, 96, 0.14);
+  --sb-brand-ink: #a24660;
+  --sb-link: #a24660;
+}
+:root[data-palette="rose"][data-theme="dark"] {
+  --sb-bg: #1b1517;
+  --sb-bg-elevated: #241c1f;
+  --sb-bg-card: #292023;
+  --sb-bg-hover: #31272a;
+  --sb-border: rgba(243, 233, 235, 0.08);
+  --sb-border-strong: rgba(243, 233, 235, 0.16);
+  --sb-text: #f3e9eb;
+  --sb-text-muted: #b9a8ad;
+  --sb-text-faint: #91808a;
+  --sb-accent: #e58fa4;
+  --sb-accent-hover: #eda8b9;
+  --sb-accent-soft: rgba(229, 143, 164, 0.16);
+  --sb-accent-contrast: #1b1517;
+  --sb-brand: #e58fa4;
+  --sb-brand-soft: rgba(229, 143, 164, 0.2);
+  --sb-brand-ink: #e58fa4;
+  --sb-link: #e58fa4;
+}
+
+/* The same in every palette. */
+:root {
+  --sb-danger: #bf3b3f;
+  --sb-success: #2f7d55;
+  /* Task priority: high / normal / low, and the text colour on a filled one. */
+  --sb-prio-high: #b8446a;
+  --sb-prio-normal: #94690f;
+  --sb-prio-low: #2f7d62;
   --sb-prio-on: #ffffff;
-  /* "Owed by them" task marker (DigestPage) - deliberately not
-     --sb-danger: danger means destructive/error, this only means "who
-     owns this task", and only needs to look different from the accent
-     ("owed by me"). Pink, so it reads apart from tangerine and links. */
-  --sb-them-task: #db2777;
-  --sb-scrim: rgba(20, 18, 15, 0.4);
-  --sb-shadow: 0 1px 2px rgba(40, 30, 20, 0.04), 0 6px 20px rgba(40, 30, 20, 0.06);
+  /* "Owed by them": not --sb-danger, which means an error or something destructive. */
+  --sb-them-task: #a8447f;
+  --sb-scrim: rgba(24, 22, 20, 0.36);
+  --sb-shadow: 0 1px 2px rgba(30, 26, 22, 0.04);
+  --sb-shadow-float: 0 2px 6px rgba(30, 26, 22, 0.06), 0 10px 30px rgba(30, 26, 22, 0.1);
 
-  /* The "fun" hues - one per section/feature, so every icon tile, tab
-     and avatar gets its own cheerful color instead of grey. Each is dark
-     enough to read as an icon/text color on its own 15% tint (use as
-     `bg-fun-sky/15 text-fun-sky`) and as a solid tile behind a white
-     icon (ListRow). */
-  --sb-fun-orange: #ea580c;
-  --sb-fun-sun: #d97706;
-  --sb-fun-sky: #0284c7;
-  --sb-fun-pink: #db2777;
-  --sb-fun-teal: #0d9488;
-  --sb-fun-blue: #2563eb;
-  --sb-fun-red: #e11d48;
-  --sb-fun-grey: #78716c;
+  --sb-fun-orange: #b5602f;
+  --sb-fun-sun: #94690f;
+  --sb-fun-sky: #37719b;
+  --sb-fun-pink: #a8487a;
+  --sb-fun-teal: #2c7a75;
+  --sb-fun-blue: #4a65ab;
+  --sb-fun-red: #b24755;
+  --sb-fun-grey: #736b63;
 
-  /* Multiplier for the Settings page's font-size preference - applied on
-     top of the base size below via html's font-size formula. */
+  /* Settings > Text size, applied on top of the base size below. */
   --user-font-scale: 1;
 
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  --sb-bg: #141210; /* graphite */
-  --sb-bg-elevated: #1d1b18;
-  --sb-bg-card: #221f1c;
-  --sb-bg-hover: #2d2a26;
-  --sb-border: rgba(245, 240, 230, 0.07);
-  --sb-border-strong: rgba(245, 240, 230, 0.14);
-  --sb-text: #f5f2eb;
-  --sb-text-muted: #b0aa9e;
-  --sb-text-faint: #736e65;
-  --sb-accent: #ff7a33; /* tangerine */
-  --sb-accent-hover: #ff9152;
-  --sb-accent-soft: rgba(255, 122, 51, 0.16);
-  --sb-accent-contrast: #1a0f08;
-  --sb-brand: #f7b23b;
-  --sb-brand-soft: rgba(247, 178, 59, 0.18);
-  --sb-brand-ink: #fbc560;
-  --sb-link: #6aa5ff;
-  --sb-danger: #ff6b6b;
-  --sb-success: #4ade80;
-  --sb-prio-high: #f06a93;
-  --sb-prio-normal: #f0b64a;
-  --sb-prio-low: #4bc79b;
+  --sb-danger: #ef8a8a;
+  --sb-success: #7ccb9f;
+  --sb-prio-high: #ee93af;
+  --sb-prio-normal: #e0b765;
+  --sb-prio-low: #7fc9ac;
   --sb-prio-on: #1b1a17;
-  --sb-them-task: #f472b6;
-  --sb-scrim: rgba(0, 0, 0, 0.6);
-  --sb-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.25);
+  --sb-them-task: #e59cc4;
+  --sb-scrim: rgba(0, 0, 0, 0.55);
+  --sb-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  --sb-shadow-float: 0 2px 6px rgba(0, 0, 0, 0.25), 0 10px 30px rgba(0, 0, 0, 0.35);
 
-  --sb-fun-orange: #ff8a4c;
-  --sb-fun-sun: #fbbf24;
-  --sb-fun-sky: #38bdf8;
-  --sb-fun-pink: #f472b6;
-  --sb-fun-teal: #2dd4bf;
-  --sb-fun-blue: #60a5fa;
-  --sb-fun-red: #fb7185;
-  --sb-fun-grey: #a8a29e;
+  --sb-fun-orange: #e8a27c;
+  --sb-fun-sun: #e0b765;
+  --sb-fun-sky: #8fbfe0;
+  --sb-fun-pink: #e59cc4;
+  --sb-fun-teal: #7cc8c1;
+  --sb-fun-blue: #a2b6ea;
+  --sb-fun-red: #ec97a2;
+  --sb-fun-grey: #b0a89e;
 
   color-scheme: dark;
 }
@@ -156,6 +266,7 @@ etc.) use them - extend these tokens rather than hardcoding a color.
      Geist opens up at large sizes. */
   --font-display: var(--font-sans);
   --shadow-card: var(--sb-shadow);
+  --shadow-float: var(--sb-shadow-float);
 }
 
 /* Font-size preference (Settings page) - a multiplier on top of the base
@@ -603,3 +714,30 @@ body {
     animation: none;
   }
 }
+
+/* The note editor (components/notes/NoteEditor.tsx): calm reading sizes, the same in light and dark. */
+.note-body { min-height: 45vh; outline: none; font-size: 1.0625rem; line-height: 1.65; overflow-wrap: anywhere; }
+.note-body > * + * { margin-top: 0.6em; }
+.note-body h1, .note-body h2, .note-body h3 { font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; }
+.note-body h1 { font-size: 1.5rem; }
+.note-body h2 { font-size: 1.25rem; }
+.note-body h3 { font-size: 1.0625rem; }
+.note-body > :is(h1, h2, h3):not(:first-child) { margin-top: 1.3em; }
+.note-body ul:not([data-type='taskList']) { list-style: disc; padding-left: 1.35em; }
+.note-body ol { list-style: decimal; padding-left: 1.5em; }
+.note-body li + li { margin-top: 0.2em; }
+.note-body li::marker { color: var(--sb-text-faint); }
+.note-body ul[data-type='taskList'] li { display: flex; align-items: flex-start; gap: 0.65em; }
+.note-body ul[data-type='taskList'] li > label { flex-shrink: 0; padding-top: 0.32em; }
+.note-body ul[data-type='taskList'] li > div { flex: 1; min-width: 0; }
+.note-body ul[data-type='taskList'] input { display: block; width: 1.1rem; height: 1.1rem; accent-color: var(--sb-accent); }
+.note-body li[data-checked='true'] > div { color: var(--sb-text-faint); text-decoration: line-through; }
+.note-body a { color: var(--sb-link); text-decoration: underline; text-underline-offset: 0.15em; }
+.note-body blockquote { border-left: 3px solid var(--sb-border-strong); padding-left: 1em; color: var(--sb-text-muted); }
+.note-body code { border-radius: 0.35em; background: var(--sb-bg-elevated); padding: 0.1em 0.35em; font-size: 0.9em; }
+.note-body pre { overflow-x: auto; border-radius: 0.9rem; background: var(--sb-bg-elevated); padding: 0.9em 1em; }
+.note-body pre code { background: none; padding: 0; }
+.note-body hr { border: 0; border-top: 1px solid var(--sb-border-strong); margin: 1.4em 0; }
+.note-picture img { max-width: 100%; max-height: 70vh; border-radius: 0.9rem; }
+.note-picture.is-selected img { outline: 3px solid var(--sb-accent); }
+.note-body p.is-editor-empty:first-child::before { content: attr(data-placeholder); float: left; height: 0; color: var(--sb-text-faint); pointer-events: none; }

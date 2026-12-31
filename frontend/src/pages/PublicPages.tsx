@@ -35,8 +35,8 @@ export function PricingPage() {
   return (
     <Page title="Pricing">
       <p>Saving by hand, lists, reminders, search and downloading your data are free and unlimited on every plan. Plans differ in how much AI, storage and meeting time you get.</p>
-      {data && !data.on && <p className="rounded-2xl bg-bg-elevated p-4 text-text">MyConfía is in early access. Everything is free for now, and paid plans aren’t on sale yet.</p>}
-      {data?.on && free && (
+      {data && !data.on && <p className="rounded-2xl bg-bg-elevated p-4 text-text">MyConfía is in early access. It is free for now, with a daily allowance of AI. These are the plans we intend to offer. They aren’t on sale yet.</p>}
+      {free && data && (
         <div className="grid gap-3 sm:grid-cols-3">
           {data.plans.map((p) => (
             <section key={p.name} className="rounded-2xl border border-border bg-bg-card p-4">
@@ -53,7 +53,7 @@ export function PricingPage() {
           ))}
         </div>
       )}
-      <p>Pay by UPI or card through Razorpay. A plan renews by itself until you cancel. We never see your card or UPI details.</p>
+      {data?.on && <p>Pay by UPI or card through Razorpay. A plan renews by itself until you cancel. We never see your card or UPI details.</p>}
     </Page>
   )
 }

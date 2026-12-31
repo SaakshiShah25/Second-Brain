@@ -503,7 +503,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
               <p className="mt-2 px-1 text-[0.8125rem] leading-relaxed text-text-faint">
                 {initiatives.length === 0
                   ? 'No spaces yet - log a note and Confía will suggest one.'
-                  : 'Used for your next note only. Choose Auto to let Confía pick the space from what you write.'}
+                  : 'This chat is then about that space: what you save goes there, and answers look there first. Auto is about everything.'}
               </p>
             </section>
           )}

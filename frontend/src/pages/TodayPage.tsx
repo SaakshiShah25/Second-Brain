@@ -293,7 +293,7 @@ export default function TodayPage() {
     <FlashContext.Provider value={flashIds}>
     <DragToSpace tasks={everything}>
     <div className="flex flex-1 flex-col">
-      <PageHeader backTo="/" backLabel="Home" title="To-dos" subtitle={subtitle} />
+      <PageHeader backTo="/" backLabel="Home" title="My to-dos" subtitle={subtitle} />
 
       {desktop && data && (
         <StatCards

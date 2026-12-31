@@ -5,7 +5,7 @@ import { useEditTask, type ItemEdit } from '../api/tasks'
 import type { Task } from '../api/types'
 import { useConnection } from '../lib/connection'
 import { datedLabel, timeLabel } from '../lib/dates'
-import { DEFAULT_ALL_DAY_HOUR, EARLY_ALL_DAY, minutesLabel, momentLabel, reminderComing, reminderMoment, shiftDays, todayIso } from '../lib/dueReminder'
+import { DEFAULT_ALL_DAY_HOUR, dueChange, EARLY_ALL_DAY, minutesLabel, momentLabel, reminderComing, reminderMoment, shiftDays, todayIso } from '../lib/dueReminder'
 import { deviceTimeZone } from '../lib/push'
 import Button from './Button'
 import { Toggle } from './ListGroup'
@@ -117,25 +117,10 @@ export default function DueReminderSheet({ task, onClose }: { task: Task; onClos
     { label: 'Tomorrow', date: shiftDays(today, 1) },
     { label: 'Next week', date: shiftDays(today, 7) },
   ]
-  // Changing when it is due can leave an existing reminder after the new due moment: it is then cleared, and says so.
   function afterDueChange(next: { due_date: string | null; due_time: string | null }): ItemEdit {
-    if (!next.due_date) {
-      // "Before the due time" has nothing to count from without a date; a reminder on its own day and time still stands.
-      if (hasBefore) setNote('The "before it is due" reminder was removed with the due date.')
-      return { ...next, ...(hasBefore ? { remind_before: null } : {}) }
-    }
-    if (task.remind_on && !hasBefore) {
-      const [y, m, d] = next.due_date.split('-').map(Number)
-      const [h, min] = (next.due_time ?? '23:59').split(':').map(Number)
-      const newDue = new Date(y, m - 1, d, h, min)
-      const at = reminderMoment({ ...task, remind_on: task.remind_on, remind_time: task.remind_time })
-      if (at && at.getTime() >= newDue.getTime()) {
-        setNote('The reminder was removed because it would now come after the due date.')
-        return { ...next, ...NONE }
-      }
-    }
-    setNote('')
-    return next
+    const { fields, note: said } = dueChange(task, next)
+    setNote(said)
+    return fields
   }
   const setDue = (date: string | null) => save(afterDueChange({ due_date: date, due_time: date ? task.due_time ?? null : null }))
 

@@ -342,3 +342,12 @@ def list_key(name: str) -> str:
     if title:
         return title.lower()
     return " ".join((w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w) for w in plain.split())
+
+
+def plain_markdown(text: str) -> str:
+    """A note's Markdown without its marks: what a person would read out. The app's own copy is frontend/src/lib/noteText.ts."""
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text or "")
+    text = re.sub(r"(?m)^\s{0,3}#{1,6}\s+|^\s*[-*+]\s+\[[ xX]\]\s+|^\s*(?:[-*+]|\d+\.)\s+|^\s*>\s?", "", text)
+    text = re.sub(r"(?m)^\s*(?:```.*|---+|\*{3,})\s*$", "", text)
+    text = re.sub(r"(\*\*|__|~~|`)(.+?)\1", r"\2", text)
+    return re.sub(r"\n{2,}", "\n", text.replace("&nbsp;", " ")).strip()

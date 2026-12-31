@@ -33,6 +33,9 @@ export interface MyPlan {
     next?: { plan: PlanName; period: Period; from: string } | null
   } | null
   plans: PlanInfo[]
+  today: { what: string; used: number; limit: number }[] // the early-access allowance; empty once plans are on
+  can_ask: boolean
+  wants: PlanName | null // the plan they asked for while it can't be paid for
 }
 
 export interface PaySheet {
@@ -48,9 +51,17 @@ export const PLAN_KEY = ['billing']
 export const getPlan = () => api.get<MyPlan>('/api/billing')
 export const usePlan = () => useQuery({ queryKey: PLAN_KEY, queryFn: getPlan, staleTime: 60_000 })
 export const usedPercent = (p: MyPlan) => (p.ai.limit ? Math.min(100, Math.round((p.ai.used / p.ai.limit) * 100)) : 0)
-export const planLine = (p: MyPlan) => (p.ai.limit ? `${p.title} · ${usedPercent(p)}% of this month’s AI used` : p.title)
+export const planLine = (p: MyPlan) => (!p.on ? 'Free during early access' : p.ai.limit ? `${p.title} · ${usedPercent(p)}% of this month’s AI used` : p.title)
 
 export const useStartPaying = () => useMutation({ meta: { handlesOwnErrors: true }, mutationFn: (body: { plan: PlanName; period: Period }) => api.post<PaySheet>('/api/billing/start', body) })
+
+export function useWantPlan() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (plan: PlanName) => api.post<{ wants: PlanName }>('/api/billing/interest', { plan }),
+    onSuccess: ({ wants }) => queryClient.setQueryData<MyPlan>(PLAN_KEY, (old) => (old ? { ...old, wants } : old)),
+  })
+}
 
 export function useCancelPlan() {
   const queryClient = useQueryClient()

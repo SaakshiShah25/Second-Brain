@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { CornerDownLeft, FileText, Search } from 'lucide-react'
+import { CornerDownLeft, ExternalLink, FileText, Search } from 'lucide-react'
+import { SOURCE_NAME, SOURCES, useApps } from '../api/apps'
 import { useInitiatives } from '../api/initiatives'
 import { useLists } from '../api/lists'
 import { useNotes } from '../api/notes'
@@ -33,6 +34,7 @@ export default function SearchPalette({ onClose }: { onClose: () => void }) {
   const { data: lists = [] } = useLists()
   const { data: notes = [] } = useNotes()
   const { data: taskData } = useTasks('all')
+  const { data: apps } = useApps()
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState(0)
   const list = useRef<HTMLDivElement>(null)
@@ -97,9 +99,19 @@ export default function SearchPalette({ onClose }: { onClose: () => void }) {
           icon: <FileText size={17} strokeWidth={2} className="text-text-muted" />,
           title: notePoints(n.summary)[0] ?? n.raw_text,
           sub: spaceName(n.initiative_id),
-          open: go(() => navigate(`/notes?open=${n.id}`)),
+          open: go(() => navigate(`/note/${n.id}`)),
         }))
-  const hits = [...spaces, ...listHits, ...todos, ...noteHits]
+  const elsewhere: Hit[] = !words.length
+    ? []
+    : SOURCES.filter((s) => apps?.[s].on).map((s) => ({
+        key: `a${s}`,
+        group: 'Other apps',
+        icon: <ExternalLink size={16} strokeWidth={2} className="text-text-muted" />,
+        title: `Search ${SOURCE_NAME[s]} for “${query.trim()}”`,
+        sub: '',
+        open: go(() => navigate(`/apps?in=${s}&q=${encodeURIComponent(query.trim())}`)),
+      }))
+  const hits = [...spaces, ...listHits, ...todos, ...noteHits, ...elsewhere]
   const current = Math.min(picked, Math.max(0, hits.length - 1))
 
   useEffect(() => {

@@ -19,6 +19,7 @@ import connections
 import db
 import mcp_server
 import mcp_tokens as tokens
+import observability
 from api.auth import allowed_now, get_current_user_id
 from api.routers.mcp_oauth import _client_name, base_url
 
@@ -113,6 +114,7 @@ async def mcp_post(request: Request):
     if not tokens.enabled():
         raise HTTPException(404, "Claude connection isn't set up on this server.")
     user_id, connection, problem = await run_in_threadpool(_user_for, request)
+    observability.set_user(user_id)            # names_hidden.py goes by it
     if problem is not None:
         return problem
     raw = await request.body()

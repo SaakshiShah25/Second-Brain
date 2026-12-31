@@ -145,7 +145,7 @@ export default function PeoplePage() {
   return (
     <div className="flex flex-col">
       <PageHeader
-        title="People"
+        title="My people"
         backTo="/you"
         backLabel="You"
         actions={

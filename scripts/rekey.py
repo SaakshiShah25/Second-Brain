@@ -20,7 +20,7 @@ import crypto_utils  # noqa: E402
 import db  # noqa: E402
 
 # Tables whose rows aren't told apart by `id`, and those whose key isn't that of `user_id`.
-ROW = {"space_member": ("initiative_id", "user_id"), "google_grant": ("user_id", "feature")}
+ROW = {"space_member": ("initiative_id", "user_id"), "google_grant": ("user_id", "feature"), "name_alias": ("user_id", "alias"), "my_context": ("user_id",), "slack_grant": ("user_id",)}
 OWNER = {"space_member": "owner_id"}
 
 

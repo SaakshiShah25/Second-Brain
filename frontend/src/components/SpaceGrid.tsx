@@ -41,11 +41,11 @@ function Slot({ id, onMenu, children }: { id: number; onMenu: (id: number) => vo
         e.preventDefault()
         if (movable && !(e.nativeEvent as unknown as { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities?.firesTouchEvents) onMenu(id)
       }}
-      className="h-full rounded-3xl outline-none transition-shadow select-none [-webkit-touch-callout:none]"
+      className="outline-none transition-shadow select-none [-webkit-touch-callout:none]"
       style={{
         opacity: drag.isDragging ? 0.35 : 1,
         touchAction: 'manipulation',
-        boxShadow: drop.isOver && !drag.isDragging ? '0 0 0 3px var(--sb-accent)' : undefined,
+        boxShadow: drop.isOver && !drag.isDragging ? 'inset 0 0 0 2px var(--sb-accent)' : undefined,
       }}
     >
       {children}
@@ -53,7 +53,7 @@ function Slot({ id, onMenu, children }: { id: number; onMenu: (id: number) => vo
   )
 }
 
-// The grid of space tiles. Press and hold a tile (a phone) or drag it (a mouse), then drop it on another tile to put it
+// The list of spaces. Press and hold one (a phone) or drag it (a mouse), then drop it on another to put it
 // in that place. The order is saved (server and this device) and is what the rest of the app uses too.
 // `all` is every space in the user's current order, including ones with nothing in them yet (so not shown here).
 export default function SpaceGrid<T extends { id: number }>({
@@ -110,7 +110,7 @@ export default function SpaceGrid<T extends { id: number }>({
 
   return (
     <DndContext sensors={sensors} collisionDetection={collide} onDragStart={(e) => setDraggingId(Number(e.active.id))} onDragEnd={onDragEnd} onDragCancel={() => setDraggingId(null)}>
-      <div className="grid grid-cols-2 gap-3 lg:auto-rows-fr lg:grid-cols-3 xl:grid-cols-4">
+      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
         {blocks.map((b) => (
           <Slot key={b.id} id={b.id} onMenu={setDeleting}>
             {renderTile(b)}
@@ -119,15 +119,15 @@ export default function SpaceGrid<T extends { id: number }>({
         {trailing}
       </div>
       {blocks.filter((b) => b.id !== 0).length > 0 && (
-        <p className="mt-3 px-1 text-center text-[0.8125rem] text-text-faint">
-          <span className="lg:hidden">Press and hold a space: drag it onto another to reorder, or let go to delete it.</span>
-          <span className="hidden lg:inline">Drag a space onto another to change the order. Right-click one to delete it.</span>
+        <p className="mt-2.5 px-4 text-[0.8125rem] text-text-faint">
+          <span className="lg:hidden">Hold a space and drag it to change the order.</span>
+          <span className="hidden lg:inline">Drag a space to change the order.</span>
         </p>
       )}
       {deletingSpace && (
         <DeleteSpaceDialog space={deletingSpace} onClose={() => setDeleting(null)} />
       )}
-      <DragOverlay dropAnimation={null}>{dragging && <div className="scale-[1.04] opacity-95 shadow-card">{renderTile(dragging)}</div>}</DragOverlay>
+      <DragOverlay dropAnimation={null}>{dragging && <div className="overflow-hidden rounded-2xl opacity-95 shadow-float">{renderTile(dragging)}</div>}</DragOverlay>
     </DndContext>
   )
 }

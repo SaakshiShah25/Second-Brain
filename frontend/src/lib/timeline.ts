@@ -2,7 +2,6 @@ import type { Task } from '../api/types'
 import { isoLocal, shortDate, timeLabel } from './dates'
 import { DEFAULT_ALL_DAY_HOUR } from './dueReminder'
 import { byDue, isOverdue } from './items'
-import { priorityOf } from './taskOptions'
 
 // The Today view read as a day: each to-do's time in a column on the right, and the one to do next called out at the top.
 
@@ -51,17 +50,6 @@ export interface UpNext {
   // "Coming up": nothing left today; the next dated one.
   label: 'Up next' | 'Start with' | 'Coming up'
   task: Task
-}
-
-/** How many are on the Today view and still open: overdue, due today, reminded today, or marked high priority. One
- *  count for the page's summary and the sidebar's badge, so the two never disagree. */
-export function openOnToday(tasks: Task[], now: Date = new Date()): number {
-  const today = isoLocal(now)
-  return tasks.filter(
-    (t) =>
-      t.status === 'open' &&
-      (isOverdue(t, now) || t.due_date === today || (!t.list_id && (remindedOnly(t, today) || priorityOf(t) === 'high'))),
-  ).length
 }
 
 /** `listed` is what is still open on Today, in the order it is shown; `later` is what is dated after today, soonest first. */

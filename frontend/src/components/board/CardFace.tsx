@@ -1,13 +1,17 @@
+import { useState } from 'react'
 import { Bell, Cake, Check, Clapperboard, Flame, FolderLock, Hourglass, LineChart, ListChecks, ListTodo, MessageCircleQuestion, NotebookText, Plus, UsersRound, type LucideIcon } from 'lucide-react'
 import { useLogOnCard, type BoardCard, type CardKind } from '../../api/boards'
 import { useDocuments } from '../../api/documents'
 import { usePeople } from '../../api/people'
+import { useUpdateTaskStatus } from '../../api/tasks'
 import type { Task } from '../../api/types'
 import { friendlyDate, shortDate } from '../../lib/dates'
-import { notePoints } from '../../lib/initiativeFilter'
+import { noteHead } from '../../lib/noteText'
 import { byDue, isOverdue, todayIso } from '../../lib/items'
 import { docName } from '../../lib/documentShare'
+import ItemSheet from '../ItemSheet'
 import { linkFacts, LinkPicture } from '../LinkCard'
+import QuickAdd from '../QuickAdd'
 import type { SpaceStuff } from './BoardView'
 
 export const CARD_ICONS: Record<CardKind, LucideIcon> = {
@@ -23,6 +27,17 @@ export const cardItems = (card: BoardCard, space: SpaceStuff): Task[] => {
   if (card.kind === 'links') return openItems(space.items).filter((t) => t.link)
   if (card.kind === 'upcoming') return openItems(space.items).filter((t) => t.due_date && t.due_date >= todayIso()).sort(byDue)
   return []
+}
+// A card with nothing to show yet stays off the board (it is still there while arranging). Cards you log on always show.
+export function isEmptyCard(card: BoardCard, space: SpaceStuff, papers: number, people: number): boolean {
+  if (card.kind === 'todos') return false // always there, to add the first one
+  if (card.kind === 'list') return openItems(cardItems(card, space)).length === 0
+  if (card.kind === 'upcoming' || card.kind === 'links') return cardItems(card, space).length === 0
+  if (card.kind === 'notes') return space.notes.length === 0
+  if (card.kind === 'birthdays') return !space.items.some((t) => t.status === 'open' && t.repeat === 'yearly' && t.due_date)
+  if (card.kind === 'documents') return papers === 0
+  if (card.kind === 'people') return people === 0
+  return false
 }
 export const reading = (values: number[], unit?: string) => values.join('/') + (unit ? ` ${unit}` : '')
 
@@ -53,22 +68,52 @@ export function Trend({ rows, height = 34 }: { rows: { value: number[] }[]; heig
 export default function CardFace({ card, space, onOpen, cardId }: { card: BoardCard; space: SpaceStuff; onOpen: () => void; cardId: () => Promise<number | null> }) {
   const Icon = CARD_ICONS[card.kind]
   const log = useLogOnCard()
+  const count = card.kind === 'todos' || card.kind === 'list' ? openItems(cardItems(card, space)).length : 0
   const quick = async (values: number[]) => {
     const id = await cardId()
     if (id) log.mutate({ id, values })
   }
   return (
-    <article className="relative flex h-full min-h-[7.5rem] flex-col rounded-2xl border border-border bg-bg-card p-3.5 shadow-card">
+    <article className="relative flex h-full flex-col rounded-2xl border border-border bg-bg-card p-3.5">
       {/* The whole card opens it; the round button on a habit or a counter sits above this. */}
       <button type="button" onClick={onOpen} aria-label={`Open ${card.title}`} className="pressable absolute inset-0 rounded-2xl" />
       <h3 className="pointer-events-none flex items-center gap-1.5 text-[0.8125rem] font-semibold text-text-muted">
-        <Icon size={15} strokeWidth={2.1} className="flex-shrink-0 text-accent" />
-        <span className="truncate">{card.title}</span>
+        <Icon size={15} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
+        <span className="min-w-0 flex-1 truncate">{card.title}</span>
+        {count > 0 && <span className="font-medium text-text-faint tabular-nums">{count}</span>}
       </h3>
       <div className="pointer-events-none mt-2 flex min-h-0 flex-1 flex-col">
         <Body card={card} space={space} busy={log.isPending} onQuick={quick} />
       </div>
     </article>
+  )
+}
+
+// A to-do that can be ticked and opened right on the page. The rest of the card opens all of them.
+function Tick({ task, showDate, onOpen }: { task: Task; showDate: boolean; onOpen: (t: Task) => void }) {
+  const setStatus = useUpdateTaskStatus()
+  const [ticked, setTicked] = useState(false)
+  return (
+    <li className="flex items-center gap-2.5 py-0.5">
+      <button
+        type="button"
+        aria-label={`Mark ${task.description} done`}
+        disabled={ticked}
+        onClick={() => {
+          setTicked(true)
+          setStatus.mutate({ taskId: task.id, status: 'done', repeats: !!task.repeat }, { onSettled: () => setTicked(false) })
+        }}
+        className="pressable pointer-events-auto relative -my-0.5 -ml-2 flex h-10 w-9 flex-shrink-0 items-center justify-center"
+      >
+        <span className={`flex h-[1.125rem] w-[1.125rem] items-center justify-center rounded-full border-[1.5px] ${ticked ? 'border-success bg-success text-white' : 'border-text-faint'}`}>
+          {ticked && <Check size={11} strokeWidth={3} />}
+        </span>
+      </button>
+      <button type="button" onClick={() => onOpen(task)} className={`pressable pointer-events-auto relative -ml-2 min-w-0 flex-1 py-1 text-left text-[0.9375rem] leading-snug ${ticked ? 'text-text-faint line-through' : ''}`}>
+        <span className="line-clamp-2">{task.description}</span>
+      </button>
+      {showDate && task.due_date && <span className={`flex-shrink-0 text-[0.75rem] ${isOverdue(task) ? 'font-medium text-danger' : 'text-text-faint'}`}>{friendlyDate(task.due_date)}</span>}
+    </li>
   )
 }
 
@@ -78,6 +123,7 @@ const Quiet = ({ children }: { children: React.ReactNode }) => <p className="mt-
 function Body({ card, space, busy, onQuick }: { card: BoardCard; space: SpaceStuff; busy: boolean; onQuick: (values: number[]) => void }) {
   const { data: people } = usePeople()
   const { data: papers } = useDocuments()
+  const [taskId, setTaskId] = useState<number | null>(null)
   const s = card.settings
   const button = (label: string, on: boolean, onClick: () => void, Icon: LucideIcon) => (
     <button
@@ -91,12 +137,25 @@ function Body({ card, space, busy, onQuick }: { card: BoardCard; space: SpaceStu
     </button>
   )
   if (card.kind === 'todos' || card.kind === 'list') {
-    const open = openItems(cardItems(card, space)).sort(byDue)
-    const late = open.filter((t) => isOverdue(t)).length
+    const all = openItems(cardItems(card, space)).sort(byDue)
+    const rows = all.slice(0, card.size === 'full' ? 6 : 4)
+    const task = space.items.find((t) => t.id === taskId)
     return (
       <>
-        <Big>{open.length}</Big>
-        <Quiet>{late ? `${late} overdue · ` : ''}{open.length ? open.slice(0, 3).map((t) => t.description).join(', ') : card.kind === 'list' ? 'Nothing on it yet' : 'All done'}</Quiet>
+        {rows.length === 0 ? (
+          <Quiet>{card.kind === 'list' ? 'Nothing on it yet' : 'Nothing to do'}</Quiet>
+        ) : (
+      <ul className="-my-1">
+        {rows.map((t) => (
+          <Tick key={t.id} task={t} showDate={card.size === 'full'} onOpen={(x) => setTaskId(x.id)} />
+        ))}
+      </ul>
+        )}
+        {all.length > rows.length && <p className="mt-1.5 text-[0.8125rem] text-text-muted">{all.length - rows.length} more</p>}
+        <div className="pointer-events-auto relative mt-auto pt-1">
+          <QuickAdd bare dates={card.kind === 'todos'} listId={card.settings.list_id ?? null} initiativeId={space.spaceId || null} placeholder={card.kind === 'list' ? 'Add' : 'Add a to-do'} />
+        </div>
+        {task && <ItemSheet task={task} onClose={() => setTaskId(null)} />}
       </>
     )
   }
@@ -106,7 +165,7 @@ function Body({ card, space, busy, onQuick }: { card: BoardCard; space: SpaceStu
     return (
       <ul className="flex flex-col gap-1">
         {rows.map((t) => (
-          <li key={t.id} className="flex items-baseline gap-2 text-[0.875rem]">
+          <li key={t.id} className="flex items-baseline gap-2 text-[0.9375rem]">
             <span className="min-w-0 flex-1 truncate">{t.description}</span>
             <span className="flex-shrink-0 text-[0.75rem] text-text-faint">{friendlyDate(t.due_date)}</span>
           </li>
@@ -179,17 +238,16 @@ function Body({ card, space, busy, onQuick }: { card: BoardCard; space: SpaceStu
     )
   }
   if (card.kind === 'notes') {
-    const latest = [...space.notes].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.id - a.id).slice(0, 2)
+    const latest = [...space.notes].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.id - a.id).slice(0, 4)
     if (!latest.length) return <Quiet>No notes here yet.</Quiet>
     return (
       <ul className="flex flex-col gap-1">
         {latest.map((n) => (
-          <li key={n.id} className="flex items-baseline gap-2 text-[0.875rem]">
-            <span className="min-w-0 flex-1 truncate">{notePoints(n.summary)[0] ?? n.raw_text}</span>
+          <li key={n.id} className="flex items-baseline gap-2 text-[0.9375rem]">
+            <span className="min-w-0 flex-1 truncate">{noteHead(n).title}</span>
             <span className="flex-shrink-0 text-[0.75rem] text-text-faint">{shortDate(n.date)}</span>
           </li>
         ))}
-        {space.notes.length > 2 && <li className="text-[0.75rem] text-text-faint">All {space.notes.length} notes</li>}
       </ul>
     )
   }

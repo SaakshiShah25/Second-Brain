@@ -219,7 +219,7 @@ def _write(user_id: str, chunks: list) -> bool:
     if not chunks:
         return True
     private = [bool(c.pop("private", False)) for c in chunks]
-    made = iter(embeddings.compute_embeddings([c["text"] for c, p in zip(chunks, private) if not p]))
+    made = iter(embeddings.compute_embeddings([c["text"] for c, p in zip(chunks, private) if not p], user_id=user_id))
     vectors = [None if p else next(made) for p in private]
     now = datetime.now(timezone.utc).isoformat()
     for c, v in zip(chunks, vectors):

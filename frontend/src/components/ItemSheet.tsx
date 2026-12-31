@@ -1,31 +1,62 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, CheckCircle2, ChevronRight, FolderInput, NotebookText, Pencil, RotateCcw, Trash2, User } from 'lucide-react'
-import { useDeleteItem, useEditTask, useUpdateTaskFields, useUpdateTaskStatus } from '../api/tasks'
-import { useMoveItem } from '../lib/useMoveItem'
+import { Bell, CalendarDays, Check, ChevronRight, Clock, Flag, FolderInput, ListChecks, NotebookText, Repeat, Trash2, User, type LucideIcon } from 'lucide-react'
+import { useDeleteItem, useEditTask, useUpdateTaskFields, useUpdateTaskStatus, type ItemEdit } from '../api/tasks'
 import { useInitiatives } from '../api/initiatives'
 import { useLists } from '../api/lists'
-import { useAssign, useSharing } from '../api/sharing'
+import { useSharing } from '../api/sharing'
 import type { Task } from '../api/types'
-import { dueLabel, fullDate } from '../lib/dates'
+import { dueLabel, shortDate, timeLabel } from '../lib/dates'
+import { dueChange, momentLabel, reminderComing, reminderMoment, shiftDays, todayIso } from '../lib/dueReminder'
 import { notePoints } from '../lib/initiativeFilter'
 import { isOverdue, REPEAT_OPTIONS, repeatLabel } from '../lib/items'
-import { dueAndReminderSummary, reminderComing } from '../lib/dueReminder'
-import { PRIORITIES, priorityOf, taskInitiativeId } from '../lib/taskOptions'
+import { sayError } from '../lib/plainWords'
+import { PRIORITIES, priorityOf, taskInitiativeId, tint } from '../lib/taskOptions'
+import { useMoveItem } from '../lib/useMoveItem'
+import AssignSheet from './AssignSheet'
 import Button from './Button'
 import CategorySheet from './CategorySheet'
-import DueReminderSheet from './DueReminderSheet'
-import { PriorityMark, priorityOptionStyle } from './TaskOptions'
 import ConfirmDialog from './ConfirmDialog'
+import DueReminderSheet from './DueReminderSheet'
 import { linkFacts, LinkPicture, OpenLink } from './LinkCard'
 import Sheet from './Sheet'
 import SheetStatusClose from './SheetStatusClose'
 import { toast } from './Toast'
-import { Input, Label, Select, Textarea } from './fields'
-import { sayError } from '../lib/plainWords'
 
-// One item, opened from any list or from Today: what it is, where it came from, and everything
-// you can do to it - tick it off, edit it (wording, date, time, repeat, list, detail), delete it.
+// One line of the sheet: what it is on the left, what it is set to on the right. `children` is a native picker laid over the whole
+// line, so one tap opens it.
+function Line({ icon: Icon, label, value, set, onClick, children }: { icon: LucideIcon; label: string; value: string; set?: boolean; onClick?: () => void; children?: ReactNode }) {
+  const body = (
+    <>
+      <Icon size={18} strokeWidth={2} className={`flex-shrink-0 ${set ? 'text-accent' : 'text-text-faint'}`} />
+      <span className="flex-shrink-0 text-[0.9375rem]">{label}</span>
+      <span className={`min-w-0 flex-1 truncate text-right text-[0.9375rem] ${set ? 'font-medium' : 'text-text-faint'}`}>{value}</span>
+      <ChevronRight size={16} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
+    </>
+  )
+  const cls = 'relative flex min-h-12 w-full items-center gap-3 px-3.5 text-left focus-within:bg-bg-hover'
+  return onClick ? (
+    <button type="button" onClick={onClick} aria-label={`${label}: ${value}`} className={`pressable ${cls}`}>
+      {body}
+    </button>
+  ) : (
+    <label className={cls}>
+      {body}
+      {children}
+    </label>
+  )
+}
+const OVER = 'absolute inset-0 h-full w-full cursor-pointer opacity-0'
+const openPicker = (e: MouseEvent<HTMLInputElement>) => {
+  try {
+    e.currentTarget.showPicker?.()
+  } catch {
+    // the browser opens it itself
+  }
+}
+
+// One item, opened from anywhere. There is no edit mode: tap the words and type, tap a day to set it, tap a line to change it.
+// Everything is saved as it is changed, and the top corner says so.
 export default function ItemSheet({ task, onClose }: { task: Task; onClose: () => void }) {
   const navigate = useNavigate()
   const { data: lists = [] } = useLists()
@@ -35,35 +66,49 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
   const updateFields = useUpdateTaskFields()
   const { move, prompt: movePrompt } = useMoveItem()
   const { data: initiatives = [] } = useInitiatives()
-  const [choosingCategory, setChoosingCategory] = useState(false)
-  const [choosingReminder, setChoosingReminder] = useState(false)
   const { data: sharing } = useSharing()
-  const assign = useAssign()
+  const [open, setOpen] = useState<'space' | 'reminder' | 'assign' | 'delete' | null>(null)
+  const [note, setNote] = useState('')
   const priority = priorityOf(task)
-  const dueSummary = dueAndReminderSummary(task)
   const categoryId = taskInitiativeId(task)
   const categoryName = categoryId === null ? 'Others' : (initiatives.find((i) => i.id === categoryId)?.name ?? 'Others')
-  // Who else is in its space (empty unless it is shared).
-  const others = (categoryId && sharing?.spaces[categoryId]) || []
-  const [editing, setEditing] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [form, setForm] = useState({ description: '', repeat: '', listId: '', detail: '' })
-  const list = task.item_list
-  const isTodo = !list
+  const isTodo = !task.list_id
+  const done = task.status === 'done'
+  const today = todayIso()
+  const time = task.due_time?.slice(0, 5) ?? ''
 
-  // Priority, date, reminder and space save the moment they are tapped, and the top corner says "Saved" - so there is no
-  // Save button, and nobody reaches for "Mark as completed" thinking it means "save". What the to-do was when the panel
-  // opened tells whether anything has changed since.
   const signature = JSON.stringify([
     task.priority ?? 'normal', task.due_date, task.due_time, task.remind_on, task.remind_time, task.remind_before,
-    task.initiative_id, task.description, task.repeat, task.list_id, task.detail,
+    task.initiative_id, task.description, task.repeat, task.list_id, task.detail, task.assignee,
   ])
   const [opened] = useState(signature)
-  const changed = signature !== opened
   const saving = updateFields.isPending || editTask.isPending
   const failed = updateFields.isError || editTask.isError
 
-  const done = task.status === 'done'
+  // The words are saved when you leave the box, press return, or close the sheet any way at all.
+  const [words, setWords] = useState(task.description)
+  const [detail, setDetail] = useState(task.detail ?? '')
+  const kept = useRef({ description: task.description, detail: task.detail ?? '' })
+  const now = useRef({ words, detail })
+  now.current = { words, detail }
+  const saveWords = () => {
+    const next = { description: now.current.words.trim() || kept.current.description, detail: now.current.detail.trim() }
+    const changed = { ...(next.description !== kept.current.description ? { description: next.description } : {}), ...(next.detail !== kept.current.detail ? { detail: next.detail || null } : {}) }
+    if (!Object.keys(changed).length) return
+    kept.current = next
+    editTask.mutate({ taskId: task.id, ...changed })
+  }
+  const leave = useRef(saveWords)
+  leave.current = saveWords
+  useEffect(() => () => leave.current(), [])
+
+  const save = (fields: ItemEdit) => editTask.mutate({ taskId: task.id, ...fields })
+  function setDue(due_date: string | null, due_time: string | null = due_date ? (task.due_time ?? null) : null) {
+    const { fields, note: said } = dueChange(task, { due_date, due_time })
+    setNote(said)
+    save(fields)
+  }
+
   function toggleDone() {
     updateStatus.mutate(
       { taskId: task.id, status: done ? 'open' : 'done', repeats: !!task.repeat },
@@ -82,47 +127,66 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
     )
   }
 
-  function startEditing() {
-    setForm({
-      description: task.description,
-      repeat: task.repeat ?? '',
-      listId: task.list_id ? String(task.list_id) : '',
-      detail: task.detail ?? '',
-    })
-    setEditing(true)
-  }
-
-  function save() {
-    editTask.mutate(
-      {
-        taskId: task.id,
-        description: form.description.trim(),
-        repeat: form.repeat || null,
-        list_id: form.listId ? Number(form.listId) : null,
-        detail: form.detail.trim() || null,
-      },
-      { onSuccess: () => setEditing(false) },
-    )
-  }
-
-  const meta = [
-    list ? `${list.emoji ? `${list.emoji} ` : ''}${list.name}` : 'Tasks',
-    task.due_date ? `${isOverdue(task) ? 'overdue, was due' : 'due'} ${dueLabel(task.due_date, task.due_time)}` : '',
-    repeatLabel(task.repeat),
-    task.added_by_name ? `added by ${task.added_by_name}` : '',
-  ].filter(Boolean)
+  const day = (label: string, date: string) => (
+    <button
+      key={label}
+      type="button"
+      aria-pressed={task.due_date === date}
+      onClick={() => setDue(task.due_date === date ? null : date)}
+      className={`pressable h-9 flex-shrink-0 rounded-full border px-3.5 text-[0.875rem] font-medium ${task.due_date === date ? 'border-accent bg-accent text-accent-contrast' : 'border-border-strong'}`}
+    >
+      {label}
+    </button>
+  )
+  const tomorrow = shiftDays(today, 1)
+  const otherDay = !!task.due_date && task.due_date !== today && task.due_date !== tomorrow
+  const moment = reminderComing(task) ? reminderMoment(task) : null
 
   return (
     <>
       <Sheet onClose={onClose} drawer>
-        <div className="mb-1 flex items-center justify-between gap-3">
-          <p className="text-[0.8125rem] font-medium uppercase tracking-wide text-text-faint">{isTodo ? 'Task' : 'Item'}</p>
-          <SheetStatusClose saving={saving} saved={changed} failed={failed} onClose={onClose} />
+        <div className="mb-1 flex min-h-8 items-center justify-between gap-3">
+          <p className="text-[0.8125rem] text-text-faint">{[task.item_list ? task.item_list.name : '', task.added_by_name ? `added by ${task.added_by_name}` : ''].filter(Boolean).join(' · ')}</p>
+          <SheetStatusClose saving={saving} saved={signature !== opened} failed={failed} onClose={onClose} />
         </div>
-        <p className="mb-1 text-lg leading-snug font-semibold">{task.description}</p>
-        <p className="mb-4 text-[0.9375rem] text-text-muted">{meta.join(' · ')}</p>
+        <div className="flex items-start gap-3">
+          <button type="button" onClick={toggleDone} disabled={updateStatus.isPending} aria-label={done ? 'Reopen' : task.repeat ? 'Done for now' : 'Mark done'} className="pressable -m-2.5 flex-shrink-0 p-2.5">
+            <span className={`mt-0.5 flex h-6 w-6 items-center justify-center rounded-full border-2 ${done ? 'border-success bg-success text-white' : 'border-text-faint'}`}>{done && <Check size={14} strokeWidth={3} />}</span>
+          </button>
+          <div className="min-w-0 flex-1">
+            <textarea
+              value={words}
+              rows={1}
+              maxLength={500}
+              aria-label={isTodo ? 'What needs doing' : 'What it is'}
+              enterKeyHint="done"
+              onChange={(e) => setWords(e.target.value.replace(/\n/g, ' '))}
+              onBlur={() => {
+                if (!words.trim()) setWords(kept.current.description)
+                saveWords()
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter') return
+                e.preventDefault()
+                e.currentTarget.blur()
+              }}
+              className={`[field-sizing:content] block w-full resize-none bg-transparent text-[1.1875rem] leading-snug font-semibold focus:outline-none ${done ? 'text-text-faint line-through' : ''}`}
+            />
+            <textarea
+              value={detail}
+              rows={1}
+              maxLength={1000}
+              aria-label="Details"
+              placeholder="Add details"
+              onChange={(e) => setDetail(e.target.value)}
+              onBlur={saveWords}
+              className="[field-sizing:content] mt-1 block w-full resize-none bg-transparent text-[0.9375rem] leading-relaxed text-text-muted placeholder:text-text-faint focus:outline-none"
+            />
+          </div>
+        </div>
+
         {task.link && (
-          <div className="mb-4 flex items-center gap-3 rounded-2xl border border-border p-3">
+          <div className="mt-3 flex items-center gap-3 rounded-2xl border border-border p-3">
             <LinkPicture src={task.link.image} className="h-16 w-24 flex-shrink-0 rounded-xl" />
             <div className="min-w-0 flex-1">
               <p className="mb-1.5 truncate text-[0.8125rem] text-text-muted">{linkFacts(task.link)}</p>
@@ -130,209 +194,114 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
             </div>
           </div>
         )}
-        {task.detail && !editing && <p className="mb-4 whitespace-pre-wrap text-[0.9375rem] leading-relaxed">{task.detail}</p>}
 
-        {/* A list entry has neither: it is just on the list (tick it, or not). */}
-        {!task.list_id && (
-          <>
-        {/* How much it matters, and when to be nudged - the same two for every kind of item. */}
-        <p className="mb-1.5 text-[0.8125rem] font-medium text-text-muted">Priority</p>
-        <div className="mb-3 flex gap-1.5" role="group" aria-label="Priority">
-          {PRIORITIES.map((p) => {
-            const active = priority === p.value
-            return (
-              <button
-                key={p.value}
-                type="button"
-                disabled={updateFields.isPending}
-                onClick={() => !active && updateFields.mutate({ taskId: task.id, fields: { priority: p.value } })}
-                className="pressable flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full border text-[0.8125rem] font-semibold disabled:opacity-60"
-                style={priorityOptionStyle(p.color, active)}
-              >
-                <PriorityMark priority={p.value} size={18} />
-                {p.label}
-              </button>
-            )
-          })}
-        </div>
-        <button
-          type="button"
-          onClick={() => setChoosingReminder(true)}
-          className="pressable mb-3 flex w-full items-center gap-3 rounded-2xl border border-border bg-bg-elevated px-3.5 py-3 text-left"
-        >
-          <Bell size={17} strokeWidth={2} className="flex-shrink-0 text-text-muted" style={reminderComing(task) ? { color: 'var(--sb-accent)' } : undefined} fill={reminderComing(task) ? 'currentColor' : 'none'} />
-          {/* Set: just the dates ("Due 16 Nov · reminder 1 day before"). Not set: the words "Due and reminder". */}
-          <span className="min-w-0 flex-1 text-[0.9375rem]">
-            {dueSummary ? <span className="font-medium">{dueSummary}</span> : <span className="text-text-muted">Due and reminder</span>}
-          </span>
-          <ChevronRight size={16} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
-        </button>
-
-          </>
-        )}
-
-        {isTodo && others.length > 0 && (
-          <label className="mb-3 flex items-center gap-3 rounded-2xl border border-border bg-bg-elevated px-3.5 py-2">
-            <User size={17} strokeWidth={2} className="flex-shrink-0 text-text-muted" />
-            <span className="text-[0.9375rem] text-text-muted">Who does it</span>
-            <select
-              value={task.assignee ?? ''}
-              disabled={assign.isPending}
-              onChange={(e) => assign.mutate({ spaceId: categoryId!, taskId: task.id, who: e.target.value || null }, { onSuccess: () => toast(e.target.value ? 'The reminder goes to them now' : 'Yours again'), onError: () => toast("Couldn't save that. Please try again.") })}
-              className="ml-auto min-w-0 rounded-lg bg-transparent py-1.5 text-right text-base font-medium lg:text-[0.9375rem]"
-            >
-              <option value="">Me</option>
-              {others.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
-          </label>
-        )}
-
-        {/* Which space it belongs to - one tap to change it. */}
-        <button
-          type="button"
-          onClick={() => setChoosingCategory(true)}
-          className="pressable mb-3 flex w-full items-center gap-3 rounded-2xl border border-border bg-bg-elevated px-3.5 py-3 text-left"
-        >
-          <FolderInput size={17} strokeWidth={2} className="flex-shrink-0 text-text-muted" />
-          <span className="min-w-0 flex-1 text-[0.9375rem]">
-            <span className="text-text-muted">Space · </span>
-            <span className="font-medium">{categoryName}</span>
-          </span>
-          <ChevronRight size={16} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
-        </button>
-
-        {/* Where this item came from - tap to read (and edit) that note. */}
-        {task.interaction && (
-          <button
-            type="button"
-            onClick={() => navigate(`/notes?open=${task.interaction!.id}`)}
-            className="pressable mb-4 flex w-full items-start gap-3 rounded-2xl border border-border bg-bg-elevated p-3.5 text-left"
-          >
-            <span className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-bg-card text-text-muted">
-              <NotebookText size={17} strokeWidth={2} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-[0.75rem] font-medium uppercase tracking-wide text-text-faint">
-                From a note · {fullDate(task.interaction.date)}
-              </span>
-              <span className="mt-0.5 line-clamp-2 block text-[0.9375rem] leading-snug text-text">
-                {notePoints(task.interaction.summary).join(' · ') || 'View the note'}
-              </span>
-              <span className="mt-1 block text-[0.8125rem] font-medium text-link">View the note</span>
-            </span>
-          </button>
-        )}
-
-        {editing ? (
-          <div className="mb-4 flex flex-col gap-3 rounded-2xl bg-bg-elevated p-3.5">
-            <div>
-              <Label>{isTodo ? 'What needs doing' : 'What it is'}</Label>
-              <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <Label>Repeats</Label>
-                <Select value={form.repeat} onChange={(e) => setForm({ ...form, repeat: e.target.value })}>
-                  <option value="">Never</option>
-                  {REPEAT_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div>
-                <Label>List</Label>
-                <Select value={form.listId} onChange={(e) => setForm({ ...form, listId: e.target.value })}>
-                  <option value="">Tasks</option>
-                  {lists.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.emoji ? `${l.emoji} ` : ''}
-                      {l.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            </div>
-            <div>
-              <Label>Details (optional)</Label>
-              <Textarea rows={2} value={form.detail} onChange={(e) => setForm({ ...form, detail: e.target.value })} />
-            </div>
-            {editTask.isError && (
-              <p className="text-[0.8125rem] text-danger">
-                {sayError(editTask.error, "Couldn't save that - please try again.")}
-              </p>
+        {isTodo && (
+          <div className="no-scrollbar -mx-5 mt-4 flex gap-2 overflow-x-auto px-5" role="group" aria-label="When">
+            {day('Today', today)}
+            {day('Tomorrow', tomorrow)}
+            <label className={`relative flex h-9 flex-shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[0.875rem] font-medium focus-within:ring-2 focus-within:ring-accent/40 ${otherDay ? 'border-accent bg-accent text-accent-contrast' : 'border-border-strong'}`}>
+              <CalendarDays size={15} strokeWidth={2} />
+              {otherDay ? shortDate(task.due_date) : 'Pick a day'}
+              <input type="date" aria-label="Due date" value={task.due_date ?? ''} onClick={openPicker} onChange={(e) => setDue(e.target.value || null)} className={OVER} />
+            </label>
+            {task.due_date && (
+              <label className={`relative flex h-9 flex-shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[0.875rem] font-medium focus-within:ring-2 focus-within:ring-accent/40 ${time ? 'border-accent bg-accent text-accent-contrast' : 'border-border-strong'}`}>
+                <Clock size={15} strokeWidth={2} />
+                {time ? timeLabel(time) : 'Add a time'}
+                <input type="time" aria-label="Due time" value={time} onClick={openPicker} onChange={(e) => setDue(task.due_date, e.target.value || null)} className={OVER} />
+              </label>
             )}
-            <div className="flex gap-2">
-              <Button className="flex-1" onClick={() => setEditing(false)}>
-                Cancel
-              </Button>
-              <Button variant="primary" className="flex-1" disabled={editTask.isPending || !form.description.trim()} onClick={save}>
-                {editTask.isPending ? 'Saving…' : 'Save'}
-              </Button>
-            </div>
+            {task.due_date && (
+              <button type="button" onClick={() => setDue(null)} className="pressable h-9 flex-shrink-0 px-2 text-[0.875rem] text-text-muted">
+                No date
+              </button>
+            )}
           </div>
-        ) : (
-          <button
-            type="button"
-            onClick={startEditing}
-            className="pressable mb-3 flex w-full items-center gap-3 rounded-2xl border border-border bg-bg-elevated px-3.5 py-3 text-left"
-          >
-            <Pencil size={16} strokeWidth={2} className="flex-shrink-0 text-text-muted" />
-            <span className="min-w-0 flex-1 text-[0.9375rem] text-text-muted">Edit text, repeat, list or details</span>
-            <ChevronRight size={16} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
-          </button>
         )}
+        {isTodo && isOverdue(task) && <p className="mt-2 text-[0.8125rem] font-medium text-danger">Overdue since {dueLabel(task.due_date, task.due_time)}</p>}
+        {note && <p className="mt-2 text-[0.8125rem] text-text-muted">{note}</p>}
 
-        {/* While the form above is open, its own Cancel and Save are the only buttons. */}
-        {!editing && (
-          <div className="mt-2">
-            {failed && <p className="mb-2 text-[0.8125rem] text-danger">Couldn't save that change - please try again.</p>}
-            {/* Closing is the ✕ (or a tap outside); these two do something to the to-do itself. */}
-            <div className="flex gap-2 border-t border-border pt-4">
-              <Button className={`flex-1 ${done ? '' : '!border-success/50 !text-success'}`} disabled={updateStatus.isPending} onClick={toggleDone}>
-                {done ? <RotateCcw size={16} strokeWidth={2.2} /> : <CheckCircle2 size={17} strokeWidth={2.2} />}
-                {done ? 'Reopen' : task.repeat ? 'Done for now' : 'Mark as completed'}
-              </Button>
-              <Button variant="danger" onClick={() => setConfirmDelete(true)}>
-                <Trash2 size={16} strokeWidth={2} />
-                Delete
-              </Button>
+        <div className="mt-4 divide-y divide-border overflow-hidden rounded-2xl border border-border">
+          {isTodo && <Line icon={Bell} label="Remind me" value={moment ? momentLabel(moment) : 'No'} set={!!moment} onClick={() => setOpen('reminder')} />}
+          {isTodo && (
+            <div className="flex min-h-12 items-center gap-3 px-3.5">
+              <Flag size={18} strokeWidth={2} className={`flex-shrink-0 ${priority === 'normal' ? 'text-text-faint' : 'text-accent'}`} />
+              <span className="flex-1 text-[0.9375rem]">Priority</span>
+              <div className="flex gap-1" role="group" aria-label="Priority">
+                {PRIORITIES.map((p) => {
+                  const active = priority === p.value
+                  return (
+                    <button
+                      key={p.value}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => !active && updateFields.mutate({ taskId: task.id, fields: { priority: p.value } })}
+                      className={`pressable h-8 rounded-full px-3 text-[0.8125rem] ${active ? 'font-semibold' : 'text-text-muted'}`}
+                      style={active ? { background: tint(p.color, 14), color: p.color } : undefined}
+                    >
+                      {p.label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+          {(isTodo || task.repeat) && (
+            <Line icon={Repeat} label="Repeat" value={repeatLabel(task.repeat) || 'Never'} set={!!task.repeat}>
+              <select aria-label="Repeat" value={task.repeat ?? ''} onChange={(e) => save({ repeat: (e.target.value || null) as Task['repeat'] })} className={OVER}>
+                <option value="">Never</option>
+                {REPEAT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            </Line>
+          )}
+          <Line icon={FolderInput} label="Space" value={categoryName} set={categoryId !== null} onClick={() => setOpen('space')} />
+          <Line icon={ListChecks} label="List" value={task.item_list?.name ?? 'To-dos'} set={!isTodo}>
+            <select aria-label="List" value={task.list_id ?? ''} onChange={(e) => save({ list_id: e.target.value ? Number(e.target.value) : null })} className={OVER}>
+              <option value="">To-dos</option>
+              {lists.map((l) => (
+                <option key={l.id} value={l.id}>{l.emoji ? `${l.emoji} ` : ''}{l.name}</option>
+              ))}
+            </select>
+          </Line>
+          {isTodo && sharing?.ready && <Line icon={User} label="For" value={task.assignee ? (task.assignee_name ?? 'Someone else') : 'Me'} set={!!task.assignee} onClick={() => setOpen('assign')} />}
+          {task.interaction && <Line icon={NotebookText} label="From a note" value={notePoints(task.interaction.summary).join(' · ') || 'Open it'} set onClick={() => navigate(`/note/${task.interaction!.id}`)} />}
+        </div>
+
+        {failed && <p className="mt-3 text-[0.8125rem] text-danger">{sayError(editTask.error ?? updateFields.error, "Couldn't save that change - please try again.")}</p>}
+        <div className="mt-4 flex gap-2">
+          <Button variant="primary" className="flex-1" disabled={updateStatus.isPending} onClick={toggleDone}>
+            {done ? 'Reopen' : task.repeat ? 'Done for now' : 'Mark as done'}
+          </Button>
+          <Button variant="danger" aria-label="Delete" onClick={() => setOpen('delete')}>
+            <Trash2 size={17} strokeWidth={2} />
+          </Button>
+        </div>
       </Sheet>
 
-      {choosingReminder && <DueReminderSheet task={task} onClose={() => setChoosingReminder(false)} />}
-
-      {choosingCategory && (
-        <CategorySheet
-          title="Which space does this belong to?"
-          currentId={categoryId}
-          onClose={() => setChoosingCategory(false)}
-          onPick={async (id) => {
-            await move(task, id)
-          }}
-        />
-      )}
+      {open === 'assign' && <AssignSheet task={task} onClose={() => setOpen(null)} />}
+      {open === 'reminder' && <DueReminderSheet task={task} onClose={() => setOpen(null)} />}
+      {open === 'space' && <CategorySheet title="Which space does this belong to?" currentId={categoryId} onClose={() => setOpen(null)} onPick={async (id) => void (await move(task, id))} />}
       {movePrompt}
 
-      {confirmDelete && (
+      {open === 'delete' && (
         <ConfirmDialog
-          title={`Delete this ${isTodo ? 'task' : 'item'}?`}
+          title={`Delete this ${isTodo ? 'to-do' : 'item'}?`}
           message="This cannot be undone."
           confirmLabel="Delete"
           busy={deleteItem.isPending}
           busyLabel="Deleting…"
-          onConfirm={() =>
+          onConfirm={() => {
+            kept.current = { description: now.current.words.trim() || kept.current.description, detail: now.current.detail.trim() } // nothing left to save on the way out
             deleteItem.mutate(task.id, {
               onSettled: () => {
-                setConfirmDelete(false)
+                setOpen(null)
                 onClose()
               },
             })
-          }
-          onCancel={() => setConfirmDelete(false)}
+          }}
+          onCancel={() => setOpen(null)}
         />
       )}
     </>

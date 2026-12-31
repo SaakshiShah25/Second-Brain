@@ -27,7 +27,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from statistics import median
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -1094,6 +1094,7 @@ class GrantIn(BaseModel):
     email: str = Field(min_length=5, max_length=200, pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$")
     until: Optional[date] = None
     note: str = Field("", max_length=200)
+    plan: Literal["pro", "max", "tester"] = "tester"
 
 
 def _billing_ready() -> None:
@@ -1105,13 +1106,14 @@ def _billing_ready() -> None:
 def grants(_: str = Depends(require_admin)):
     """Who has everything free."""
     return {"ready": db.billing_supported(), "plans_on": plans.on(), "can_pay": billing.ready(),
-            "grants": db.get_plan_grants() if db.billing_supported() else []}
+            "grants": db.get_plan_grants() if db.billing_supported() else [], "can_choose": db.next_version_supported(),
+            "asked": db.get_all_plan_interest() if db.next_version_supported() else []}
 
 
 @router.post("/grants")
 def give(body: GrantIn, admin_id: str = Depends(require_admin)):
     _billing_ready()
-    db.set_plan_grant(body.email.strip(), body.until.isoformat() if body.until else None, body.note.strip(), verified_email(admin_id) or "")
+    db.set_plan_grant(body.email.strip(), body.until.isoformat() if body.until else None, body.note.strip(), verified_email(admin_id) or "", body.plan)
     entitlements.forget()
     return {"ok": True}
 

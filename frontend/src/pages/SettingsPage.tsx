@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Activity, Check, CircleHelp, Compass, Smile, Download, LogOut, Moon, ShieldCheck, Sun, Trash2, Type, UserRound } from 'lucide-react'
+import { Activity, Check, CircleHelp, Compass, EyeOff, Smile, Download, LogOut, Moon, ShieldCheck, Sun, Trash2, Type, UserRound } from 'lucide-react'
 import { useIsAdmin } from '../api/admin'
 import { fetchBlob } from '../api/client'
 import { useDeleteAccount, useSettings, useUpdateSettings } from '../api/settings'
@@ -19,11 +19,12 @@ import PageHeader from '../components/PageHeader'
 import Segmented from '../components/Segmented'
 import FeedbackMenu from '../components/FeedbackMenu'
 import { useTour } from '../components/TourGate'
+import { choosePalette, currentPalette, paletteColors, PALETTES } from '../lib/palette'
 import { savedName } from '../lib/displayName'
 
 const THEME_OPTIONS: { value: Theme; label: string; icon: typeof Sun }[] = [
-  { value: 'light', label: 'Paper', icon: Sun },
-  { value: 'dark', label: 'Graphite', icon: Moon },
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
 ]
 
 const FONT_SIZE_OPTIONS: { value: FontSize; label: string }[] = [
@@ -40,6 +41,7 @@ export default function SettingsPage() {
   const { startTour } = useTour()
   const deleteAccount = useDeleteAccount()
   const isAdmin = useIsAdmin().data?.admin
+  const [palette, setPalette] = useState(currentPalette)
   const [exporting, setExporting] = useState(false)
 
   async function downloadData() {
@@ -91,37 +93,36 @@ export default function SettingsPage() {
             {THEME_OPTIONS.map(({ value, label, icon: Icon }) => {
               const active = settings?.theme === value
               return (
+                <button key={value} type="button" aria-pressed={active} onClick={() => updateSettings.mutate({ theme: value })} className={`pressable flex h-11 items-center justify-center gap-2 rounded-xl border text-[0.9375rem] font-medium ${active ? 'border-accent bg-accent-soft text-accent' : 'border-border text-text-muted'}`}>
+                  <Icon size={17} strokeWidth={2} /> {label}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+        <div className="px-4 py-3">
+          <p className="mb-2 text-sm text-text-muted">Colours</p>
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+            {PALETTES.map((p) => {
+              const active = palette === p.id
+              const c = paletteColors(p.id, settings?.theme ?? 'light')
+              return (
                 <button
-                  key={value}
+                  key={p.id}
                   type="button"
-                  onClick={() => updateSettings.mutate({ theme: value })}
-                  className={`pressable relative overflow-hidden rounded-xl border-2 text-left ${
-                    active ? 'border-accent' : 'border-border'
-                  }`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    choosePalette(p.id, settings?.theme ?? 'light')
+                    setPalette(p.id)
+                  }}
+                  className={`pressable overflow-hidden rounded-xl border text-left ${active ? 'border-accent' : 'border-border'}`}
                 >
-                  {/* Mini preview of each theme's ground + ink + accent. */}
-                  <span
-                    className="block h-16 p-2.5"
-                    style={{ background: value === 'light' ? '#fdfbf7' : '#141210' }}
-                  >
-                    <span
-                      className="mb-1.5 block h-2 w-10 rounded-full"
-                      style={{ background: value === 'light' ? '#1b1a17' : '#f2efe8' }}
-                    />
-                    <span
-                      className="block h-2 w-16 rounded-full opacity-40"
-                      style={{ background: value === 'light' ? '#1b1a17' : '#f2efe8' }}
-                    />
-                    <span
-                      className="absolute top-2.5 right-2.5 h-4 w-4 rounded-full"
-                      style={{ background: '#ea580c' }}
-                    />
+                  <span className="flex h-12 items-center gap-2 px-3" style={{ background: c.bg }}>
+                    <span className="h-5 w-5 rounded-full" style={{ background: c.accent }} />
+                    <span className="h-1.5 w-12 rounded-full opacity-60" style={{ background: c.text }} />
                   </span>
-                  <span className="flex items-center justify-between bg-bg-card px-2.5 py-2 text-sm font-medium">
-                    <span className="flex items-center gap-1.5">
-                      <Icon size={15} strokeWidth={1.8} />
-                      {label}
-                    </span>
+                  <span className="flex h-10 items-center justify-between bg-bg-card px-3 text-sm font-medium">
+                    {p.name}
                     {active && <Check size={16} strokeWidth={2.4} className="text-accent" />}
                   </span>
                 </button>
@@ -153,9 +154,10 @@ export default function SettingsPage() {
 
       <ListGroup
         title="Privacy"
-        footer="Your notes are encrypted at rest. To power search and AI extraction, the app decrypts your notes and shares text with our AI providers (NVIDIA, Groq and Cohere) for that processing only. Private spaces are left out: no AI gets them. We never sell or share your data."
+        footer="Your notes are encrypted at rest. To power search and AI extraction, the app decrypts your notes and shares text with our AI providers (Groq, NVIDIA and Cohere) for that processing only. Names you have saved, phone numbers and email addresses are swapped for stand-ins first, while that is on. Private spaces are left out: no AI gets them. We never sell or share your data."
       >
         <ListRow icon={ShieldCheck} iconColor="var(--sb-text-muted)" soft label="Encrypted at rest" />
+        <ListRow icon={EyeOff} iconColor="var(--sb-text-muted)" soft label="Names hidden from AI" detail="See the list, add to it, or switch it off" to="/you/names" />
         <ListRow
           icon={Download}
           iconColor="var(--sb-text-muted)"

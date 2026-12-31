@@ -28,7 +28,7 @@ export const DOCUMENT_CATEGORIES: { name: string; icon: LucideIcon; color: strin
   { name: 'Medical', icon: HeartPulse, color: '#e11d48' },
   { name: 'Travel', icon: Plane, color: '#0284c7' },
   { name: 'Education', icon: GraduationCap, color: '#4f46e5' },
-  { name: 'Home', icon: Home, color: '#ea580c' },
+  { name: 'Home', icon: Home, color: '#b5602f' },
   { name: 'Vehicle', icon: Car, color: '#64748b' },
   { name: 'Contracts', icon: Signature, color: '#1d4ed8' },
   { name: 'Proposals & Decks', icon: Presentation, color: '#d97706' },

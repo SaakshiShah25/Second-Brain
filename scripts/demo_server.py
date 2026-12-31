@@ -44,7 +44,7 @@ PERSON = {"id": world.USER, "aud": "authenticated", "role": "authenticated", "em
 
 def _seed() -> None:
     world.build()
-    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen", "_meetings_seen", "_connections_seen", "_google_seen", "_sharing_seen", "_private_seen", "_offline_seen", "_email_seen"):
+    for seen in ("_jobs_seen", "_boards_seen", "_documents_seen", "_links_seen", "_billing_seen", "_meetings_seen", "_connections_seen", "_google_seen", "_sharing_seen", "_private_seen", "_offline_seen", "_email_seen", "_next_seen"):
         getattr(db, seen)["ok"] = True
     family = db.get_initiative_by_name(world.USER, "Family")["id"]
     db.get_client().table("user_preference").update({"theme": "light", "font_size": "default", "terms_accepted_at": "2026-01-01T00:00:00Z",
@@ -164,6 +164,17 @@ def _pretend_connections() -> None:
     events = [{"id": 77, "title": "Contract review", "start": start, "end": start + timedelta(minutes=30), "place": "Third Wave", "with": ["Priya", "Sam Lee"]}]
     on = {"calendar": True}
     google_link.coming_up = lambda uid: events if on["calendar"] else []
+    def between(uid, first, last, zone=None):
+        if not on["calendar"]:
+            raise google_link.NotConnected
+        day = start.date()
+        at = lambda n, h, m=0: datetime.combine(day + timedelta(days=n), datetime.min.time()).replace(hour=h, minute=m).isoformat(timespec="minutes")  # noqa: E731
+        some = [{"id": 77, "title": "Contract review", "start": start.isoformat(timespec="minutes"), "end": (start + timedelta(minutes=30)).isoformat(timespec="minutes"), "all_day": False, "place": "Third Wave", "with": ["Priya", "Sam Lee"]},
+                {"id": 78, "title": "Dentist", "start": at(4, 11), "end": at(4, 11, 45), "all_day": False, "place": "Dr Rao", "with": []},
+                {"id": 79, "title": "Goa with family", "start": (day + timedelta(days=9)).isoformat(), "end": (day + timedelta(days=12)).isoformat(), "all_day": True, "place": None, "with": []}]
+        return [e for e in some if e["start"][:10] <= last.isoformat() and e["end"][:10] >= first.isoformat()]
+    google_link.between = between
+    google_link.status_ready = lambda: True
     google_link.status = lambda uid: {"ready": True, "calendar": on["calendar"], "drive": False, "email": PERSON["email"] if on["calendar"] else None}
     google_link.disconnect = lambda uid, feature: on.update({feature: False})
     # Reminders by email can be switched on here, and nothing is ever sent.
@@ -198,6 +209,21 @@ def _pretend_meetings() -> None:
         time.sleep(3)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(page)))])
     llm_chain.complete = complete
+
+
+def made_up_apps() -> None:
+    """Gmail and Slack look connected, with a few made-up results; Drive isn't, to see that too. Nothing goes over the network."""
+    import other_apps
+
+    found = {
+        "gmail": [("Flat rent for January", "Ravi Kulkarni", "Hi Asha, a reminder that the rent is due on the 5th. The new account details are in the attachment."),
+                  ("Your booking is confirmed", "Sea View Homestay", "Two rooms from 16 to 19 January. Check in after 1 pm."), ("Notes from Tuesday", "Priya Nair", "Sharing what we agreed about the launch page and the dates.")],
+        "slack": [("#launch", "neha", "Can you send the final deck before Thursday? The printers need a day."), ("Direct message", "rohan", "Quote is in. 45,000 with the lighting.")]}
+    other_apps.status = lambda user: {"gmail": {"ready": True, "on": True, "who": "asha@example.test"}, "slack": {"ready": True, "on": True, "who": "Acme"}, "drive": {"ready": False, "on": False, "who": None}}
+    other_apps.search = lambda user, source, said: [
+        {"source": source, "id": f"{source}{n}", "title": t, "who": w, "date": f"{date.today() - timedelta(days=n)}T09:00:00+00:00", "text": x, "url": "https://example.test/"}
+        for n, (t, w, x) in enumerate(found.get(source, [])) if said.lower() in f"{t} {w} {x}".lower()]
+    other_apps.whole = lambda user, source, item: next((x + "\n\nThanks!" for n, (_, _, x) in enumerate(found.get(source, [])) if item == f"{source}{n}"), "")
 
 
 def _pretend_payments() -> None:
@@ -251,6 +277,7 @@ if __name__ == "__main__":
     _pretend_meetings()
     _pretend_connections()
     _pretend_sharing()
+    made_up_apps()
     if os.environ.get("DEMO_PLANS"):
         _pretend_payments()
     uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "8010")), log_level="warning")

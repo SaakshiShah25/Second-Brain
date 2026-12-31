@@ -21,7 +21,7 @@ export default function MeetingsPage() {
   return (
     <div>
       <PageHeader
-        title="Meetings"
+        title="My meetings"
         backTo="/you"
         actions={data?.ready && rows.length > 0 && canRecordMeetings() && phase === 'idle' ? <Button size="sm" variant="primary" onClick={() => setStarting(true)}>Record</Button> : undefined}
       />

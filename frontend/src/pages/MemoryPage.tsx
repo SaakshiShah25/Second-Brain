@@ -18,7 +18,7 @@ export default function MemoryPage() {
   const total = (data ?? []).reduce((n, p) => n + p.facts.length, 0)
   return (
     <div>
-      <PageHeader backTo="/you" backLabel="You" title="What I remember" subtitle={total ? `${total} ${total === 1 ? 'thing' : 'things'}. Tap one to see where it came from, change it or forget it.` : undefined} />
+      <PageHeader backTo="/you" backLabel="You" title="My memory" subtitle={total ? `${total} ${total === 1 ? 'thing' : 'things'}. Tap one to see where it came from, change it or forget it.` : undefined} />
       {total > 8 && (
         <label className="mb-4 flex min-h-11 items-center gap-2 rounded-[1.4rem] border border-border-strong bg-bg-card px-4 focus-within:border-accent">
           <Search size={17} strokeWidth={2} className="text-text-faint" />
@@ -35,7 +35,7 @@ export default function MemoryPage() {
           </h2>
           <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
             {p.facts.map((f) => (
-              <FactRow key={f.id} fact={f} onOpenNote={(id) => navigate(`/notes?open=${id}`)} />
+              <FactRow key={f.id} fact={f} onOpenNote={(id) => navigate(`/note/${id}`)} />
             ))}
           </ul>
         </section>

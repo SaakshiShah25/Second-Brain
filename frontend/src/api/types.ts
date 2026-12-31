@@ -27,6 +27,7 @@ export interface TaskLink {
   kind: 'watch' | 'read' | 'listen' | 'buy' | 'visit'
   minutes: number | null
   by: string | null
+  tags?: string[]
 }
 
 export interface Task {

@@ -174,14 +174,24 @@ def remove_log(log_id: int, user_id: str = Depends(get_current_user_id)):
     return {"ok": True}
 
 
+def _moment(at: Optional[str]) -> Optional[datetime]:
+    """The person's own clock (2026-12-27T09:30), not the server's."""
+    try:
+        return datetime.fromisoformat(at).replace(tzinfo=None) if at else None
+    except ValueError:
+        return None
+
+
 @now_router.get("")
 def now(at: Optional[str] = None, user_id: str = Depends(get_current_user_id)):
-    """The cards on Home. `at` is the person's own clock (2026-12-27T09:30)."""
-    try:
-        moment = datetime.fromisoformat(at).replace(tzinfo=None) if at else None
-    except ValueError:
-        moment = None
-    return {"cards": now_cards.cards(user_id, moment)}
+    """The cards on Home."""
+    return {"cards": now_cards.cards(user_id, _moment(at))}
+
+
+@now_router.get("/rediscover")
+def rediscover(at: Optional[str] = None, user_id: str = Depends(get_current_user_id)):
+    """Things set aside a while ago."""
+    return {"cards": now_cards.rediscover(user_id, _moment(at))}
 
 
 @now_router.post("/put-away")

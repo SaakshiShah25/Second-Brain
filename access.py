@@ -27,11 +27,12 @@ NO_SPACE = 0       # in Pass.spaces: things that are in no space ("Others")
 SPACED = {"interaction", "task", "item_list", "search_chunk", "widget", "document", "meeting"}
 # Content without one: only through db.py's own functions, which look at where it came from.
 DERIVED = {"person", "person_fact", "person_pending", "interaction_person", "task_person", "item_log", "meeting_piece", "bundle", "surfaced",
-           "google_grant", "inbound_address", "inbound_mail", "space_member", "space_invite"}
+           "google_grant", "inbound_address", "inbound_mail", "space_member", "space_invite",
+           "conversation", "name_alias", "my_context", "slack_grant"}
 # Not content: counting, plans, settings, devices.
 PLAIN = {"usage_counter", "subscription", "billing_subscription", "payment_event", "plan_grant", "user_preference", "app_event",
          "user_activity_day", "push_subscription", "seat_claim", "waitlist", "job", "schema_migration", "connection", "connection_log",
-         "sync_op", "email_pref"}
+         "sync_op", "email_pref", "plan_interest"}
 RPCS = {"add_usage", "increment_usage_counter", "claim_seat", "match_search_chunks"}   # the last gives ids only (db.match_search_chunks)
 
 

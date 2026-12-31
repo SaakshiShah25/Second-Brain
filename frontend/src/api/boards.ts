@@ -89,6 +89,11 @@ export function useNow() {
   return useQuery({ queryKey: ['tasks', 'now'], queryFn: () => api.get<{ cards: NowCard[] }>(`/api/now?at=${localNow()}`), refetchInterval: 5 * 60_000 })
 }
 
+// Things set aside a while ago, in a different order each day.
+export function useRediscover() {
+  return useQuery({ queryKey: ['tasks', 'rediscover'], queryFn: () => api.get<{ cards: NowCard[] }>(`/api/now/rediscover?at=${localNow()}`), staleTime: 10 * 60_000 })
+}
+
 export function usePutAway() {
   const queryClient = useQueryClient()
   return useMutation({

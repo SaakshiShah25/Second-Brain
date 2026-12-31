@@ -92,7 +92,7 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: () => v
       aria-label={label}
       onClick={onChange}
       className={`flex h-[1.9rem] w-[3.1rem] flex-shrink-0 items-center rounded-full p-0.5 transition-colors ${
-        on ? 'bg-success' : 'bg-bg-hover'
+        on ? 'bg-accent' : 'bg-border-strong'
       }`}
     >
       <span

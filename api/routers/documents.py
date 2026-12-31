@@ -21,6 +21,7 @@ import db
 import documents
 import google_link
 import links
+import search_index
 from api.auth import get_current_user_id
 from api.rate_limit import limiter
 from date_utils import to_valid_date
@@ -70,6 +71,12 @@ class SharedLink(BaseModel):
 
 class Why(BaseModel):
     text: str = Field(max_length=300)
+
+
+class LinkEdit(BaseModel):
+    why: Optional[str] = Field(None, max_length=300)
+    tags: Optional[list[str]] = Field(None, max_length=20)
+    space_id: Optional[int] = None
 
 
 def _ready() -> None:
@@ -264,3 +271,39 @@ def link_why(task_id: int, body: Why, user_id: str = Depends(get_current_user_id
         raise HTTPException(404, "That item doesn't exist.")
     done = links.add_why(user_id, task, body.text)
     return {"link": links.card(done, None)}
+
+
+@links_router.patch("/{task_id}")
+def edit_link(task_id: int, body: LinkEdit, user_id: str = Depends(get_current_user_id)):
+    """Why it was kept, its tags, or the space it is in. Only what is sent changes."""
+    if not db.links_supported():
+        raise HTTPException(503, _RUN)
+    try:
+        task = db.get_task(user_id, task_id)
+    except Exception:  # noqa: BLE001 - not there, or not theirs
+        task = None
+    if not task or not task.get("link"):
+        raise HTTPException(404, "That link doesn't exist.")
+    said = body.model_dump(exclude_unset=True)
+    changes = {}
+    if "why" in said:
+        changes["detail"] = " ".join((body.why or "").split()) or None
+    if "tags" in said:
+        seen = {}
+        for tag in body.tags or []:
+            tag = " ".join(tag.split()).lstrip("#")[:30]
+            if tag:
+                seen.setdefault(tag.lower(), tag)
+        changes["link"] = {**task["link"], "tags": list(seen.values())}
+    if "space_id" in said:
+        _check_space(user_id, body.space_id)
+        changes["initiative_id"] = body.space_id
+        # Its list follows: the list of the same name in that space, made if there is none.
+        source = db.get_list(user_id, task["list_id"]) if task.get("list_id") else None
+        if source and (source.get("initiative_id") or None) != (body.space_id or None):
+            target = db.find_list(user_id, source["name"], body.space_id) or db.create_list(user_id, source["name"], source.get("emoji"), initiative_id=body.space_id)
+            changes["list_id"] = target["id"]
+    if changes:
+        db.update_task_fields(user_id, task_id, **changes)
+        search_index.enqueue(user_id, "task", [task_id])
+    return {"ok": True}

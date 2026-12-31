@@ -232,6 +232,33 @@ Today one key (`ENCRYPTION_KEY`) opens everybody's text. With this on, each pers
 - [ ] Move what is already there: `PERSON_KEYS=1 python scripts/rekey.py` counts, `--go` does it, `--go --files` does the documents too. It can be stopped and started again. When it counts 0 everywhere, the move is complete.
 - A shared space uses its owner's key.
 
+## The redesign: saved chats, hidden names, My context, plan requests, Slack
+
+- [ ] Run `scripts/migration_67_next_version.sql`. Until then the app works, but chats stay on the device they were written on, names go to AI providers as written, and My context, plan requests, Gmail, Slack and Drive search are off.
+- Names are hidden from AI for everybody once it has run. Search vectors made before then were made with the real names; they are replaced as notes are changed, and looking for a name goes by the words meanwhile, so nothing needs rebuilding.
+- **Check NVIDIA's terms.** The free NVIDIA endpoints are meant for trying models out. Read what they say about keeping or using what is sent, and about real users, before inviting more people. The privacy page doesn't promise anything on NVIDIA's behalf.
+
+## Plans without payments
+
+Works as soon as migration 67 has run; no payment settings needed. People see their allowance and the plans under You → Plan and press **Ask for Pro**. You see who asked in Admin → Plans and press **Give Pro**. With `PLANS_ON=1` the monthly allowances apply; without it the daily ones do.
+
+## Gmail, Slack and Drive
+
+Each is off until its settings exist. Needs migrations 61 and 67.
+
+**Gmail and Drive search** (Google Cloud Console, the project from "Google and email" below):
+
+- [ ] Enable the Gmail API and the Google Drive API.
+- [ ] Consent screen: add `gmail.readonly` and `drive.readonly`. Google counts both as **restricted**: until it has reviewed the app, only the test users you list can connect, and the review can include a paid security assessment. For yourself and a few testers no review is needed.
+- [ ] The redirect address and the two `GOOGLE_…` settings are the same as below.
+
+**Slack** (api.slack.com → Your apps → Create New App → From scratch):
+
+- [ ] OAuth & Permissions → add the redirect address `https://<your website>/slack-connected`.
+- [ ] User Token Scopes: `search:read` only. No bot is needed.
+- [ ] Render: `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`.
+- [ ] It works in the workspace it was made in. For others: Manage Distribution. A workspace's admin may have to approve it.
+
 ## Google and email
 
 Everything here is off until its settings exist. Run `scripts/migration_61_google_email.sql` first.

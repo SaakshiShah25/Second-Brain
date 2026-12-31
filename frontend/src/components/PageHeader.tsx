@@ -1,8 +1,6 @@
 import type { ReactNode } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
-import { useAuth } from '../auth/AuthContext'
-import { useIsDesktop } from '../lib/useIsDesktop'
 
 interface PageHeaderProps {
   title?: ReactNode
@@ -13,33 +11,16 @@ interface PageHeaderProps {
   backTo?: string
   backLabel?: string
   actions?: ReactNode
-  // Top-level tabs show the profile button (the way into Settings).
-  showProfile?: boolean
-}
-
-export function ProfileButton() {
-  const { user } = useAuth()
-  const initial = (user?.email?.[0] ?? '?').toUpperCase()
-  return (
-    <Link
-      to="/you"
-      aria-label="You: memory, people and settings"
-      className="pressable flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand-ink ring-1 ring-brand/40 lg:hidden"
-    >
-      {initial}
-    </Link>
-  )
 }
 
 // iOS-style large title header: a compact top row (back chevron / page
 // actions / profile) above a big serif title - the pattern Apple Notes,
 // Things and Bear all use, so a screen's name is unmissable without a
 // desktop-style toolbar.
-export default function PageHeader({ title, subtitle, backTo, backLabel = 'Back', actions, showProfile = false }: PageHeaderProps) {
+export default function PageHeader({ title, subtitle, backTo, backLabel = 'Back', actions }: PageHeaderProps) {
   const navigate = useNavigate()
-  const desktop = useIsDesktop()
   // On a laptop the profile button is in the sidebar, so a row holding only that would be a blank strip.
-  const hasTopRow = backTo || actions || (showProfile && !desktop)
+  const hasTopRow = backTo || actions
   return (
     <header className="mb-4">
       {hasTopRow && (
@@ -56,7 +37,6 @@ export default function PageHeader({ title, subtitle, backTo, backLabel = 'Back'
           )}
           <span className="flex-1" />
           {actions}
-          {showProfile && <ProfileButton />}
         </div>
       )}
       {title && (

@@ -4,12 +4,14 @@ now_cards.py - the few cards on Home: what needs you now, and at most one forgot
 Every card says why it is there. "Later" hides it for a while and "Stop showing this" for good (table `surfaced`).
 """
 
+import random
 import re
 from datetime import date, datetime, timedelta
 from typing import Optional
 
 import db
 import fact_rules
+import text_utils
 import wording
 from date_utils import next_occurrence
 
@@ -227,6 +229,43 @@ def cards(user_id: str, now: Optional[datetime] = None) -> list:
         old = _old_todo(user_id, tasks, today, hidden)
     room = MAX_CARDS - (1 if old else 0) - min(len(dates), 2)
     return due[:max(1, min(room, 3))] + dates[:2] + ([old] if old else [])
+
+
+REDISCOVER_MOST = 30
+
+
+def rediscover(user_id: str, now: Optional[datetime] = None) -> list:
+    """Ideas and to-dos set aside a while ago, for the person to go through when they feel like it. In a different order each day, with
+    kinds mixed. Nothing that already has a day coming up, nothing given to somebody else, and nothing they let go."""
+    today = (now or datetime.now()).date()
+    put_away = {(r["kind"], r["entity_id"]): r.get("hidden_until") or FOREVER for r in db.get_surfaced(user_id)} if db.boards_supported() else {}
+    hidden = lambda kind, i: put_away.get((kind, i), "") > today.isoformat()                 # noqa: E731
+    old = (today - timedelta(days=OLD_TODO_DAYS)).isoformat()
+    todos = []
+    for t in db.get_all_tasks_with_context(user_id, "open"):
+        made = str(t.get("created_at") or "")[:10]
+        if t.get("assignee") or t.get("repeat") or not made or made > old or hidden("old_todo", t["id"]):
+            continue
+        if t.get("due_date") and (t["due_date"] >= today.isoformat() or t.get("priority") != "low"):
+            continue                                                      # it has its day, or it is overdue and on Home already
+        where = (t.get("item_list") or {}).get("name")
+        what = "You saved this" if t.get("link") else f"You put this on {where}" if where else "You added this"
+        todos.append(_card("old_todo", t["id"], t["description"], f"{what} {_ago(made, today)}" + (", as low priority" if t.get("priority") == "low" else "") + ".",
+                           task_id=t["id"], forgotten=True))
+    notes = []
+    for n in db.get_all_interactions(user_id):
+        day = str(n.get("date") or n.get("created_at") or "")[:10]
+        line = next((x.strip("-# ").strip() for x in text_utils.plain_markdown(_said(n)).split("\n") if x.strip("-# ").strip()), "")
+        if line and day and day <= (today - timedelta(days=OLD_NOTE_DAYS)).isoformat() and not hidden("note", n["id"]):
+            notes.append(_card("note", n["id"], line[:200], f"You noted this {_ago(day, today)}.", note_id=n["id"], forgotten=True))
+    dice = random.Random(f"{user_id}{today}")
+    dice.shuffle(todos)
+    dice.shuffle(notes)
+    out = []
+    while (todos or notes) and len(out) < REDISCOVER_MOST:                # two to-dos for each note
+        out += todos[:2] + notes[:1]
+        del todos[:2], notes[:1]
+    return out[:REDISCOVER_MOST]
 
 
 def put_away(user_id: str, kind: str, entity_id: int, action: str, today: Optional[date] = None) -> None:

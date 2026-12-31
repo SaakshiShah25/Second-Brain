@@ -115,6 +115,9 @@ def export_data(user_id: str = Depends(get_current_user_id)):
         "documents": [documents.public(d) for d in db.get_documents(user_id)] if db.documents_supported() else [],
         "meetings": [{**meetings.public(user_id, m), "transcript": "\n\n".join(p["text"] or "" for p in db.get_meeting_pieces(user_id, m["id"]))}
                      for m in db.get_meetings(user_id)] if db.meetings_supported() else [],
+        "chats": [{**{k: c.get(k) for k in ("title", "space_id", "updated_at")}, "messages": (db.get_conversation(user_id, c["id"]) or {}).get("messages")} for c in db.get_conversations(user_id)] if db.next_version_supported() else [],
+        "my_context": db.get_my_context(user_id) if db.next_version_supported() else {},
+        "names_hidden_from_ai": [{"value": r["value"], "stand_in": r["alias"]} for r in db.get_name_aliases(user_id)] if db.next_version_supported() else [],
         "settings": {k: v for k, v in db.get_user_preference(user_id).items() if k not in drop},
     }
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")

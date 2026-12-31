@@ -72,6 +72,8 @@ class InteractionUpdate(BaseModel):
     decisions: Optional[list[str]] = None
     concerns: Optional[list[str]] = None
     initiative_id: Optional[int] = None
+    draft: bool = False              # saved while still being written: kept as it is, nothing reads it yet
+    was: Optional[str] = None        # the wording before the first of those saves, so what is remembered can follow the whole edit
 
 
 class NoteCreate(BaseModel):

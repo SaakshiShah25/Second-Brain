@@ -24,6 +24,7 @@ import os
 import requests
 
 import access
+import names_hidden
 
 GEMINI_MODEL = "gemini-2.5-flash"
 GEMINI_URL = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
@@ -44,6 +45,8 @@ def generate_json(system_prompt: str, user_content: str, temperature: float = 0.
     standing in for. Raises requests.RequestException on failure; callers
     should only reach this after already checking available()."""
     access.sending_to_ai()
+    hidden = names_hidden.Hidden()
+    system_prompt, user_content = hidden.hide(system_prompt), hidden.hide(user_content)
     api_key = os.environ.get("GEMINI_API_KEY")
     resp = requests.post(
         GEMINI_URL,
@@ -60,4 +63,4 @@ def generate_json(system_prompt: str, user_content: str, temperature: float = 0.
     )
     resp.raise_for_status()
     body = resp.json()
-    return body["candidates"][0]["content"]["parts"][0]["text"]
+    return hidden.show(body["candidates"][0]["content"]["parts"][0]["text"])

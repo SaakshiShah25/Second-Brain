@@ -20,8 +20,8 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'On the Home tab, ask in your own words - “what did I note about pricing?”, “what’s overdue?”. The answer comes from your own notes and tasks, and a chip under it shows which note it used (tap it to open that note). You can carry on from there: after “Where does Priya live?”, just ask “and when is her birthday?”. Ask about any day too: “how does my day look?”, “what do I have on Friday?”, “anything urgent?”. You can also say who someone is to you, once that is saved: “what did my manager ask for?”. Questions like “what did I do last week?” or “how much have I spent on repairs?” work too. If it isn’t saved, it says so instead of guessing.',
       },
       {
-        q: 'What are Home, Spaces and You?',
-        a: 'Home is where you log things and ask questions. At the top it shows a few cards that need you now - something due, a birthday coming up, now and then an idea you had forgotten - each with the reason it is there. “All to-dos” under them opens the full page: today, upcoming, anytime and all. Spaces is everything you logged, grouped by area of your life (Work, Family, Health…). You holds what MyConfía remembers, your people and the settings.',
+        q: 'What are Home, Calendar, Spaces and You?',
+        a: 'Home is where you log things, ask questions and pick up your last chats. “My today” at the top lists everything there is today. Calendar shows your days: to-dos, reminders, birthdays and, if you connect it, Google Calendar. Spaces is everything you logged, grouped by area of your life (Work, Family, Health…). You holds what is yours: your memory, people, meetings, documents, links and the settings.',
       },
     ],
   },
@@ -53,8 +53,20 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'If you have notifications on and haven’t opened MyConfía for 3 days, you get a friendly check-in around midday (by your first name, if you gave one) inviting you to take a quick look at your to-dos. If you are still away it comes again after three more quiet days, and stops once you have been away for a month. Opening the app any time starts the count again. To stop them, switch off both the morning and evening summary in Settings → Notifications, or turn Task reminders off.',
       },
       {
+        q: 'How do I change a to-do?',
+        a: 'Tap it, wherever you see it. Tap the words to rewrite them, or a day to move it. It saves as you go, so there is nothing to confirm.',
+      },
+      {
+        q: 'Can I speak into a note?',
+        a: 'Yes. Open any note and tap Speak at the bottom. What you say goes in where your cursor is, and you can change it like anything you typed. In a space, Notes → Speak starts a new note this way. Private spaces have no Speak button, because turning speech into words uses an AI provider.',
+      },
+      {
+        q: 'How do I plan something for a day?',
+        a: 'Open Calendar, tap the day, and write it under “Add to this day”. Pick a time if it has one, and you are reminded.',
+      },
+      {
         q: 'How are my to-dos sorted?',
-        a: 'Open “All to-dos” on Home. Today lists what needs you, overdue first: overdue, due today (or reminded today), and high priority. Anything dated tomorrow or later is under Upcoming; undated ones are under Anytime. Each to-do is counted once, so Today + Upcoming + Anytime adds up to All. A date on a to-do is always its due date; the bell is its reminder - orange when one is coming, and you can tap it to see when.',
+        a: 'Open You → My to-dos, or “All to-dos” in My today. Today lists what needs you, overdue first: overdue, due today (or reminded today), and high priority. Anything dated tomorrow or later is under Upcoming; undated ones are under Anytime. Each to-do is counted once, so Today + Upcoming + Anytime adds up to All. A date on a to-do is always its due date; the bell is its reminder - orange when one is coming, and you can tap it to see when.',
       },
       {
         q: 'What is the box at the bottom of the to-dos page?',
@@ -62,7 +74,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'Can I create or delete a space by typing?',
-        a: 'Yes, on the Home tab. “Create a workspace called IBM and add this task: send the deck tomorrow” makes the space and files the task in it. “Delete the space Work” asks you to confirm first; its notes, to-dos and lists move to Others rather than being deleted. You can also manage spaces from the sliders button on Today and Spaces, or on the Spaces tab press and hold a space tile (then let go without moving it) to delete it - drag it instead to reorder.',
+        a: 'Yes, on the Home tab. “Create a workspace called IBM and add this task: send the deck tomorrow” makes the space and files the task in it. “Delete the space Work” asks you to confirm first; its notes, to-dos and lists move to Others rather than being deleted. You can also manage spaces from the sliders button on Today and Spaces, or open the space and tap ••• to rename, share or delete it. On the Spaces tab, press and hold a space and drag it to reorder.',
       },
       {
         q: 'What is different on a laptop or desktop?',
@@ -83,7 +95,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'How do I keep a document?',
-        a: 'You → Documents → +, or the + next to the chat box. Take a photo or choose a file (up to 15 MB), say what it is (“Mom’s passport”, “Sem 2 marksheet”) and save. It is called what you called it; to rename it, open it and tap the pencil. Every file is encrypted before it is stored.',
+        a: 'You → My documents → +, or the + next to the chat box. Take a photo or choose a file (up to 15 MB), say what it is (“Mom’s passport”, “Sem 2 marksheet”) and save. It is called what you called it; to rename it, open it and tap the pencil. Every file is encrypted before it is stored.',
       },
       {
         q: 'How do I get it back?',
@@ -112,7 +124,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'What is the board in a space?',
-        a: 'Cards that show what the space holds: to-dos, a list, what is coming up, notes, people, birthdays. They only show what is already saved, so removing one never deletes a note or a to-do. “Notes, to-dos, lists” at the top switches to the full page. “Arrange” lets you move, widen or remove cards.',
+        a: 'A space is one page of cards that show what it holds: to-dos, a list, notes, people, birthdays. Tap a card to see all of that kind, and the arrow at the top to come back. Tap a to-do’s words to open just that one. Cards only show what is already saved, so removing one never deletes a note or a to-do. ••• → Arrange this page lets you move, widen or remove cards.',
       },
       {
         q: 'How do I track something, like blood pressure or water?',
@@ -120,19 +132,19 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'Does each space have its own chat?',
-        a: 'Yes: the box at the foot of a space. What you say there is saved in that space, and a question looks there first. If the answer is somewhere else, it says so.',
+        a: 'There is one chat, on Home. Open it from a space and it is about that space: what you save goes there and answers look there first. Tap the ✕ on the space’s name to go back to everything. If a chat gets long, start a new one with the button at the top right; the clock at the top left lists them all.',
       },
       {
-        q: 'What does “2 reminders” at the top of Home mean?',
-        a: 'Things that need you soon: an overdue to-do, a meeting about to start, a birthday, a document about to expire, or a note you may have forgotten. Tap it to see them. Done ticks one off, Later brings it back tomorrow.',
+        q: 'What is “My today” at the top of Home?',
+        a: 'Everything there is for you today, in one list: what is overdue, today’s to-dos, reminders and calendar events in order, and anything marked high priority. The number is how many there are. Tick a to-do there, tap it to change it, or add something for today.',
       },
       {
-        q: 'Why is this card on Home?',
-        a: 'Each card says why: “3 days overdue”, “In 6 days”. They are picked by simple rules, not by AI, five at most. “Later” hides one until tomorrow. A forgotten idea also has “Stop showing this”, and it never comes back.',
+        q: 'Why is this under Coming up?',
+        a: 'Each card in My today says why it is there: “In 6 days”, “Expires in 20 days”. They are picked by simple rules, not by AI, a few at most. “Later” hides one until tomorrow. Ideas and to-dos you left for a while are in Rediscover, one at a time: do it, pick a day, keep it for next week, or let it go.',
       },
       {
         q: 'Where can I see everything it remembers?',
-        a: 'You → What I remember. Every fact is listed by person in plain words. Tap one to see the note it came from, change it, or forget it.',
+        a: 'You → My memory. Every fact is listed by person in plain words. Tap one to see the note it came from, change it, or forget it.',
       },
     ],
   },
@@ -141,7 +153,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'How does someone get into People?',
-        a: 'Mention them in a note. If you met them or noted something about them, they are added, and the reply says so. If the name only comes up in a to-do (“call Ravi”), you are asked “Add Ravi to People?” instead. You can also add someone yourself on the People tab. A note that involves no one works exactly as before.',
+        a: 'Mention them in a note. If you met them or noted something about them, they are added, and the reply says so. If the name only comes up in a to-do (“call Ravi”), you are asked “Add Ravi to People?” instead. You can also add someone yourself in You → My people. A note that involves no one works exactly as before.',
       },
       {
         q: 'What does it remember about a person?',
@@ -187,7 +199,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'How do I record a meeting?',
-        a: 'Home → + → Record a meeting (or You → Meetings). Say who is there and where if you like, ask everyone if it is all right, and start. A red bar with a timer stays on top while it runs, on every page. Press Stop and you get one page: a summary, what was decided, what you promised (already in your to-dos), what they promised, and what you learned about them.',
+        a: 'Home → + → Record a meeting (or You → My meetings). Say who is there and where if you like, ask everyone if it is all right, and start. A red bar with a timer stays on top while it runs, on every page. Press Stop and you get one page: a summary, what was decided, what you promised (already in your to-dos), what they promised, and what you learned about them.',
       },
       {
         q: 'Can I lock my phone while it records?',
@@ -220,7 +232,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'What does Google Calendar do here?',
-        a: 'Your next meeting today shows on Home with who is coming and, if you met before, what was said. Tap it to record it with the people already filled in. It only looks: nothing in your calendar is changed or saved. Turn it on in Settings → Google and email.',
+        a: 'Its events show in Calendar and in My today, beside your own to-dos. Tap one to see where it is and who is coming, or to record the meeting. It only looks: nothing in Google is changed, and the events are not saved here. What you add in Calendar stays in MyConfía as a to-do, and is not written to Google. Turn it on in Calendar, or in Settings → Google and email.',
       },
       {
         q: 'What about Google Drive and email?',
@@ -353,7 +365,11 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'Who can read my notes?',
-        a: 'Only you. Notes are encrypted before they are stored. Except for what is in a Private space, the text is sent to AI providers to work out what a note means and to answer questions (NVIDIA, Groq and Cohere), for that processing only. MyConfía never uses your notes to train AI models, never sells them and never uses them for advertising. Each provider handles the text under its own privacy terms (Groq, for one, states that it does not train on customer data), so check theirs if you want the detail.',
+        a: 'Only you. Notes are encrypted before they are stored. Names you have saved, phone numbers and email addresses are swapped for stand-ins before text goes to an AI (Settings, Names hidden from AI). Except for what is in a Private space, the text is sent to AI providers to work out what a note means and to answer questions (NVIDIA, Groq and Cohere), for that processing only. MyConfía never uses your notes to train AI models, never sells them and never uses them for advertising. Each provider handles the text under its own privacy terms (Groq, for one, states that it does not train on customer data), so check theirs if you want the detail.',
+      },
+      {
+        q: 'What can’t be hidden from AI?',
+        a: 'A name you haven’t saved under People or added to your list, and whatever is in a recording, a picture or a scanned document, because it has to be read first. For something no AI should ever see, use a Private space, or “Just keep it locked” for a document.',
       },
       {
         q: 'What does app lock do?',

@@ -32,6 +32,7 @@ from types import SimpleNamespace
 import requests
 
 import access
+import names_hidden
 import observability
 
 URL = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -66,6 +67,8 @@ def generate_json(system_prompt: str, user_content: str, temperature: float = 0.
     access.sending_to_ai()
     api_key = os.environ.get("NVIDIA_API_KEY")
     feature = observability.current_feature() or "extraction"
+    hidden = names_hidden.Hidden()
+    system_prompt, user_content = hidden.hide(system_prompt), hidden.hide(user_content)
     last = "no model tried"
     for model in models():
         started = time.time()
@@ -110,7 +113,7 @@ def generate_json(system_prompt: str, user_content: str, temperature: float = 0.
             f"Groq could not take a note, so {model} did (about {usage.get('total_tokens') or '?'} tokens). "
             "The admin page's 'Backup AI' card shows how many notes so far today.",
         )
-        return content
+        return hidden.show(content)
     raise RuntimeError(f"NVIDIA fallback failed ({last})")
 
 
@@ -155,6 +158,8 @@ def chat(model: str, messages: list, temperature: float = 0.2, json_mode: bool =
     over from Groq and nobody needs telling. Raises NvidiaError on any failure."""
     access.sending_to_ai()
     feature = observability.current_feature() or "chat"
+    hidden = names_hidden.Hidden()
+    messages = hidden.messages(messages)
     body = {"model": model, "temperature": temperature, "max_tokens": max_tokens, "messages": messages,
             "chat_template_kwargs": {"enable_thinking": False}}
     if json_mode:
@@ -194,6 +199,6 @@ def chat(model: str, messages: list, temperature: float = 0.2, json_mode: bool =
             "The backup AI (NVIDIA) is taking over some work",
             f"Groq could not handle a '{feature}' step, so {model} did. The admin page's 'Backup AI' card shows what has gone through it today.",
         )
-    message = SimpleNamespace(content=content, tool_calls=None)
+    message = SimpleNamespace(content=hidden.show(content), tool_calls=None)
     return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=SimpleNamespace(**{
         "prompt_tokens": usage.get("prompt_tokens") or 0, "completion_tokens": usage.get("completion_tokens") or 0}))

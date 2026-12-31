@@ -15,6 +15,7 @@ from typing import NamedTuple, Optional
 import requests
 
 import access
+import names_hidden
 import nvidia_client
 import observability
 
@@ -40,7 +41,8 @@ def ask(text: str, questions: dict) -> Optional[dict]:
     """{question id: Pick}, or None when there is no usable answer to every question (the caller then does without). A blip is tried
     once more; a refusal (429, 401...) or a timeout is not."""
     access.sending_to_ai()
-    body = {"model": MODEL, "state": text, "questions": questions}
+    hidden = names_hidden.Hidden()
+    body = {"model": MODEL, "state": hidden.hide(text), "questions": hidden.hide(questions)}
     for attempt in (0, 1):
         if not ready():
             return None

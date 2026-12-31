@@ -168,7 +168,7 @@ export default function ItemRow({
         </button>
       )}
       {done && timeline && <span aria-hidden="true" className="w-[1.125rem] flex-shrink-0" />}
-      {!done && (
+      {!done && ringing && (
         <button
           type="button"
           onClick={() => setReminding(true)}
@@ -176,7 +176,7 @@ export default function ItemRow({
           onTouchStart={(e) => e.stopPropagation()}
           aria-label={ringing ? `${bellLabel(task)}. Change reminder` : 'Remind me'}
           data-tip={bellLabel(task)}
-          // Always shown, so every row ends the same way: grey when nothing is set, filled orange when a reminder is coming.
+          // Only where a reminder is coming; setting one is in the to-do itself.
           className={`tip tip-left pressable -m-2 flex-shrink-0 p-2 ${ringing ? 'text-accent' : 'text-text-faint lg:hover:text-accent'}`}
         >
           <span className="flex h-[1.3125rem] items-center">
@@ -190,7 +190,7 @@ export default function ItemRow({
           type="button"
           onClick={() => setConfirmRemove(true)}
           aria-label={`Delete ${task.description}`}
-          className="pressable -m-2 hidden flex-shrink-0 p-2 text-text-faint hover:text-danger lg:block"
+          className="pressable -m-2 hidden flex-shrink-0 p-2 text-text-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-danger lg:block"
         >
           <span className="flex h-[1.3125rem] items-center">
             <Trash2 size={17} strokeWidth={1.9} />

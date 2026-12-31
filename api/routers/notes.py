@@ -11,6 +11,7 @@ import date_utils
 import db
 import people
 import search_index
+import text_utils
 from api.auth import get_current_user_id
 from api.schemas import InteractionUpdate, NoteCreate
 
@@ -58,7 +59,7 @@ def create_note(body: NoteCreate, user_id: str = Depends(get_current_user_id)):
     if body.initiative_id is not None and not db.get_initiative(user_id, body.initiative_id):
         raise HTTPException(status_code=404, detail="That space no longer exists.")
     note_id = db.create_interaction(
-        user_id, raw_text=text, date=date_utils.day_written().isoformat(), summary=text[:120],
+        user_id, raw_text=text, date=date_utils.day_written().isoformat(), summary=text_utils.plain_markdown(text)[:120],
         initiative_id=body.initiative_id,
     )
     search_index.enqueue(user_id, "note", [note_id])
@@ -71,12 +72,17 @@ def update_note(interaction_id: int, body: InteractionUpdate, user_id: str = Dep
     # exclude_unset (not "is not None") so a field explicitly sent as null
     # - like initiative_id, to uncategorize a note back to "Uncategorized"
     # - is distinguishable from a field the client simply didn't include.
-    fields = body.model_dump(exclude_unset=True)
+    fields = body.model_dump(exclude_unset=True, exclude={"draft", "was"})
     if fields.get("raw_text"):
         fields["embedding"] = None   # a vector of the OLD text (notes saved before the search index was the only one)
+    if body.draft:
+        # The editor saves every few seconds while someone writes. It is read (search, people) once, when they stop.
+        if fields:
+            db.update_interaction(user_id, interaction_id, **fields)
+        return {"ok": True}
     if fields:
         wording = {"raw_text", "summary", "decisions", "concerns"} & fields.keys()
-        before = people.note_wording(user_id, interaction_id) if wording else None
+        before = people.note_wording(user_id, interaction_id, said=body.was) if wording else None
         db.update_interaction(user_id, interaction_id, **fields)
         if "initiative_id" in fields:
             db.set_tasks_initiative(user_id, interaction_id, fields["initiative_id"])  # its tasks move with it

@@ -457,16 +457,32 @@ def _need(ok: bool, what: str) -> None:
         raise ToolError(f"{what} aren't switched on in this MyConfía yet.")
 
 
+CONTEXT_PARTS = ("name", "spaces", "people", "due")         # what the person can leave out of it (You > My context)
+
+
+def context_parts(saved: dict) -> dict:
+    return {k: (saved.get("parts") or {}).get(k) is not False for k in CONTEXT_PARTS}
+
+
+def _own_context(user_id: str) -> dict:
+    """What they wrote for the apps they connect. Every connection gets it, whatever spaces it may see: the page says so."""
+    with access.everything():
+        return db.get_my_context(user_id) if db.next_version_supported() else {}
+
+
 def get_my_context(user_id: str, args: dict) -> dict:
     """A page a chat can start from: names, spaces, the people closest to the person, what is due. No AI, a few hundred words."""
     spaces = _spaces(user_id)
+    own = _own_context(user_id)
+    share = context_parts(own)
     now = datetime.now(_tz_for(user_id, args.get("timezone"))).date()
     soon = (now + timedelta(days=UPCOMING_DAYS)).isoformat()
-    name = db.get_first_name(user_id)
-    lines = [f"Name: {name}" if name else "", f"Today: {now.strftime('%A %d %B %Y')}",
-             f"Spaces open to you: {', '.join(s['name'] for s in spaces) or 'none'}" + (" and things in no space" if access.current().allows(None) else "")]
+    name = db.get_first_name(user_id) if share["name"] else ""
+    about = own.get("about") or ""
+    lines = [f"Name: {name}" if name else "", f"In their own words: {about}" if about else "", f"Today: {now.strftime('%A %d %B %Y')}",
+             f"Spaces open to you: {', '.join(s['name'] for s in spaces) or 'none'}" + (" and things in no space" if access.current().allows(None) else "") if share["spaces"] else ""]
     around = []
-    if db.people_supported():
+    if share["people"] and db.people_supported():
         facts: dict = {}
         for f in db.get_facts(user_id):
             facts.setdefault(f["person_id"], []).append(people.fact_text(f))
@@ -475,12 +491,12 @@ def get_my_context(user_id: str, args: dict) -> dict:
         if around:
             lines.append("People they mention most lately:")
             lines += [f"- {p['name']}" + (f" ({p['relation']})" if p["relation"] else "") + (f": {'; '.join(p['facts'])}" if p["facts"] else "") for p in around]
-    due = sorted((t for t in _all_tasks(user_id, spaces) if t["status"] == "open" and not t["list_id"] and t["due_date"] and t["due_date"] <= soon), key=_sort_key)[:10]
+    due = sorted((t for t in _all_tasks(user_id, spaces) if t["status"] == "open" and not t["list_id"] and t["due_date"] and t["due_date"] <= soon), key=_sort_key)[:10] if share["due"] else []
     if due:
         lines.append("Due this week, or late:")
         lines += [_line(t) for t in due]
     lines.append("Ask for more with ask_confia, show_person, list_tasks or list_notes.")
-    return {"text": "\n".join(x for x in lines if x), "data": {"view": "context", "name": name, "people": around, "due": due, "space_names": [s["name"] for s in spaces]}}
+    return {"text": "\n".join(x for x in lines if x), "data": {"view": "context", "name": name, "people": around, "due": due, "space_names": [s["name"] for s in spaces] if share["spaces"] else [], "about": about}}
 
 
 def list_people(user_id: str, args: dict) -> dict:

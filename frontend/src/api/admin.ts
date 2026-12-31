@@ -200,14 +200,15 @@ export function useAdmitWaitlist() {
 }
 
 // Free access given by email (Admin → Plans).
-export interface Grant { id: number; email: string; until: string | null; note: string | null; created_at: string }
+export type GivenPlan = 'pro' | 'max' | 'tester'
+export interface Grant { id: number; plan?: GivenPlan; email: string; until: string | null; note: string | null; created_at: string }
 
-export const useGrants = () => useQuery({ queryKey: ['admin', 'grants'], queryFn: () => api.get<{ ready: boolean; plans_on: boolean; can_pay: boolean; grants: Grant[] }>('/api/admin/grants') })
+export const useGrants = () => useQuery({ queryKey: ['admin', 'grants'], queryFn: () => api.get<{ ready: boolean; plans_on: boolean; can_pay: boolean; can_choose: boolean; asked: { email: string; plan: GivenPlan; created_at: string }[]; grants: Grant[] }>('/api/admin/grants') })
 
 export function useGiveAccess() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { email: string; until: string | null; note: string }) => api.post('/api/admin/grants', v),
+    mutationFn: (v: { email: string; until: string | null; note: string; plan: GivenPlan }) => api.post('/api/admin/grants', v),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'grants'] }),
   })
 }

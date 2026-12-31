@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Loader2 } from 'lucide-react'
-import { getPlan, PLAN_KEY, useStartPaying, type MyPlan, type Period, type PlanInfo } from '../api/billing'
+import { getPlan, PLAN_KEY, useStartPaying, useWantPlan, type MyPlan, type Period, type PlanInfo } from '../api/billing'
 import { shortDate } from '../lib/dates'
 import { isPhoneApp } from '../lib/phoneApp'
 import { openPaySheet } from '../lib/razorpay'
@@ -19,6 +19,7 @@ const WAIT_SECONDS = 90
 export default function PlanPicker({ mine, onPaid }: { mine: MyPlan; onPaid?: () => void }) {
   const queryClient = useQueryClient()
   const start = useStartPaying()
+  const want = useWantPlan()
   const [period, setPeriod] = useState<Period>('year')
   const [phase, setPhase] = useState<'idle' | 'opening' | 'confirming' | 'slow'>('idle')
   const [problem, setProblem] = useState('')
@@ -82,13 +83,22 @@ export default function PlanPicker({ mine, onPaid }: { mine: MyPlan; onPaid?: ()
           {phase === 'opening' ? 'Opening…' : same ? 'This is your plan' : `Pay ${rupees(period === 'year' ? plan.yearly : plan.monthly)} a ${period}`}
         </Button>
       ) : (
-        <p className="mt-4 rounded-2xl bg-bg-elevated p-3.5 text-center text-[0.875rem] text-text-muted">Paying opens soon.</p>
+        <>
+          {mine.can_ask && (
+            <Button variant="primary" size="lg" block className="mt-4" disabled={want.isPending || mine.wants === plan.name || mine.plan === plan.name} onClick={() => want.mutate(plan.name)}>
+              {mine.plan === plan.name ? 'This is your plan' : mine.wants === plan.name ? `You asked for ${plan.title}` : `Ask for ${plan.title}`}
+            </Button>
+          )}
+          <p className="mt-2.5 text-center text-[0.8125rem] leading-relaxed text-text-muted">
+            {mine.wants ? 'We have your request. When your plan is switched on, it shows here.' : 'Payments aren’t open yet, so nothing is charged. We’ll see your request and may switch the plan on for you.'}
+          </p>
+        </>
       )}
-      <p className="mt-2.5 text-center text-[0.8125rem] leading-relaxed text-text-faint">
+      {mine.can_pay && <p className="mt-2.5 text-center text-[0.8125rem] leading-relaxed text-text-faint">
         UPI or card, by Razorpay. Renews every {period} until you cancel, which takes two taps.
         {mine.payment && RANK[plan.name] < RANK[mine.plan] && ' Your current plan stays until its paid time ends.'}
         {mine.payment && RANK[plan.name] > RANK[mine.plan] && ' What is left of your current plan is turned into free days first.'}
-      </p>
+      </p>}
     </div>
   )
 }

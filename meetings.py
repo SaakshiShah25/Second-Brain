@@ -321,6 +321,7 @@ def save(user_id: str, meeting: dict, card: dict, names: list) -> None:
 
 
 def _run(user_id: str, meeting_id: int) -> None:
+    who = observability.set_user(user_id)            # names_hidden.py goes by it: this runs outside any request
     try:
         write(user_id, meeting_id)
     except Exception as e:  # noqa: BLE001 - the words are kept, so it can be tried again
@@ -328,6 +329,7 @@ def _run(user_id: str, meeting_id: int) -> None:
         db.update_meeting(user_id, meeting_id, status="failed")
     finally:
         _working.discard(meeting_id)
+        observability.reset_user(who)
 
 
 def start(user_id: str, meeting_id: int) -> None:

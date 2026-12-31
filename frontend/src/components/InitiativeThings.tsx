@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, ChevronLeft, ChevronRight, ListChecks, ListTodo, Pencil, Plus, Trash2, X, type LucideIcon } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Check, ListChecks, Pencil, Plus, Trash2, X, type LucideIcon } from 'lucide-react'
 import { useUpdateList, useDeleteList } from '../api/lists'
 import { useDeleteItem, useUpdateTaskStatus } from '../api/tasks'
 import type { ItemList, Task } from '../api/types'
-import { byDue } from '../lib/items'
-import type { SpaceSection } from '../lib/useSectionOrder'
-import { takeSpaceSection } from '../lib/useOpenSpace'
+import { shiftDays } from '../lib/dueReminder'
+import { byDue, todayIso } from '../lib/items'
 import ConfirmDialog from './ConfirmDialog'
 import DragToSpace, { Draggable } from './DragToSpace'
 import ItemRow from './ItemRow'
@@ -13,16 +12,6 @@ import ItemSheet from './ItemSheet'
 import AddToSpace from './AddToSpace'
 import QuickAdd from './QuickAdd'
 import { toast } from './Toast'
-import { COLUMN, COLUMN_BODY, COLUMN_EMPTY, COLUMN_FLAT } from '../lib/spaceColumn'
-import { useIsDesktop } from '../lib/useIsDesktop'
-
-/** "2 to-dos · 3 in lists" - the open non-note things in an initiative, for its summary line. */
-export function thingCounts(items: Task[]): string {
-  const open = items.filter((t) => t.status === 'open')
-  const todos = open.filter((t) => !t.list_id).length
-  const listed = open.length - todos
-  return [todos && `${todos} ${todos === 1 ? 'to-do' : 'to-dos'}`, listed && `${listed} in lists`].filter(Boolean).join(' · ')
-}
 
 type Handlers = {
   onToggle: (t: Task) => void
@@ -33,7 +22,7 @@ type Handlers = {
 
 // The heading of one of the three parts of a space (Notes, To-dos, Lists): its name and count, a + that adds to THAT
 // part only, and a pencil that edits THAT part only.
-export function SectionHeader({
+function SectionHeader({
   icon: Icon,
   title,
   count,
@@ -41,7 +30,6 @@ export function SectionHeader({
   editing,
   onEdit,
   editLabel,
-  mover,
 }: {
   icon: LucideIcon
   title: string
@@ -53,26 +41,14 @@ export function SectionHeader({
   // Omit when there is nothing to edit yet.
   onEdit?: () => void
   editLabel?: string
-  // While the space is being edited: move this part up or down the page.
-  mover?: { canUp: boolean; canDown: boolean; onUp: () => void; onDown: () => void }
 }) {
   return (
-    <div className="mb-2 flex items-center gap-2 px-1 lg:mb-0 lg:h-14 lg:flex-shrink-0 lg:border-b lg:border-border lg:pr-3 lg:pl-4">
+    <div className="mb-2 flex items-center gap-1 px-1">
       <Icon size={17} strokeWidth={2.2} className="flex-shrink-0 text-text-muted" />
       <h2 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">
         {title}
         <span className="font-medium text-text-faint"> · {count}</span>
       </h2>
-      {mover && (
-        <span className="flex items-center rounded-full bg-bg-elevated">
-          <button type="button" onClick={mover.onUp} disabled={!mover.canUp} aria-label={`Move ${title} earlier`} className="pressable flex h-9 w-9 items-center justify-center rounded-full text-text-muted disabled:opacity-30">
-            <ChevronLeft size={19} strokeWidth={2.4} />
-          </button>
-          <button type="button" onClick={mover.onDown} disabled={!mover.canDown} aria-label={`Move ${title} later`} className="pressable flex h-9 w-9 items-center justify-center rounded-full text-text-muted disabled:opacity-30">
-            <ChevronRight size={19} strokeWidth={2.4} />
-          </button>
-        </span>
-      )}
       {/* On a laptop the pencil comes first, so every column's + sits in the same corner. */}
       {add && <span className="flex lg:order-2">{add}</span>}
       {onEdit && (
@@ -87,20 +63,6 @@ export function SectionHeader({
         </button>
       )}
     </div>
-  )
-}
-
-export function PlusButton({ onClick, label, open = false }: { onClick: () => void; label: string; open?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      aria-expanded={open}
-      className="pressable flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-contrast lg:h-8 lg:w-8"
-    >
-      {open ? <X size={18} strokeWidth={2.4} /> : <Plus size={19} strokeWidth={2.4} />}
-    </button>
   )
 }
 
@@ -177,142 +139,8 @@ function ListBlock({
   )
 }
 
+const EMPTY = 'px-1 py-6 text-center text-[0.9375rem] text-text-muted'
 const EDIT_HINT = 'mb-2 rounded-xl bg-accent-soft px-3 py-2 text-[0.8125rem] leading-snug text-text'
-
-const SECTION_LABEL: Record<SpaceSection, string> = { notes: 'Notes', todos: 'To-dos', lists: 'Lists' }
-
-// The three parts of a space on a phone, as pages side by side that you move between - one fills the screen at a time.
-// You swipe (CSS scroll-snap, so it feels native, and it goes round too), with a tab bar that shows where you are and
-// jumps straight to a part. The strip is only as tall as the page you are on, so a short page never leaves a long blank
-// scroll under it. A laptop has room for all three at once and uses Columns below instead.
-function Pages({ order, counts, panes }: { order: SpaceSection[]; counts: Record<SpaceSection, number>; panes: Record<SpaceSection, ReactNode> }) {
-  const strip = useRef<HTMLDivElement>(null)
-  const paneRefs = useRef<(HTMLDivElement | null)[]>([])
-  const [active, setActive] = useState(0)
-  const [height, setHeight] = useState<number | undefined>(undefined)
-
-  // A space opens on To-dos by default. Arriving from a chat receipt, open on the part that was tapped instead.
-  // The hint is read once, when this page is created: reading it inside the effect lost it in development, where React runs
-  // the effect twice and the second run found nothing and moved the page to To-dos.
-  const [wanted] = useState(() => takeSpaceSection())
-  useLayoutEffect(() => {
-    const el = strip.current
-    const i = order.indexOf(((wanted as SpaceSection | null) ?? 'todos') as SpaceSection)
-    if (el && i > 0 && el.clientWidth > 0) el.scrollLeft = i * el.clientWidth
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const onScroll = useCallback(() => {
-    const el = strip.current
-    // The strip only ever moves sideways. Something inside it asking to be scrolled into view (a box that just opened) can
-    // push it up even though it is overflow-hidden - which hides the top of the page - so it is put straight back.
-    if (el && el.scrollTop !== 0) el.scrollTop = 0
-    if (el && el.clientWidth > 0) setActive(Math.max(0, Math.min(order.length - 1, Math.round(el.scrollLeft / el.clientWidth))))
-  }, [order.length])
-
-  // Follow the height of the page that is showing (it changes as to-dos are added or ticked).
-  useLayoutEffect(() => {
-    const pane = paneRefs.current[active]
-    if (!pane || typeof ResizeObserver === 'undefined') return
-    const measure = () => setHeight(pane.offsetHeight)
-    measure()
-    const ro = new ResizeObserver(measure)
-    ro.observe(pane)
-    return () => ro.disconnect()
-  }, [active, order])
-
-  // When a part is moved to another place in the order, show it where it went.
-  useEffect(() => {
-    onScroll()
-  }, [order, onScroll])
-
-  function goTo(i: number) {
-    const el = strip.current
-    el?.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' })
-  }
-  const n = order.length
-
-  // A phone's swipe goes round too: a scroll strip stops at its ends, so a swipe that tries to go past the last page
-  // (or before the first) is caught when the finger lifts and sent round to the other end.
-  const touch = useRef<{ x: number; y: number } | null>(null)
-  const onTouchStart = (e: React.TouchEvent) => {
-    touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
-  }
-  const onTouchEnd = (e: React.TouchEvent) => {
-    const start = touch.current
-    touch.current = null
-    const el = strip.current
-    if (!start || !el) return
-    const dx = e.changedTouches[0].clientX - start.x
-    const dy = e.changedTouches[0].clientY - start.y
-    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return // not a clear sideways swipe
-    const atEnd = el.scrollLeft >= el.scrollWidth - el.clientWidth - 2
-    const atStart = el.scrollLeft <= 2
-    if (dx < 0 && atEnd) goTo(0)
-    else if (dx > 0 && atStart) goTo(n - 1)
-  }
-
-  return (
-    <div className="relative">
-      {/* Tab bar: shows where you are, and jumps to a part. */}
-      <div role="tablist" className="mb-3 flex rounded-full bg-bg-elevated p-1">
-        {order.map((section, i) => (
-          <button
-            key={section}
-            type="button"
-            role="tab"
-            aria-selected={active === i}
-            onClick={() => goTo(i)}
-            className={`pressable flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full text-[0.875rem] font-medium ${
-              active === i ? 'bg-bg-card text-text shadow-card' : 'text-text-muted'
-            }`}
-          >
-            {SECTION_LABEL[section]}
-            <span className="text-[0.75rem] opacity-70">{counts[section]}</span>
-          </button>
-        ))}
-      </div>
-      <div
-        ref={strip}
-        onScroll={onScroll}
-        onTouchStart={onTouchStart}
-        onTouchEnd={onTouchEnd}
-        className="no-scrollbar -mx-4 flex snap-x snap-mandatory items-start overflow-x-auto overflow-y-hidden overscroll-x-contain transition-[height] duration-200"
-        style={height !== undefined ? { height } : undefined}
-      >
-        {order.map((section, i) => (
-          <div
-            key={section}
-            ref={(el) => {
-              paneRefs.current[i] = el
-            }}
-            className="w-full flex-shrink-0 snap-center px-4"
-          >
-            {panes[section]}
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-// A laptop: the three parts as matching panels (lib/spaceColumn), all in view - side by side on a wide window, one under
-// another (full width) on a narrower one, never two and a stray third.
-function Columns({ order, panes }: { order: SpaceSection[]; panes: Record<SpaceSection, ReactNode> }) {
-  // Said once, read once (lib/useOpenSpace): nothing to jump to here, as every part is already on screen.
-  useEffect(() => {
-    takeSpaceSection()
-  }, [])
-  return (
-    <div className="grid items-stretch gap-4 xl:grid-cols-3">
-      {order.map((section) => (
-        <div key={section} className="min-w-0">
-          {panes[section]}
-        </div>
-      ))}
-    </div>
-  )
-}
 
 // Everything in a space that isn't a note, as two parts of its own: To-dos (one plain list, its own + and pencil) and
 // Lists (any number of them, a + to start a new one - always there, even with none yet - and a pencil for the lists).
@@ -322,30 +150,19 @@ export default function InitiativeThings({
   labels = [],
   spaceId = null,
   spaceName = 'this space',
-  order,
-  onMove,
-  notesSection,
-  notesCount = 0,
+  only,
 }: {
   items: Task[]
   labels?: ItemList[]
   spaceId?: number | null
   spaceName?: string
-  // The order of the three parts of the space page, and (only while the space is being edited) how to move one.
-  order: SpaceSection[]
-  onMove?: (section: SpaceSection, by: -1 | 1) => void
-  // The Notes part, drawn by the page; it sits among the other two in this order.
-  notesCount?: number
-  notesSection: (mover?: { canUp: boolean; canDown: boolean; onUp: () => void; onDown: () => void }) => ReactNode
+  // Which part of the space is open.
+  only: 'todos' | 'lists'
 }) {
-  const moverFor = (section: SpaceSection) =>
-    onMove ? { canUp: order.indexOf(section) > 0, canDown: order.indexOf(section) < order.length - 1, onUp: () => onMove(section, -1), onDown: () => onMove(section, 1) } : undefined
-  const desktop = useIsDesktop()
   const updateStatus = useUpdateTaskStatus()
   const deleteItem = useDeleteItem()
   const deleteList = useDeleteList()
   const [openId, setOpenId] = useState<number | null>(null)
-  const [addingTodo, setAddingTodo] = useState(false)
   // The to-do just added: it glows for a moment, is scrolled into view and named in a toast, so you can see where it went.
   const [flashId, setFlashId] = useState<number | null>(null)
   useEffect(() => {
@@ -357,7 +174,6 @@ export default function InitiativeThings({
     if (flashId === null) return
     document.querySelector(`[data-task-id="${flashId}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
   }, [flashId, items])
-  const [editTodos, setEditTodos] = useState(false)
   const [editLists, setEditLists] = useState(false)
   // To-dos you just ticked stay where they were, struck through, until you swipe them away (or leave the page).
   const [justDone, setJustDone] = useState<Set<number>>(new Set())
@@ -384,50 +200,49 @@ export default function InitiativeThings({
     onDelete: (t) => deleteItem.mutate(t.id),
     onSwipeRemove: (t) => deleteItem.mutate(t.id),
   }
+  const today = todayIso()
+  const soon = shiftDays(today, 7)
+  const groups: { title: string; test: (t: Task) => boolean }[] = [
+    { title: 'Overdue', test: (t) => !!t.due_date && t.due_date < today },
+    { title: 'Today', test: (t) => t.due_date === today },
+    { title: 'Next 7 days', test: (t) => !!t.due_date && t.due_date > today && t.due_date <= soon },
+    { title: 'Later', test: (t) => !!t.due_date && t.due_date > soon },
+    { title: 'No date', test: (t) => !t.due_date },
+  ]
+  const filled = groups.map((g) => ({ ...g, rows: todos.filter(g.test) })).filter((g) => g.rows.length)
   const todosNode = (
-  <section key="todos" className={COLUMN} aria-label="To-dos">
-    <SectionHeader
-      icon={ListTodo}
-      title="To-dos"
-      count={todos.length}
-      add={<PlusButton onClick={() => setAddingTodo((v) => !v)} label={addingTodo ? 'Close' : 'Add a to-do'} open={addingTodo} />}
-      // A phone only: there a row can't be swiped away on this page, so the pencil brings out the bins. A laptop already
-      // shows a bin on every row and opens a to-do with a click, so a pencil would do nothing.
-      editing={editTodos}
-      onEdit={!desktop && todos.length ? () => setEditTodos((v) => !v) : undefined}
-      editLabel="Edit to-dos"
-          mover={moverFor('todos')}
-    />
-    <div className={COLUMN_BODY}>
-    {editTodos && !desktop && <p className={EDIT_HINT}>Tap a to-do to change it, or its bin to remove it. Tap ✓ when done.</p>}
-    {addingTodo && (
+    <section key="todos" aria-label="To-dos">
       <QuickAdd
         listId={null}
         initiativeId={spaceId}
         placeholder="Add a to-do"
-        autoFocus
+        dates
         onAdded={(id) => {
           setFlashId(id)
-          toast(`Added to ${spaceName} · To-dos`)
+          toast(`Added to ${spaceName}`)
         }}
       />
-    )}
-    {todos.length > 0 ? (
-      <div className={`divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card ${COLUMN_FLAT}`}>
-        {todos.map((t) => (
-          <Draggable key={t.id} task={t} flash={t.id === flashId}>
-            <ItemRow task={t} compactDate onToggle={row.onToggle} onOpen={row.onOpen} onDelete={editTodos ? row.onDelete : undefined} onSwipeRemove={row.onSwipeRemove} swipe={false} />
-          </Draggable>
-        ))}
-      </div>
-    ) : (
-      <p className={COLUMN_EMPTY}>No to-dos here yet - use + to add one.</p>
-    )}
-    </div>
-  </section>
+      {filled.map((g) => (
+        <div key={g.title} className="mb-5">
+          {!(filled.length === 1 && g.title === 'No date') && (
+            <h2 className={`mb-1.5 px-1 text-[0.875rem] font-semibold ${g.title === 'Overdue' ? 'text-danger' : 'text-text-muted'}`}>
+              {g.title} <span className="font-medium text-text-faint tabular-nums">{g.rows.length}</span>
+            </h2>
+          )}
+          <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
+            {g.rows.map((t) => (
+              <Draggable key={t.id} task={t} flash={t.id === flashId}>
+                <ItemRow task={t} compactDate onToggle={row.onToggle} onOpen={row.onOpen} onSwipeRemove={row.onSwipeRemove} swipe={false} />
+              </Draggable>
+            ))}
+          </div>
+        </div>
+      ))}
+      {todos.length === 0 && <p className={EMPTY}>Nothing to do here.</p>}
+    </section>
   )
   const listsNode = (
-  <section key="lists" className={COLUMN} aria-label="Lists">
+  <section key="lists" aria-label="Lists">
     <SectionHeader
       icon={ListChecks}
       title="Lists"
@@ -436,13 +251,12 @@ export default function InitiativeThings({
       editing={editLists}
       onEdit={lists.size ? () => setEditLists((v) => !v) : undefined}
       editLabel="Edit lists"
-          mover={moverFor('lists')}
     />
-    <div className={COLUMN_BODY}>
+    <div>
     {/* Said inside the panel it is about, right where the change happens. */}
     {editLists && <p className={EDIT_HINT}>Rename a list by typing over its name, or remove a list or an entry with its bin. Press ✓ when done.</p>}
     {lists.size === 0 && (
-      <p className={COLUMN_EMPTY}>No lists yet - use + to start one (a reading list, say), then add to it as you go.</p>
+      <p className={EMPTY}>No lists yet - use + to start one (a reading list, say), then add to it as you go.</p>
     )}
     {[...lists.entries()].map(([id, l]) => (
       <ListBlock
@@ -462,21 +276,7 @@ export default function InitiativeThings({
   return (
     <DragToSpace tasks={items}>
       <div className="mb-4">
-        {/* Notes, To-dos and Lists, in the order chosen while editing the space: a phone swipes between them, a laptop
-            shows them side by side. */}
-        {desktop ? (
-          <Columns order={order} panes={{ notes: notesSection(moverFor('notes')), todos: todosNode, lists: listsNode }} />
-        ) : (
-          <Pages
-            order={order}
-            counts={{ notes: notesCount, todos: todos.length, lists: lists.size }}
-            panes={{
-              notes: notesSection(moverFor('notes')),
-              todos: todosNode,
-              lists: listsNode,
-            }}
-          />
-        )}
+        {only === 'todos' ? todosNode : listsNode}
         {active && <ItemSheet task={active} onClose={() => setOpenId(null)} />}
         {removing && (
           <ConfirmDialog
