@@ -32,6 +32,9 @@ Render dashboard → your service (`second-brain-api`) → **Environment** → a
 | `CRON_SECRET` | a long random string (see below) | Protects the scheduled jobs; must match GitHub |
 | `GEMINI_FALLBACK` | `off` | Gemini's free tier may use data for training |
 | `NVIDIA_API_KEY` | your key from build.nvidia.com | Backup for EVERY AI step (safety check, note or question, reading a note, answers; see `docs/AI_BACKUPS.md`): when a Groq model's budget is used up, or two people log in the same minute, NVIDIA's Qwen / Nemotron / MiniMax models take over instead of failing. Set `NVIDIA_FALLBACK=off` to switch it off and `NVIDIA_MAX_RPM` (default 30) to change how many requests a minute the app sends there. Read NVIDIA's API terms on data use first. |
+| `CAPTURE_FLOW`, `SHORT_SAVE`, `CLEAN_CHUNKS` | leave out (on) | Set one to `off` to switch off the newer way of saving, saving small notes by code, or the shorter search entries. After switching `CLEAN_CHUNKS`, run `scripts/reindex_search.py` so older notes follow |
+| `ANSWER_FLOW` | leave out (on) | `off` goes back to the older way of answering questions |
+| `PICK_TOOLS` | leave out (on) | `off`: rules instead of an AI call decide where to look for an answer (about 280 tokens and one AI call less a question) |
 | `DOCUMENT_AI_KEY` | optional - a Gemini API key from a **paid** Google project | Lets "Read and file it" read photos and PDFs. Never put a free-tier key here: Google may use what free keys are sent. Without it those files are named from the person's own words. |
 
 Keep the variables that are already there (`GROQ_API_KEY`, `COHERE_API_KEY`, `SUPABASE_URL`, `SUPABASE_KEY`, `ENCRYPTION_KEY`, …).

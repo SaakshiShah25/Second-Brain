@@ -31,7 +31,7 @@ import kinship
 import llm_budget
 import people
 import wording
-from date_utils import calendar_dates, to_valid_date
+from date_utils import calendar_dates, to_valid_date, users_today
 from llm_client import FAST_MODEL_NAME
 
 BUCKET = "documents"
@@ -629,7 +629,7 @@ def request(user_id: str, text: str, sure: bool = False) -> Optional[dict]:
         return None
     if not sure and not type_in(text)[0] and not re.search(r"\b(?:documents?|docs|papers|files?|checklist|copy|scan)\b", text, re.I):
         return None
-    docs, today = db.get_documents(user_id), date.today()
+    docs, today = db.get_documents(user_id), users_today()
     if bundle := bundle_in(text, db.get_bundles(user_id)):
         done = checklist(*bundle, docs, today)
         missing = [g["label"] for g in done["groups"] if g["state"] == "missing"]
@@ -668,7 +668,7 @@ def answer_expiry(user_id: str, question: str) -> Optional[dict]:
     items = _read_request(rest, _Whose(user_id), docs := db.get_documents(user_id))
     if not items or len(items) != 1:
         return None
-    group = _group(items[0], docs, date.today())
+    group = _group(items[0], docs, users_today())
     doc = next((d for d in docs if d["id"] == group["best"]), None)
     if not doc:
         return None
@@ -676,7 +676,7 @@ def answer_expiry(user_id: str, question: str) -> Optional[dict]:
         return {"answer": f"I have **{named(doc)}**, but no expiry date for it. Open it and add the date to be reminded in time.", "sources": [], "why": None,
                 "documents": {"groups": [group]}}
     day = date.fromisoformat(doc["expiry_date"][:10])
-    away = (day - date.today()).days
+    away = (day - users_today()).days
     when = f"{day.day} {day.strftime('%B %Y')}"
     near = f" That's in {away} days." if 0 < away <= 90 else " That's today." if away == 0 else ""
     return {"answer": f"**{named(doc)}** {'expired on' if away < 0 else 'is valid until'} **{when}**.{near}", "sources": [], "why": None, "documents": {"groups": [group]}}

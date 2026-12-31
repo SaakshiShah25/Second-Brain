@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from './client'
 import { plainDetail } from '../lib/plainWords'
+import { todayIso } from '../lib/dueReminder'
 import type { ChatMessage, ChatResult } from './types'
 
 // Invalidated on every successful capture-intent save, since a note can
@@ -83,7 +84,7 @@ export function useChat() {
     }) =>
       api.postStream<ChatResult>(
         '/api/chat/stream',
-        { id: body.id, text: body.text, history: body.history, geo_lat: body.geoLat, geo_lng: body.geoLng, initiative_id: body.initiativeId ?? null, space_id: body.spaceId ?? null, as_note: body.asNote ?? false, save_only: body.saveOnly ?? false },
+        { id: body.id, text: body.text, history: body.history, geo_lat: body.geoLat, geo_lng: body.geoLng, initiative_id: body.initiativeId ?? null, space_id: body.spaceId ?? null, as_note: body.asNote ?? false, save_only: body.saveOnly ?? false, today: todayIso() },
         onStage ?? (() => {}),
         signal,
       ),

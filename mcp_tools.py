@@ -402,13 +402,13 @@ async def capture(user_id: str, args: dict) -> dict:
     if not text:
         raise ToolError("Give me something to save.")
     await run_in_threadpool(_stop_if_used_up, user_id, text)
-    check = await run_in_threadpool(moderation.check, text)
-    if not check["safe"]:
-        raise ToolError(moderation.UNAVAILABLE_MESSAGE if check.get("unavailable") else "I can't save that.")
     space_id = await run_in_threadpool(_home, user_id, args, None, True)
     try:
         with access.everything():       # the space is settled; reading the note needs the people of the whole account
-            result = await capture_router._capture_text_core(user_id, text, None, None, _NoRequest(), initiative_id=space_id)
+            look = await run_in_threadpool(capture_router.first_look, user_id, text, True)
+            if not look.verdict["safe"]:
+                raise ToolError(moderation.UNAVAILABLE_MESSAGE if look.verdict.get("unavailable") else "I can't save that.")
+            result = await capture_router._capture_text_core(user_id, text, None, None, _NoRequest(), initiative_id=space_id, look=look)
     except HTTPException as e:
         raise ToolError(str(e.detail))
     parts = []

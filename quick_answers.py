@@ -12,11 +12,13 @@ import re
 from datetime import date, timedelta
 from typing import Optional
 
+import date_utils
 import db
 import documents
 import fact_rules
 import kinship
 import links
+import lookups
 import people
 import text_utils
 import wording
@@ -65,7 +67,7 @@ class _Reader:
 
 def who_is_meant(reader: _Reader, question: str) -> tuple:
     """([{"person", "name", "words", "via", "fact", "guess"}], what is left of the question without them). By name, by family
-    word, or - only when neither is there - by a name with a typing slip in it."""
+    word, by what they are to the user ("my manager"), or - only when none of these is there - by a name with a typing slip in it."""
     rest, out = question, []
     family = reader.family.find(question)
     for hit in family:
@@ -77,6 +79,12 @@ def who_is_meant(reader: _Reader, question: str) -> tuple:
     for person in people.named_in_question(rest, reader.known):
         if person["id"] not in named_ids and person["id"] not in starts:
             out.append({"person": person, "name": person["name"], "words": person["name"], "via": None, "fact": None, "guess": False})
+    taken = {(h["person"] or h["via"] or {}).get("id") for h in out}
+    for words, person in people.by_relation(rest, reader.known):       # "my manager", "our client"
+        if person["id"] not in taken:
+            out.append({"person": person, "name": person["name"], "words": words, "via": None, "fact": None, "guess": False})
+    for h in out:
+        rest = re.sub(rf"(?<!\w){re.escape(h['words'])}(?:['’]?s)?(?!\w)", " ", rest, flags=re.I)
     if out:        # longest first: "Priya Shah" goes before the "Priya" of someone else
         for surface in sorted({x for p in reader.known for x in people._surfaces(p)}, key=len, reverse=True):
             rest = re.sub(rf"(?<!\w){re.escape(surface)}(?:['’]?s)?(?!\w)", " ", rest, flags=re.I)
@@ -178,9 +186,9 @@ def _about_person(reader: _Reader, question: str) -> Optional[dict]:
         who = h["name"] if h["guess"] or len(hits) > 1 or h["words"].split()[0].lower() not in kinship.WORDS or h["name"].lower() == h["words"].lower() \
             else f"{h['name']} ({h['words']})"
         line = (hi if hindi else en).format(who=f"**{who}**", v=f"**{value[:1].lower() + value[1:] if types == ('role',) else value}**")
-        when = fact_rules.next_occurrence(value) if types[0] in fact_rules.DATE_TYPES else None
+        when = fact_rules.next_occurrence(value, date_utils.users_today()) if types[0] in fact_rules.DATE_TYPES else None
         if when:
-            away = (date.fromisoformat(when) - date.today()).days
+            away = (date.fromisoformat(when) - date_utils.users_today()).days
             if away <= 30:
                 line += " That's today!" if away == 0 else " That's tomorrow." if away == 1 else f" That's in {away} days."
         said.append(line)
@@ -225,13 +233,10 @@ def people_history(question: str) -> bool:
 _OVERDUE = re.compile(r"\boverdue\b|\bpast due\b|\bwhat (?:did|have) i miss(?:ed)?\b", re.I)
 _WANTS_TODOS = re.compile(r"\b(?:what|anything|show|list|which|kya)\b.*\b(?:to[- ]?dos?|tasks?|due|pending|(?:have|need|supposed) to do|karna|left to do|on my plate)\b|"
                           r"^(?:my )?(?:to[- ]?dos?|tasks?)\b|\bbaaki\b|\bbaki\b", re.I)
-_WHEN = {
-    "today": (r"today|aaj|आज|tonight", 0, 0), "tomorrow": (r"tomorrow|tmrw|kal|कल", 1, 1),
-    "this week": (r"this week|next (?:7|seven) days|is hafte|इस हफ्ते|coming week", 0, 7),
-    "this month": (r"this month|is mahine", 0, 31),
-}
-_TODO_WORDS = (r"to[- ]?dos?|tasks?|due|pending|overdue|past due|do|need|supposed|karna|left|plate|baaki|baki|anything|list|up|coming|open|get|done|"
-               r"missed|miss|still")
+_TODO_WORDS = (r"to[- ]?dos?|tasks?|due|pending|overdue|past due|do|need|needs|supposed|karna|left|plate|baaki|baki|anything|list|up|coming|open|get|got|done|"
+               r"missed|miss|still|things?|everything|something|finish|complete|must|should|priorit(?:y|ies)|important|urgent|focus|attention|take care|wants?|next|first|now|start")
+_MINE = re.compile(r"\b(?:i|my|me|mujhe|mera|mere|meri)\b|\b(?:on|up|due|priorit\w+|important|urgent|coming|pending|anything|karna)\b", re.I)
+_NOT_WHAT = re.compile(r"^\s*(?:who|whose|whom|where|when|why|how|kaun|kahan|kab)\b", re.I)
 
 
 def _line(t: dict, today: date) -> str:
@@ -242,30 +247,36 @@ def _line(t: dict, today: date) -> str:
 
 
 def _todos(user_id: str, question: str, space_id: Optional[int] = None) -> Optional[dict]:
-    overdue = bool(_OVERDUE.search(question))
-    if not overdue and not _WANTS_TODOS.search(question):
+    today = date_utils.users_today()
+    overdue, due = bool(_OVERDUE.search(question)), lookups.due(question, today)
+    plain = overdue or bool(_WANTS_TODOS.search(question))
+    if not plain and not (due and _MINE.search(question) and not _NOT_WHAT.search(question)):
         return None
-    when = next((k for k, (p, _a, _b) in _WHEN.items() if re.search(rf"(?<!\w)(?:{p})(?!\w)", question, re.I)), None)
-    if _left_over(question, _TODO_WORDS, *[p for p, _a, _b in _WHEN.values()]):
+    if _left_over(question.replace(due.words, " ") if due else question, _TODO_WORDS):
         return None                # "for work", "with Priya": narrower than this knows how to be
-    today = date.today()
     rows = [t for t in db.get_all_tasks_with_context(user_id, "open") if not t.get("list_id") and t.get("repeat") != "yearly" and not t.get("assignee")
             and (space_id is None or space_id == t.get("initiative_id"))]
-    late = [t for t in rows if t.get("due_date") and t["due_date"] < today.isoformat()]
+    late = sorted((t for t in rows if t.get("due_date") and t["due_date"] < today.isoformat()), key=lambda t: t["due_date"], reverse=True)    # the newest first
     if overdue:
-        picked, title, none = late, "Overdue", "Nothing is overdue."
-    elif when:
-        first, last = ((today + timedelta(days=n)).isoformat() for n in _WHEN[when][1:])
-        due = [t for t in rows if t.get("due_date") and first <= t["due_date"] <= last]
-        picked, title = (late if when != "tomorrow" else []) + due, f"To do {when}"
-        none = f"Nothing is due {when}."
+        parts, none = [("Overdue", late, 12)], "Nothing is overdue."
+    elif due:
+        first, last = max(due.first, today).isoformat() if due.last >= today else due.first.isoformat(), due.last.isoformat()
+        now = [t for t in rows if t.get("due_date") and first <= t["due_date"] <= last]
+        parts, none = [(f"To do {due.said}", now, 12)], f"Nothing is due {due.said}."
+        if due.first <= today <= due.last:
+            parts.append(("Overdue", late, 6))
+        if not plain and not now:
+            return None            # "what do I have on Friday?": no to-do, but a note may say something
     else:
-        picked, title, none = rows, "Still to do", "Nothing left to do."
-    lines = [_line(t, today) for t in picked[:12]]
-    if len(picked) > 12:
-        lines.append(f"- and {len(picked) - 12} more, on the to-do page")
-    return {"answer": f"**{title}**\n" + "\n".join(lines) if picked else none, "why": None,
-            "sources": [_source("task", t["id"], t["description"][:60], t.get("due_date"), t.get("initiative_id")) for t in picked[:8]]}
+        parts, none = [("Still to do", rows, 12)], "Nothing left to do."
+    out = [] if parts[0][1] or not any(p[1] for p in parts) else [none]      # nothing today, but something is late: both are said
+    for title, picked, most in parts:
+        if picked:
+            lines = [_line(t, today) for t in picked[:most]] + ([f"- and {len(picked) - most} more, on the to-do page"] if len(picked) > most else [])
+            out.append(f"**{title}**\n" + "\n".join(lines))
+    shown = [t for _title, picked, most in parts for t in picked[:most]]
+    return {"answer": "\n\n".join(out) or none, "why": None,
+            "sources": [_source("task", t["id"], t["description"][:60], t.get("due_date"), t.get("initiative_id")) for t in shown[:8]]}
 
 
 _LIST_WORDS = r"list|lists|watch|read|buy|see|get|want|wanted|need|on|items?|things|add|added|which|should"

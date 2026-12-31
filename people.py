@@ -140,6 +140,40 @@ def known_in_text(text: str, known: list) -> list:
     return found
 
 
+_SAME_RELATION = {"boss": "manager", "line manager": "manager", "reporting manager": "manager", "supervisor": "manager", "bestie": "best friend", "coworker": "colleague",
+                  "co-worker": "colleague", "teammate": "colleague", "flatmate": "roommate", "dr": "doctor"}
+_MY = r"(?:my|our|mera|mere|meri|hamara|hamare|hamari)"
+BY_RELATION_MOST = 3          # "my friend", with ten friends saved, is nobody in particular
+
+
+def _relation_key(text) -> str:
+    """"My manager at Acme" -> "manager". What isn't only a word for who they are stays as it is: "ex-manager" is not "manager"."""
+    text = " ".join(str(text or "").lower().replace("’", "'").split()).strip(" .?!,")
+    text = re.sub(rf"^(?:{_MY}|the|a|an)\s+", "", re.sub(r"(?:'s)$|\s+(?:at|from|in|of)\s.*$", "", text))
+    return _SAME_RELATION.get(text, text)
+
+
+def by_relation(text: str, known: list, whole: bool = False) -> list:
+    """[(the words, the person)] for people called by what they are to the user: "my manager" -> Neha, saved as Manager. `whole`: all of `text` is
+    such words, so "the dentist" will do. When more than three people fit, none is meant."""
+    by_label: dict = {}
+    for p in known:
+        for label in {_relation_key(p.get("relation")), _relation_key(p.get("role"))} - {""}:
+            by_label.setdefault(label, []).append(p)
+    out = []
+    for label, who in by_label.items():
+        if len(who) > BY_RELATION_MOST:
+            continue
+        if whole:
+            words = " ".join(str(text or "").split()) if _relation_key(text) == label else ""
+        else:
+            said = "|".join(re.escape(w) for w in sorted({label, *(k for k, v in _SAME_RELATION.items() if v == label)}, key=len, reverse=True))
+            m = re.search(rf"(?<!\w){_MY}\s+({said})(?:['’]s)?(?![\w-])", text or "", re.I)
+            words = m[1] if m else ""
+        out += [(words, p) for p in who if words and p not in [x for _w, x in out]]
+    return out
+
+
 def _hinted(person: dict, context: str) -> bool:
     """The note says something that only fits this person: their surname, company or relation."""
     words = name_key(person.get("name")).split()
@@ -530,6 +564,24 @@ def clean(found: list, text: str, known: Optional[list] = None) -> list:
     return _fold_relatives(list(out.values()), text)[:MAX_PEOPLE_PER_NOTE]
 
 
+def settle(found: list, text: str, known: list) -> list:
+    """What a reader said about people, checked (clean), plus everyone the user already has whom it overlooked."""
+    found = clean(found, text, known)
+    keys = {name_key(f["name"]) for f in found}
+    firsts = {k.split()[0] for k in keys}
+    for name in known_in_text(text, known):
+        if name_key(name) not in keys and name_key(name).split()[0] not in firsts:
+            found.append({"name": name, "involvement": "mention", "relation": "", "facts": []})
+    return found
+
+
+def names_left(text: str, known: list) -> bool:
+    """A capitalised word inside a sentence that is nobody the user has: perhaps a new person."""
+    for name in known_in_text(text, known):
+        text = re.sub(rf"(?i)(?<!\w){re.escape(name)}(?!\w)", " ", text)
+    return any(w.lower() not in _COMMON_CAPITALS for w in re.findall(r"(?<=[a-z,] )[A-Z][a-z]{2,}", " ".join(text.split())))
+
+
 def find(user_id: str, text: str) -> list:
     """Everyone this text involves: [{name, involvement, relation, facts}]. Safe to call on anything."""
     try:
@@ -538,14 +590,7 @@ def find(user_id: str, text: str) -> list:
         known = db.get_people(user_id)
         if not might_mention_people(text, known):
             return []
-        found = clean(_read(text) or [], text, known)
-        keys = {name_key(f["name"]) for f in found}
-        firsts = {k.split()[0] for k in keys}
-        # a person the user already has is linked even if the model overlooked them
-        for name in known_in_text(text, known):
-            if name_key(name) not in keys and name_key(name).split()[0] not in firsts:
-                found.append({"name": name, "involvement": "mention", "relation": "", "facts": []})
-        return found
+        return settle(_read(text) or [], text, known)
     except Exception as e:  # noqa: BLE001 - people are an extra; the note is what matters
         observability.error("people: reading a note", e)
         return []

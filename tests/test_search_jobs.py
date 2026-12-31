@@ -125,7 +125,7 @@ def test_only_the_wanted_rows_are_read(store, monkeypatch):
     real = db._decrypt_rows
     monkeypatch.setattr(db, "_decrypt_rows", lambda table, rows: seen.append((table, len(rows))) or real(table, rows))
     (chunk,) = search_index._build(U, {"note": {wanted}})
-    assert chunk["entity_id"] == wanted and seen == [("interaction", 1)]
+    assert chunk["entity_id"] == wanted and [s for s in seen if s[1]] == [("interaction", 1)]
 
 
 def test_an_account_with_more_than_a_thousand_notes_keeps_all_of_them(store):

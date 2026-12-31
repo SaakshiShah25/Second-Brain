@@ -262,18 +262,34 @@ def _lost_something(raw_text: str, answer: dict, day: date) -> bool:
     return any(n not in said for n in re.findall(r"\d+", rest))
 
 
+def coming(raw, text: str, day: date):
+    """A calendar date that is already over, though the note doesn't say its year, is the next one: "by 10 January" said in December is
+    next month, "on the 20th" said on the 29th is the 20th of next month. Models give the year or the month it is now."""
+    due = to_valid_date(raw)
+    if not due or due >= day.isoformat() or due[:4] in text:
+        return raw
+    d = date.fromisoformat(due)
+    if re.search(rf"(?i)\bthe {d.day}(?:st|nd|rd|th)\b", text) and not calendar_dates(text, day):
+        for months in range(1, 4):
+            year, month = divmod(day.year * 12 + day.month - 1 + (months if d.day < day.day else 0), 12)
+            try:
+                return date(year, month + 1, d.day).isoformat()
+            except ValueError:          # there is no 31st that month
+                day = date(year, month + 1, 28)
+    return next(iter(calendar_dates(d.strftime("%d %B"), day)), due)
+
+
 def _tidy_short(raw_text: str, answer: dict, day: date) -> None:
     items = [i for i in answer.get("follow_ups") or [] if isinstance(i, dict)]
     stated = calendar_dates(raw_text, day)
     for item in items:
         if re.search(r"\b(?:birthday|anniversary)\b", str(item.get("description")), re.I) and len(stated) == 1:
             item["due_date"], item["repeat"] = stated[0], "yearly"       # the one date in the note is that day
-        due = to_valid_date(item.get("due_date"))
-        if due and due < day.isoformat() and due[:4] not in raw_text:
-            item["due_date"] = next(iter(calendar_dates(date.fromisoformat(due).strftime("%d %B"), day)), due)   # the year was a guess
+        item["due_date"] = coming(item.get("due_date"), raw_text, day)
     # A point that only repeats a to-do is not a reason to keep a note as well.
     doing = set(wording.words(" ".join(f"{i.get('description') or ''} {i.get('detail') or ''}" for i in items)))
-    points = [p for p in str(answer.get("summary") or "").split("\n") if p.strip()]
+    said = answer.get("summary") or ""          # sometimes a list of points instead of lines
+    points = [p for p in ("\n".join(map(str, said)) if isinstance(said, list) else str(said)).split("\n") if p.strip()]
     if doing:
         points = [p for p in points if (w := set(wording.words(p))) and len(w & doing) < 0.8 * len(w)]
     answer["summary"] = "\n".join(points)
@@ -296,7 +312,7 @@ def _from_short(answer: dict, raw_text: str, day: date) -> Optional[dict]:
 
 # ---------------------------------------------------------------- one note, several initiatives
 
-MAX_GROUPS = 4
+MAX_GROUPS = 8
 _FIELDS = ("initiative", "suggested_initiative", "section", "summary", "topics", "decisions", "concerns", "follow_ups")
 
 

@@ -213,9 +213,9 @@ def test_the_models_groups_are_validated_not_trusted():
     g = extraction.note_groups(NOTE, {"groups": [{"initiative": "A", "summary": "- real"}, {"initiative": "B"}]})
     assert [x["initiative"] for x in g] == ["A"]
     # more than MAX_GROUPS are folded into the last one rather than lost
-    many = [{"initiative": f"I{i}", "decisions": [f"d{i}"]} for i in range(6)]
+    many = [{"initiative": f"I{i}", "decisions": [f"d{i}"]} for i in range(10)]
     g = extraction.note_groups(NOTE, {"groups": many})
-    assert len(g) == extraction.MAX_GROUPS and sum(len(x["decisions"]) for x in g) == 6
+    assert len(g) == extraction.MAX_GROUPS and sum(len(x["decisions"]) for x in g) == 10
     # a model that ignored the format and answered with one flat object still yields one group
     flat = extraction.note_groups(NOTE, {"initiative": "Health", "summary": "- a", "follow_ups": [{"description": "t"}]})
     assert len(flat) == 1 and flat[0]["initiative"] == "Health" and flat[0]["raw_text"] == NOTE

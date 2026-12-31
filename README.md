@@ -44,23 +44,32 @@ usage mode (work / personal / both) that tunes wording, account deletion, and en
 ## How a message flows
 
 ```
-text / voice ──► moderation (regex → safeguard model → backup models on Groq and NVIDIA, fail-closed)
-             ──► intent: capture | ask | out of scope
-capture ─► extraction (one LLM call: pulls out key points, decisions, concerns and tasks and files each item under
+text / voice ──► first look (gate.py): free rules, then ONE small call to a model that only picks from options (decider.py): safe?
+             note, question or out of scope? and for a sentence or two, what each sentence is. It fails closed; when it can't be reached,
+             moderation.py (safeguard model → backups on Groq and NVIDIA) and intent.py do its part
+capture ─► a small simple note: filled in by code, no other AI (code_reader.py). Any doubt, or anything longer:
+           one LLM call (note_reader.py, Nemotron first) with a short core prompt plus only the parts the note needs. Code then checks it
+           sentence by sentence and keeps any that were left out in the person's own words. A note never takes more than these
+           two calls (only a call the provider refuses is made again, or on a backup model)
+        ─► it pulls out key points, decisions, concerns and tasks and files each item under
            its own initiative - or proposes a broad new one when none fits, which the user confirms, renames or
-           declines in the reply before it exists); each fact lands in exactly one list, repeats are also removed in code)
+           declines in the reply before it exists; each fact lands in exactly one list, and repeats are also removed in code
         ─► one note per initiative mentioned (a note about one subject stays one note; picking a category yourself
            keeps the whole message together); tasks follow their item's initiative. The original text is stored once,
            on the first note; the others point at it (`interaction.source_id`) and are deleted with it
-        ─► people (only when a free code check says someone may be involved): a second small LLM call, alongside
-           extraction, names who is involved and what was learned; code drops anything the note does not say,
+           CAPTURE_FLOW=off, or no NVIDIA_API_KEY: the older way (moderation, intent, extraction.py with its long prompt, people._read)
+        ─► people (only when a free code check says someone may be involved): the same call names who is involved and what was learned; code drops anything the note does not say,
            matches names exactly (never by guessing), links the note and to-dos, and asks when unsure (people.py). Answering about a person is shaped by the question (people_context.py): a work question reads job facts only, "what do I owe" reads to-dos, a note is cut down to the lines that name that person, to-dos due soon and birthdays within 30 days are always included, and when nothing matches it says it is not saved
         ─► reply shown as one coloured section per initiative; note + tasks saved, queued for the search index
 ask     ─► 1. no AI: a saved fact ("Mom's birthday", "maasi", "my brother's wife"), to-dos, a list (quick_answers.py, kinship.py);
               checked first, doesn't count towards the daily questions
-           2. one AI call: plain code looks things up (search that forgives typos, Hinglish and Hindi script: wording.py),
-              and the writer answers from a short pack with its sources
-           3. only if that didn't answer it, or it compares/counts across notes: a planner looks further, then a second write
+           2. two AI calls: plain code makes a follow-up whole ("and her birthday?", lookups.py), then a small call picks the tools (picker.py):
+              to-dos, a person, people who fit a description, a list, everything from a period, or a search. Code runs them (agent._look): it works out
+              the dates (on the clock of the phone it came from) and who "my manager" is, and forgives typos, Hinglish and Hindi script (wording.py).
+              The writer answers only from what those tools found, each entry whole, never cut, with its sources
+           3. only if they found nothing or the writer says something is lacking: one more pick, and that is the end (two tries in all)
+              No model to pick with, or PICK_TOOLS=off: plain rules pick, and always search as well
+              ANSWER_FLOW=off: the older way (short pieces of six entries, then a planner)
            A sentence or two is also saved with a short prompt (extraction._SHORT_RULES); a dropped date or number, or doubt, means the full one.
            Measured in evals/README.md
            └ if the agent can't run: search the same index → closest notes → answer (api/routers/ask.py)
@@ -108,7 +117,7 @@ Backend settings go in a repo-root `.env`; the frontend's go in `frontend/.env.d
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET` | task reminders (below) |
 | `GOOGLE_MAPS_API_KEY` | optional: turns an attached location into a readable address (the map link works without it) |
 | `GEMINI_API_KEY` | optional: last-resort note reader after every Groq and NVIDIA model failed (off by default) |
-| `NVIDIA_API_KEY` | backup models for every AI step when Groq is rate limited (`docs/AI_BACKUPS.md`) |
+| `NVIDIA_API_KEY` | the first look and the reading of notes, and backup models for every other AI step (`docs/AI_BACKUPS.md`). `CAPTURE_FLOW`, `SHORT_SAVE`, `CLEAN_CHUNKS` = `off` each switch one part of the newer way of saving off; `ANSWER_FLOW=off` the newer way of answering, `PICK_TOOLS=off` only the picking of tools by AI |
 | `VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | frontend (anon/public key only) |
 
 ### Database
@@ -225,7 +234,7 @@ Plans (`plans.py`: prices, limits, what each AI action costs) are off until `PLA
 
 Until plans are on, each free account has a daily allowance for what calls an AI model (10 notes, 3 questions, 12 voice recordings a day; to-dos and list entries added by hand are unlimited): see `entitlements.py` and the `DAILY_CAP_*` settings in `PRODUCTION_SETUP.md`.
 
-Groq: ~8,000 tokens/min per model and ~1,000 requests/day. Cohere trial: 40 calls/min, 1,000/month (rerank is capped at
+Groq: ~8,000 tokens/min per model and 100 requests/day. Cohere trial: 40 calls/min, 1,000/month (rerank is capped at
 25/day in code). The app degrades rather than fails: if embeddings are unavailable it searches by keywords; if the
 agent can't run, a fixed pipeline answers; if the moderation models are down, messages are refused rather than waved through.
 

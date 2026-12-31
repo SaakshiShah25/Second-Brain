@@ -226,6 +226,21 @@ def _content_words(text: str) -> set:
     return words
 
 
+_NOT_TELLING = frozenset(
+    "the a an and or but so of to in on at for from by with is are was were be been it its that this i my me we our you he she they them his her their as if then "
+    "just really also actually um uh like know think well okay now not no do does did have has had will would should could need must going get got about up out there "
+    "here what when which who how all some any than too very much more one thing things".split())
+
+
+def stem(word: str) -> str:
+    return re.sub(r"(?:ing|ed|es|s|ly)$", "", word)
+
+
+def content_stems(text: str) -> set:
+    """The telling words of a text, cut short, for asking "is what this sentence says in there?" (note_reader.missed, search_index)."""
+    return {stem(w) for w in re.findall(r"[a-z]{3,}", (text or "").lower()) if w not in _NOT_TELLING}
+
+
 def is_restatement(point: str, other: str, threshold: float = 0.6) -> bool:
     """True when `point` mostly says what `other` already says: the meaningful words they share cover at
     least `threshold` of the shorter line. Deliberately strict - dropping a genuine fact is worse than

@@ -96,23 +96,24 @@ def _writer(monkeypatch, *replies):
 
     def complete(task, _rungs, messages, **_k):
         asked.append(task)
-        return _Reply(replies.pop(0)) if task == "answer" else _Reply("READY")
+        return _Reply(replies.pop(0) if task == "answer" else '{"use": ["search"]}' if task == "pick" else "READY")
 
     monkeypatch.setattr(agent.llm_chain, "complete", complete)
     monkeypatch.setattr(agent.llm_chain, "available", lambda r: True)
-    agent._answers.clear()
+    agent._answers.clear(), agent.picker._picked.clear()
     return asked
 
 
-def test_one_ai_call_when_the_first_lookups_are_enough_and_none_the_second_time(world, monkeypatch):   # noqa: F811
+def test_one_pick_and_one_answer_when_that_is_enough_and_none_the_second_time(world, monkeypatch):   # noqa: F811
     capture(world, "The geyser repair cost 2400", [], summary="- Geyser repair cost 2400")
     note = f"note:{db.get_all_interactions(U)[0]['id']}"
     asked = _writer(monkeypatch, json.dumps({"answered": True, "answer": "It cost 2,400.", "sources": [note]}))
-    assert agent.run(U, "How much was the geyser repair?", [])["answer"] == "It cost 2,400." and asked == ["answer"]
-    assert agent.run(U, "How much was the geyser repair?", [])["answer"] == "It cost 2,400." and asked == ["answer"]
+    for _ in range(2):
+        assert agent.run(U, "How much was the geyser repair?", [])["answer"] == "It cost 2,400." and asked == ["pick", "answer"]
 
 
 def test_the_planner_is_asked_only_when_that_did_not_answer(world, monkeypatch):    # noqa: F811
+    monkeypatch.setenv("ANSWER_FLOW", "off")       # the older way; the newer one looks again by itself (test_lookups.py)
     capture(world, "The geyser repair cost 2400", [], summary="- Geyser repair cost 2400")
     asked = _writer(monkeypatch, json.dumps({"answered": False, "answer": "", "sources": []}))
     out = agent.run(U, "Who repaired the geyser?", [])
@@ -120,6 +121,7 @@ def test_the_planner_is_asked_only_when_that_did_not_answer(world, monkeypatch):
 
 
 def test_a_comparison_is_planned_first(world, monkeypatch):                         # noqa: F811
+    monkeypatch.setenv("ANSWER_FLOW", "off")
     capture(world, "Vendor A is slow", [], summary="- Vendor A is slow")
     asked = _writer(monkeypatch, json.dumps({"answered": True, "answer": "A is slow.", "sources": ["note:1"]}))
     agent.run(U, "Compare my last three vendors", [])

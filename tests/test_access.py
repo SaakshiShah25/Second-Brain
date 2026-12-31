@@ -256,7 +256,8 @@ def test_a_question_is_answered_from_the_open_spaces_only(house, monkeypatch, ca
     agent._answers.clear()
     row, _ = _connect(house, documents=True)
     for question in ("What does Priya like?", "What is the plan with Priya?", "When does my passport expire?", "What should I watch?", "What is due this week?", "Who is Neha?",
-                     "Tell me everything about the lantern plan", "What did we decide?"):
+                     "Tell me everything about the lantern plan", "What did we decide?", "What did I do this month?", "What happened today?",
+                     "How much have I spent on the lantern plan?", "Compare Priya and the lantern plan"):
         _, text = _use(house, row, "ask_confia", question=question)
         assert SECRET not in text, question
     assert "[warn]" not in capsys.readouterr().out           # the agent itself answered, not the fallback

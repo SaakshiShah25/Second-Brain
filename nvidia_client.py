@@ -41,7 +41,7 @@ DEFAULT_MODELS = ["nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-ligh
 MAX_REQUESTS_PER_MINUTE = int(os.environ.get("NVIDIA_MAX_RPM", "30"))
 # A model that just failed (overloaded, timed out, rate limited) is skipped for a while, so one sick model
 # costs one slow call, not one per message.
-_COOLDOWN_SECONDS = {429: 60, 503: 30, "timeout": 120, "other": 60}
+_COOLDOWN_SECONDS = {429: 60, "busy": 20, 503: 30, "timeout": 120, "other": 60}
 _lock = threading.Lock()
 _recent: deque = deque()          # when the last requests were sent (this process)
 _cooling: dict = {}               # model -> monotonic time it may be tried again
@@ -134,15 +134,25 @@ def ready(model: str) -> bool:
         return len(_recent) < MAX_REQUESTS_PER_MINUTE
 
 
-def _cool(model: str, kind) -> None:
+def cool(model: str, kind) -> None:
     with _lock:
         _cooling[model] = time.monotonic() + _COOLDOWN_SECONDS.get(kind, _COOLDOWN_SECONDS["other"])
 
 
+_cool = cool      # the old name
+
+
+def count_request() -> None:
+    """One more request in this minute (decider.py calls another address with the same key)."""
+    with _lock:
+        _recent.append(time.monotonic())
+
+
 def chat(model: str, messages: list, temperature: float = 0.2, json_mode: bool = False,
-         max_tokens: int = 4000, timeout: float = TIMEOUT_SECONDS):
+         max_tokens: int = 4000, timeout: float = TIMEOUT_SECONDS, backup: bool = True):
     """One completion from `model`, shaped like Groq's reply (.choices[0].message.content, .usage). Thinking is
-    switched off (these models otherwise reason for a minute before answering). Raises NvidiaError on any failure."""
+    switched off (these models otherwise reason for a minute before answering). `backup` False: this step's first choice, so nothing took
+    over from Groq and nobody needs telling. Raises NvidiaError on any failure."""
     access.sending_to_ai()
     feature = observability.current_feature() or "chat"
     body = {"model": model, "temperature": temperature, "max_tokens": max_tokens, "messages": messages,
@@ -150,10 +160,16 @@ def chat(model: str, messages: list, temperature: float = 0.2, json_mode: bool =
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     started = time.time()
-    with _lock:
-        _recent.append(time.monotonic())
+
+    def send():
+        access.sending_to_ai()
+        count_request()
+        return requests.post(URL, headers={"Authorization": f"Bearer {os.environ.get('NVIDIA_API_KEY')}"}, json=body, timeout=timeout)
     try:
-        resp = requests.post(URL, headers={"Authorization": f"Bearer {os.environ.get('NVIDIA_API_KEY')}"}, json=body, timeout=timeout)
+        resp = send()
+        if not backup and resp.status_code == 429:     # a busy moment is refused at once and often over a second later (seen 2026-12-29)
+            time.sleep(1)
+            resp = send()
         resp.raise_for_status()
         data = resp.json()
         content = data["choices"][0]["message"]["content"] or ""
@@ -165,18 +181,19 @@ def chat(model: str, messages: list, temperature: float = 0.2, json_mode: bool =
         response = getattr(e, "response", None)
         status = getattr(response, "status_code", None)
         kind = "timeout" if isinstance(e, requests.Timeout) else (status if status in _COOLDOWN_SECONDS else "other")
-        _cool(model, kind)
+        cool(model, "busy" if kind == 429 and not backup else kind)
         observability.record("limit", "nvidia_fallback_failed", model=model, status=status,
                              detail={"feature": feature, "error": type(e).__name__, "message": str(e)[:160]})
         raise NvidiaError(f"{model}: {type(e).__name__}") from e
     usage = data.get("usage") or {}
     observability.record("llm", feature, model=model, tokens=usage.get("total_tokens"), duration_ms=(time.time() - started) * 1000,
-                         detail={"prompt": usage.get("prompt_tokens"), "completion": usage.get("completion_tokens"), "fallback": True})
-    observability.alert(
-        f"nvidia_used:{time.strftime('%Y-%m-%d', time.gmtime())}",
-        "The backup AI (NVIDIA) is taking over some work",
-        f"Groq could not handle a '{feature}' step, so {model} did. The admin page's 'Backup AI' card shows what has gone through it today.",
-    )
+                         detail={"prompt": usage.get("prompt_tokens"), "completion": usage.get("completion_tokens"), "fallback": backup})
+    if backup:
+        observability.alert(
+            f"nvidia_used:{time.strftime('%Y-%m-%d', time.gmtime())}",
+            "The backup AI (NVIDIA) is taking over some work",
+            f"Groq could not handle a '{feature}' step, so {model} did. The admin page's 'Backup AI' card shows what has gone through it today.",
+        )
     message = SimpleNamespace(content=content, tool_calls=None)
     return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=SimpleNamespace(**{
         "prompt_tokens": usage.get("prompt_tokens") or 0, "completion_tokens": usage.get("completion_tokens") or 0}))

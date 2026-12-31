@@ -280,7 +280,7 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 ### Tour, Help & FAQ, feedback (feedback needs `scripts/migration_47_feedback.sql`)
 
 - **Settings → Help → Take the tour again:** five steps, each with a picture of what you are about to see. *Log anything* types a sample note ("Team sync with Priya and Anita. Launch meeting moved to Friday at 3... call the plumber about the tap tomorrow morning" - the same story as the welcome page) and shows it filed into **two spaces** (Work and Home) with its key points and dated to-dos; *Ask anything* types "What is happening with the launch?" and shows the answer with its source chip; *Today* shows a mock of the Overdue / Today / High priority lists; *Spaces* shows mock space cards; *Settings* shows what is behind your initial. The outline round each tab or the profile button is **fully inside the screen** (including Spaces at the right edge) and a tall example scrolls inside its card. Nothing is saved and no AI is called.
-- **Settings → Help → Help & FAQ:** collapsible questions in five groups; the last group answers privacy ("Groq and Cohere, and NVIDIA when Groq is busy").
+- **Settings → Help → Help & FAQ:** collapsible questions in five groups; the last group answers privacy ("NVIDIA, Groq and Cohere").
 - **Rating card:** once 4 things have gone well (notes saved + to-dos ticked off) and the first note is about a day old, the next success shows a slim "How is MyConfía working for you?" card with four faces at the top of the screen, a second after the tick or the saved note. It goes by itself after 12 seconds (that counts as "Not now"), comes at most once per visit, and never covers an open sheet. Tap a face → a short form (Okay / Poor also ask what got in the way) → Send → "Thank you" and it comes back only after **25 more successes and at least 30 days**. **Not now** (the ✕) brings it back after **5 more and 3 days**. Choosing "Something else" as the reason makes the text box required. **Good / Loving it** asks **"What went well?"** (Quick to log things, Understood what I meant, Dates and reminders, Helpful answers, Kept me organised, Looks and feels good, Something else); **Okay / Poor** asks "What got in the way?". The admin Feedback card counts both kinds of reason. It never appears after an error or an undone note. Settings → Help → **Send feedback** asks "Rate MyConfía" or "Report a problem" (one entry, two clearly different things).
 - **Report a problem:** Settings → Help → **Send feedback → Report a problem**, or the **flag** under a reply (its category is pre-picked). Needs a category (optional) and a description. The box "Include this reply…" is **off** unless you tick it - nothing from your notes is attached otherwise.
 - **Admin → Feedback:** "When people are asked" explains the rule in words and says how many people have saved 4+ notes so far, how many rated and how many tapped "Not now" (this is why feedback is rare early on). Then the average rating out of 4 with a bar per face and **who gave each rating** listed under it (name and date), the common reasons, and **Comments and reports** - each written comment, reason or reported problem with who sent it, where, and **New / Seen / Fixed** buttons on reports. Feedback covers all time. A Poor rating or a report also emails the admin (throttled). Before the migration, the card says to run it.
@@ -551,3 +551,37 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 2. A to-do with a time in five minutes: Due and reminder → "Also by email". The email comes at that time, with or without notifications on.
 3. The same in a Private space: the email says that something is there, not what.
 4. Switch it off: nothing more comes. A to-do given to somebody else doesn't offer it.
+
+### Saving with fewer AI calls (needs `NVIDIA_API_KEY`; no migration)
+
+One small check now answers "is it safe?" and "a note or a question?" together. A small simple note is then saved by code; anything else is read once by Nemotron. **Two AI calls at most, for a small and for a long note.** What Nemotron leaves out is not asked for again: code keeps that sentence as you wrote it.
+
+1. "I need to send the document to my manager today EOD": one to-do, "Send the document to my manager", due today. It is there within about a second.
+2. "Geyser is leaking again, call the electrician tomorrow": a note about the geyser **and** a to-do for tomorrow.
+3. With Priya already in People: "Priya lives in Mumbai. She also likes to eat cookies.": both are on Priya's page.
+4. "Order pizza for the class party on the 20th", after the 20th: due on the 20th of next month.
+5. "Buy milk and eggs": two entries in Groceries. "Buy wedding rings": a to-do, not in Groceries.
+6. "Called the electrician, he can come on Tuesday": a note; no to-do to call the electrician.
+7. Speak for four or five minutes about work, health, home and a trip: one part per space, with every number, name and date in it. Ask about the smallest detail later: it is found.
+8. "Look up the filing deadline for GST": saved as a to-do, not refused. "Write a poem about the sea": refused, with "Save it as a note instead".
+9. Switches on Render, no deploy of code needed: `CAPTURE_FLOW=off` (the older way for everything), `SHORT_SAVE=off` (code saves nothing by itself), `CLEAN_CHUNKS=off` (the search keeps whole messages).
+
+### Answering with tools (no migration)
+
+For a question that code can't answer alone, the AI first picks where to look (to-dos, a person, people who fit, a list, a period, or a search) and then answers only from what was found there, each entry whole. When that isn't enough it looks once more, somewhere else, and then says so.
+
+1. Save a long meeting note with fifteen points. Ask about the last point, then about something you only mentioned in passing: both are answered.
+2. "Where does Priya live?", then "And when is her birthday?", then "What about Rohan?": the second is about Priya, the third is where Rohan lives.
+3. "When was the geyser repaired?", then "How much was it?": the price of the geyser repair.
+4. "Priya met Rohan", then "Where does she work?": with two people possible it may say who it took it to be; it doesn't mix them up.
+5. "What did I do last week?": everything noted from Monday to Sunday of last week. When there is too much to show, it says that this is not everything.
+6. Save three repairs with their prices in different weeks. "How much have I spent on repairs in all?": the right total.
+7. "Compare Priya and Rohan": something about each.
+8. Ask for something you never saved: "I couldn't find that in your notes", never a guess.
+9. Inside a space, ask for something saved in another one: "Not in Work, but elsewhere in your notes".
+10. With something due today, ask "What all things do I need to do today?", "What do I have today?", "How does my day look?" and "Am I free on Friday?": the right to-dos each time, today's first and the late ones under them.
+11. Just after midnight, ask "What do I have today?": it is the new day's list, and "call Ravi tomorrow" is saved for the day after.
+12. With "Neha is my manager" saved, and a note that only says "Neha is worried about the testing time": "What was the concern my manager raised?" finds it.
+13. "Anything urgent I should look at?" and "What am I forgetting?": your open to-dos, the late ones first, without your films or groceries.
+14. "Any book left to read?": the Books list. "Who do I know in Pune?": the people saved as living there.
+15. Switches on Render, no deploy of code needed: `PICK_TOOLS=off` (rules pick where to look), `ANSWER_FLOW=off` (the older way of answering).

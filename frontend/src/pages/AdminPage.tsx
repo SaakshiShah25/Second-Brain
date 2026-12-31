@@ -36,6 +36,7 @@ type Section = 'launch' | 'overview' | 'people' | 'feedback' | 'monthly' | 'syst
 const FEATURE_LABEL: Record<string, string> = {
   extraction: 'reading notes',
   meeting: 'writing up a meeting',
+  decider: 'first look (safe? note or question?)',
   moderation: 'safety check',
   intent: 'note or question?',
   agent: 'answering questions',

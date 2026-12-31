@@ -17,7 +17,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'How do I ask about my notes?',
-        a: 'On the Home tab, ask in your own words - “what did I note about pricing?”, “what’s overdue?”. The answer comes from your own notes and tasks, and a chip under it shows which note it used (tap it to open that note).',
+        a: 'On the Home tab, ask in your own words - “what did I note about pricing?”, “what’s overdue?”. The answer comes from your own notes and tasks, and a chip under it shows which note it used (tap it to open that note). You can carry on from there: after “Where does Priya live?”, just ask “and when is her birthday?”. Ask about any day too: “how does my day look?”, “what do I have on Friday?”, “anything urgent?”. You can also say who someone is to you, once that is saved: “what did my manager ask for?”. Questions like “what did I do last week?” or “how much have I spent on repairs?” work too. If it isn’t saved, it says so instead of guessing.',
       },
       {
         q: 'What are Home, Spaces and You?',
@@ -353,7 +353,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'Who can read my notes?',
-        a: 'Only you. Notes are encrypted before they are stored. Except for what is in a Private space, the text is sent to AI providers to work out what a note means and to answer questions (Groq and Cohere, and NVIDIA when Groq is busy), for that processing only. MyConfía never uses your notes to train AI models, never sells them and never uses them for advertising. Each provider handles the text under its own privacy terms (Groq, for one, states that it does not train on customer data), so check theirs if you want the detail.',
+        a: 'Only you. Notes are encrypted before they are stored. Except for what is in a Private space, the text is sent to AI providers to work out what a note means and to answer questions (NVIDIA, Groq and Cohere), for that processing only. MyConfía never uses your notes to train AI models, never sells them and never uses them for advertising. Each provider handles the text under its own privacy terms (Groq, for one, states that it does not train on customer data), so check theirs if you want the detail.',
       },
       {
         q: 'What does app lock do?',

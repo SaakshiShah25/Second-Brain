@@ -165,6 +165,21 @@ def test_questions_and_notes_on_home_never_bring_it_along(sent, url):
     assert not leaks(h)
 
 
+def test_no_kind_of_question_and_no_second_look_brings_it_along(sent, monkeypatch, capsys):
+    """Answering the newer way (lookups.py): a whole period, a comparison, a total, a follow-up; and a writer that asks for the private word."""
+    h = sent
+    monkeypatch.setitem(SAYS, "answered", False)
+    monkeypatch.setitem(SAYS, "missing", "diary plan quote")
+    before = [{"role": "user", "content": "Tell me about Priya"}, {"role": "assistant", "content": "She likes tea."}]
+    for space in (None, h.work):
+        for text in ("What did I do this month?", "What happened today?", "Compare the plan and the quote", "How much have I spent on the plan?", "When did I last meet Priya?", "Catch me up on the plan",
+                     "And what did she say about the plan?", "how much was it?"):
+            asked = len(h.log)
+            assert h.app.post("/api/chat", json={"text": text, "history": before, "initiative_id": space}).status_code == 200
+            assert len(h.log) > asked, text
+    assert not leaks(h) and "using fixed pipeline" not in capsys.readouterr().out
+
+
 def test_a_question_whose_words_are_in_a_private_space_says_so_without_the_ai_knowing(sent):
     out = sent.app.post("/api/chat", json={"text": "What did we decide about the plan with Priya?", "history": []}).json()
     assert MARK in json.dumps(out["private_matches"]) and MARK not in out["answer"] and not leaks(sent)

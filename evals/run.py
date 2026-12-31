@@ -5,6 +5,8 @@ evals/run.py - how good, how costly and how fast the app's memory is, measured o
     python -m evals.run --live             asks the real models. Uses the Groq and Cohere allowance the live app shares.
     python -m evals.run --live --only hinglish,family --limit 10
     python -m evals.run --live --name after-graph
+    python -m evals.run --pick             asks the real model only which tools it would use (about 260 tokens a question) and keeps that in evals/picks.json
+    python -m evals.run --picks            free: the lookups again, with the tools the model picked there instead of the backup rules
 
 A live run is saved question by question in evals/results/<name>.json and carries on from there when it is started
 again (so a day's free allowance running out only pauses it); --fresh starts over. The keys are read from .env, and
@@ -27,6 +29,7 @@ from evals import world  # first: it cuts the real database off before the app i
 
 import agent  # noqa: E402
 import observability  # noqa: E402
+import picker  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 AI_KEYS = ("GROQ_API_KEY", "COHERE_API_KEY", "NVIDIA_API_KEY")
@@ -103,25 +106,91 @@ def metered():
 
 # ---------------------------------------------------------------- free: only the lookups
 
-def look_up(question: str) -> dict:
-    """What the app gathers before any AI is asked (agent.run's round 0), with keyword search only."""
+def _gathered(question: str, before: list) -> tuple:
+    """(answer without AI or None, what the writer would be given): the newer way (lookups.py), all of agent.run with a writer that writes nothing."""
+    shown = []
+
+    def write(rt, _question, _convo, pack, *_a, **_k):
+        shown.append(pack)
+        rt.missing = ""
+        return {"answer": "", "sources": []}
+    writer, agent._write = agent._write, write
+    try:
+        out = agent.run(world.USER, question, before)
+    finally:
+        agent._write = writer
+    return (None if shown else out), "\n\n".join(shown)
+
+
+def look_up(question: str, before: list = ()) -> dict:
+    """What the app gathers before any AI is asked, with keyword search only."""
     with metered() as spent:
-        rt = agent._Run(world.USER, world.db.get_people(world.USER), question)
-        quick = agent.quick_answers.answer(world.USER, question)
+        if agent.lookups.enabled():
+            quick, evidence = _gathered(question, before)
+        else:
+            rt = agent._Run(world.USER, world.db.get_people(world.USER), question)
+            quick = agent.quick_answers.answer(world.USER, question)
+            evidence = "" if quick else "\n\n".join(agent._brief(n, rt.call(n, a)) for n, a in agent._obvious_calls(
+                question, rt.known, agent._meant(world.USER, question, rt.known)))[:agent.BRIEF_CHARS]
         for source in (quick or {}).get("sources", []):
             spent["seen"].add(source["ref"])
-        evidence = [] if quick else [agent._brief(n, rt.call(n, a)) for n, a in agent._obvious_calls(
-            question, rt.known, agent._meant(world.USER, question, rt.known))]
-    return {**spent, "quick": bool(quick), "evidence_tokens": min(sum(map(len, evidence)), agent.BRIEF_CHARS) // 4}
+    return {**spent, "quick": bool(quick), "evidence_tokens": len(evidence) // 4, "shown": evidence + ((quick or {}).get("answer") or "")}
 
 
-def offline(questions: list, refs: dict) -> list:
+@contextlib.contextmanager
+def picking(first: list):
+    """The first try uses these picks: no model is asked."""
+    ready, choose = picker.ready, picker.choose
+    picker.ready, picker.choose = (lambda: True), (lambda *_a, **_k: [picker.Pick(*p) for p in first])
+    try:
+        yield
+    finally:
+        picker.ready, picker.choose = ready, choose
+
+
+def record_picks(questions: list, pause: float = 2.2) -> None:
+    """Asks the real model for the first pick of every question that code can't answer alone, and keeps it. Carries on where it stopped."""
+    path = HERE / "picks.json"
+    kept = json.loads(path.read_text()) if path.exists() else {}
+    choose, spent = picker.choose, []
+
+    def ask_once(*a, **k):
+        if not picks:
+            time.sleep(pause)
+            for _ in range(6):                     # refused in a busy moment: wait and ask again
+                if got := choose(*a, **k):
+                    picks.extend(got)
+                    break
+                agent.llm_chain.nvidia_client._cooling.clear()
+                time.sleep(4)
+        return picks
+    for q in questions:
+        if q["id"] in kept:
+            continue
+        picks: list = []
+        picker.choose = ask_once
+        try:
+            with metered() as cost:
+                _gathered(q["ask"], q.get("before") or [])
+        finally:
+            picker.choose = choose
+        if picks:
+            kept[q["id"]] = [list(p) for p in picks]
+            spent.append(cost["tokens"])
+            path.write_text("{\n" + ",\n".join(f" {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}" for k, v in kept.items()) + "\n}\n")
+            print(f"{q['id']:<11} {q['ask'][:60]:<60} -> {'; '.join(p.said() for p in picks)}", flush=True)
+    print(f"{len(spent)} asked, {statistics.mean(spent) if spent else 0:.0f} tokens each")
+
+
+def offline(questions: list, refs: dict, picks: dict = None) -> list:
     rows = []
     for q in questions:
         if q.get("not_found"):
             continue
-        got = look_up(q["ask"])
+        with picking(picks[q["id"]]) if picks and q["id"] in picks else contextlib.nullcontext():
+            got = look_up(q["ask"], q.get("before") or [])
         rows.append({"id": q["id"], "group": q["group"], "ask": q["ask"], "source": found_all(q, got["seen"], refs),
+                     "held": all(says(got["shown"], w) for w in q["say"] if not re.search(r"^(?:yes|nothing)\b", w)),
                      "evidence_tokens": got["evidence_tokens"], "quick": got["quick"], "seconds": got["seconds"]})
     return rows
 
@@ -130,7 +199,7 @@ def offline(questions: list, refs: dict) -> list:
 
 def ask(q: dict, refs: dict) -> dict:
     with metered() as spent:
-        out = agent.run(world.USER, q["ask"], [])
+        out = agent.run(world.USER, q["ask"], q.get("before") or [])
     wrong = check_answer(q, out["answer"])
     seen = spent.pop("seen") | {s["ref"] for s in out.get("sources") or []}
     return {"id": q["id"], "group": q["group"], "ask": q["ask"], "right": not wrong, "wrong": wrong, "answer": out["answer"],
@@ -174,10 +243,16 @@ def check_note(case: dict, extracted: dict) -> list:
 
 def read_note(case: dict) -> dict:
     import extraction
+    import gate
+    import note_reader
 
-    spaces = [i["name"] for i in world.db.get_initiatives(world.USER)]
+    spaces, lists = [i["name"] for i in world.db.get_initiatives(world.USER)], ["Movies", "Books", "Groceries"]
     with metered() as spent:
-        extracted = extraction.extract_info(case["text"], initiative_names=spaces, list_names=["Movies", "Books", "Groceries"])
+        if gate.new_flow():     # as api/routers/capture.py does it
+            look = gate.look(case["text"], spaces, world.db.get_people(world.USER), lists, note=True)
+            extracted = extraction.quick_extract(case["text"], lists) or note_reader.read(world.USER, case["text"], spaces, lists, look=look)[0]
+        else:
+            extracted = extraction.extract_info(case["text"], initiative_names=spaces, list_names=lists)
     wrong = check_note(case, extracted)
     spent.pop("seen")
     return {"id": case["id"], "group": "reading notes", "ask": case["text"], "right": not wrong, "wrong": wrong, "source": None, **spent}
@@ -206,10 +281,10 @@ def report(rows: list, live: bool) -> str:
                       f"At most one AI call: {share([{'one': r['calls'] <= 1} for r in questions], 'one')} of questions. "
                       f"Models: {', '.join(sorted({m for r in rows for m in r['models'] if m}))}."]
     else:
-        lines = ["| Group | Right source among the first lookups | Answered with no AI | Evidence, in tokens (about) |", "|---|---|---|---|"]
+        lines = ["| Group | Right source among the first lookups | Answer in what the writer is given | Answered with no AI | Evidence, in tokens (about) |", "|---|---|---|---|---|"]
         for name, rs in [*groups.items(), ("**All**", rows)]:
-            lines.append(f"| {name} | {share(rs, 'source')} | {share(rs, 'quick')} | {statistics.mean(r['evidence_tokens'] for r in rs):,.0f} |")
-    bad = [r for r in rows if r.get("right") is False or (not live and not r["source"])]
+            lines.append(f"| {name} | {share(rs, 'source')} | {share(rs, 'held')} | {share(rs, 'quick')} | {statistics.mean(r['evidence_tokens'] for r in rs):,.0f} |")
+    bad = [r for r in rows if r.get("right") is False or (not live and not (r["source"] and r["held"]))]
     if bad:
         lines += ["", "Missed:"] + [f"- `{r['id']}` {r['ask']}" + (f" -> {'; '.join(r['wrong'])}" if r.get("wrong") else "") for r in bad]
     return "\n".join(lines)
@@ -229,6 +304,8 @@ def _load_keys(env_file: str) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--live", action="store_true", help="ask the real models (uses the shared daily allowance)")
+    p.add_argument("--pick", action="store_true", help="ask the real model which tools it would use, and keep that")
+    p.add_argument("--picks", action="store_true", help="free: look up with the tools kept by --pick")
     p.add_argument("--only", default="", help="groups, comma-separated (for example: hinglish,family,notes)")
     p.add_argument("--ids", default="", help="only these, comma-separated (note-15,todo-06): to check a fix quickly")
     p.add_argument("--limit", type=int, default=0, help="at most this many new questions in this run")
@@ -243,7 +320,7 @@ def main() -> None:
     if args.ids:
         ids = set(args.ids.split(","))
         questions, notes = [q for q in questions if q["id"] in ids], [n for n in notes if n["id"] in ids]
-    if args.live:
+    if args.live or args.pick:
         _load_keys(args.env)
     else:
         for key in AI_KEYS:
@@ -252,8 +329,11 @@ def main() -> None:
     with contextlib.redirect_stdout(io.StringIO()):
         world.index()
 
+    if args.pick:
+        record_picks(questions)
+        return
     if not args.live:
-        print(report(offline(questions, refs), live=False))
+        print(report(offline(questions, refs, json.loads((HERE / "picks.json").read_text()) if args.picks else None), live=False))
         return
 
     path = HERE / "results" / f"{args.name}.json"

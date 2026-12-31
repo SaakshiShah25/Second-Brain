@@ -34,6 +34,7 @@ verifies it against Supabase Auth - it is never client-supplied.
 """
 
 import os
+import re
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -293,6 +294,26 @@ def _part_closed(user_id: str) -> set:
     message = lambda r: r.get("source_id") or (r.get("extracted_facts") or {}).get("batch") or r["id"]      # noqa: E731
     closed = {message(r) for r in rows if not p.allows(r.get("initiative_id"))}
     return {r["id"] for r in rows if message(r) in closed}
+
+
+def get_saved_from(user_id: str, note_ids) -> dict:
+    """{note id: every line saved from the same message}: the notes that point at it, and the to-dos of all of them. What is in the
+    search index only once is worked out from this (search_index.py)."""
+    if not note_ids:
+        return {}
+    said: dict = {i: [] for i in note_ids}
+    first = {i: i for i in note_ids}
+    if source_links_supported():
+        query = lambda: _db().table("interaction").select("id, source_id, summary, decisions, concerns").eq("user_id", user_id)      # noqa: E731
+        ids = sorted(said)
+        for r in _decrypt_rows("interaction", [r for n in range(0, len(ids), 150) for r in query().in_("source_id", ids[n:n + 150]).execute().data]):
+            first[r["id"]] = r["source_id"]
+            said[r["source_id"]] += [r.get("summary") or "", *(r.get("decisions") or []), *(r.get("concerns") or [])]
+    ids = sorted(first)
+    tasks = lambda: _db().table("task").select("id, interaction_id, description, detail").eq("user_id", user_id)      # noqa: E731
+    for r in _decrypt_rows("task", [r for n in range(0, len(ids), 150) for r in tasks().in_("interaction_id", ids[n:n + 150]).execute().data]):
+        said[first[r["interaction_id"]]] += [r.get("description") or "", r.get("detail") or ""]
+    return said
 
 
 def _own_part(user_id: str, notes: list) -> list:
@@ -1330,6 +1351,11 @@ def delete_search_chunks(user_id: str, kind: str, entity_ids: list) -> None:
             .in_("entity_id", list(entity_ids)).execute()
 
 
+def has_search_chunks(user_id: str) -> bool:
+    """Whether anything is saved that a question could be answered from."""
+    return bool(_db().table("search_chunk").select("id").eq("user_id", user_id).limit(1).execute().data)
+
+
 def get_search_chunk_keys(user_id: str) -> list:
     return _every(lambda: _db().table("search_chunk").select("kind, entity_id").eq("user_id", user_id))
 
@@ -1361,7 +1387,7 @@ def get_search_chunks(user_id: str, kinds=None, initiative_id=None,
         closed = _part_closed(user_id)
         for r in rows:
             if r["kind"] == "note" and r["entity_id"] in closed:
-                r["text"] = "\n".join(x for x in (r.get("text") or "").split("\nWhat was said: ")[0].split("\n") if not x.startswith("People: "))
+                r["text"] = "\n".join(x for x in re.split(r"\n(?:What was said|Also said): ", r.get("text") or "")[0].split("\n") if not x.startswith("People: "))
                 r["person_ids"] = []
     return rows
 

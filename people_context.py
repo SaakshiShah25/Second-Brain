@@ -30,6 +30,7 @@ import re
 from datetime import date, timedelta
 from typing import Optional
 
+import date_utils
 import db
 import fact_rules
 import people
@@ -257,6 +258,12 @@ def _dates(profile: dict, today: str, horizon: Optional[str]) -> list:
     return rows[:DATES_CAP]
 
 
+def yearly(d: dict) -> str:
+    """A birthday or anniversary for an AI. Given only the date it next falls on, a model once worked out an age from that year."""
+    day = date.fromisoformat(str(d["date"])[:10])
+    return f"{d['description']}: every year on {day.day} {day:%B}, next on {day.isoformat()} (not the year it began: no age can be told from it)"
+
+
 def _ranked_note_ids(user_id: str, question: str, person_id: int, allowed: set) -> list:
     """This person's notes, best match for the question first (the search index, filtered to their notes)."""
     try:
@@ -313,7 +320,7 @@ def build(user_id: str, question: str, person_id: int, today: Optional[date] = N
     profile = people.profile(user_id, person_id)
     if not profile:
         return None
-    today = today or date.today()
+    today = today or date_utils.users_today()
     iso = today.isoformat()
     topic_set = topics(question)
     past = wants_history(question)
@@ -388,7 +395,7 @@ def as_text(pack: dict) -> str:
         lines.append("Earlier, no longer true: " + "; ".join(
             f"{f['text']}" + (f" (until {f['until']})" if f.get("until") else "") for f in pack["history"]))
     if pack["dates"]:
-        lines.append("Key dates: " + "; ".join(f"{d['description']} ({d['date']})" for d in pack["dates"]))
+        lines.append("Key dates: " + "; ".join(yearly(d) for d in pack["dates"]))
     if pack["todos"]:
         lines.append("Open to-dos involving them: " + "; ".join(
             t["description"] + (f" (due {t['due']}{', overdue' if t['overdue'] else ''})" if t["due"] else "")
