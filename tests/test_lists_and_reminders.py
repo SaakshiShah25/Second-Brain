@@ -87,7 +87,7 @@ def _capture_db(saved):
         saved["tasks"].append((interaction_id, description, kw))
         return 100 + len(saved["tasks"])
 
-    return types.SimpleNamespace(
+    return types.SimpleNamespace(links_supported=lambda: False,
         create_interaction=lambda u, **kw: saved.update(interaction=kw) or 7,
         create_task=create_task, create_list=create_list,
         get_list_by_name=lambda u, name: lists.get(name.lower()),
@@ -221,7 +221,7 @@ def test_an_item_added_by_hand_belongs_to_the_category_it_was_added_under():
     import api.routers.tasks as tr
     from api.schemas import TaskCreate
     made = []
-    tr.db = types.SimpleNamespace(
+    tr.db = types.SimpleNamespace(links_supported=lambda: False,
         get_list=lambda u, i: {"id": i},
         get_initiative=lambda u, i: {"id": i} if i == 2 else None,
         create_task=lambda u, interaction_id, text, **kw: made.append((interaction_id, text, kw)) or 55,

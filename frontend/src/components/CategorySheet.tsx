@@ -6,6 +6,7 @@ import CategoryBubbles from './CategoryBubbles'
 import ConfirmDialog from './ConfirmDialog'
 import Sheet from './Sheet'
 import { Input } from './fields'
+import { sayError } from '../lib/plainWords'
 
 // "Which space?" as a bottom sheet of bubbles, with a way to make a new one on the spot. `onPick(null)` means
 // Others (no space). Used to change where a logged note went and to move a task.
@@ -17,7 +18,8 @@ export default function CategorySheet({
 }: {
   title: string
   currentId: number | null
-  onPick: (id: number | null) => Promise<void> | void
+  // The name too: a space made here a moment ago isn't in anybody's list of spaces yet.
+  onPick: (id: number | null, name: string | null) => Promise<void> | void
   onClose: () => void
 }) {
   const { data: initiatives = [] } = useInitiatives()
@@ -35,7 +37,7 @@ export default function CategorySheet({
     setBusy(true)
     setError('')
     try {
-      await onPick(id)
+      await onPick(id, initiatives.find((i) => i.id === id)?.name ?? null)
       onClose()
     } catch {
       setError("Couldn't change that - please try again.")
@@ -50,10 +52,10 @@ export default function CategorySheet({
     setError('')
     try {
       const made = await createInitiative.mutateAsync({ name: clean })
-      await onPick(made.id)
+      await onPick(made.id, made.name)
       onClose()
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : "Couldn't create that space.")
+      setError(sayError(e, "Couldn't create that space."))
       setBusy(false)
     }
   }

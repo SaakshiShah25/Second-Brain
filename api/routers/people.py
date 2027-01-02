@@ -14,6 +14,7 @@ import llm_budget
 import meetings
 import moderation
 import people
+import quick_answers
 import people_brief
 import privacy
 import search_index
@@ -25,7 +26,7 @@ from api.schemas import (PendingAnswer, PersonAsk, PersonCreate, PersonFactCreat
 
 router = APIRouter()
 
-NOT_SET_UP = "People needs a database update first - run scripts/migration_52_people.sql in Supabase."
+NOT_SET_UP = "People isn't available yet."
 
 
 def _ready() -> None:
@@ -52,7 +53,9 @@ def _name(raw: str) -> str:
 def list_people(user_id: str = Depends(get_current_user_id)):
     if not db.people_supported():
         return {"supported": False, "people": [], "pending": []}
-    return {"supported": True, "people": people.overview(user_id), "pending": people.pending(user_id)}
+    coming = people_brief.next_up(user_id)
+    return {"supported": True, "people": [{**p, "next": coming.get(p["id"])} for p in people.overview(user_id)],
+            "pending": people.pending(user_id)}
 
 
 @router.post("")
@@ -128,14 +131,17 @@ def _busy() -> HTTPException:
 def brief(person_id: int, user_id: str = Depends(get_current_user_id)):
     """"Before you meet": a short summary and a few points, from what is saved. One model call, counted as one question;
     asking again while nothing has changed, or for someone with nothing saved, costs none."""
-    _person(user_id, person_id)
+    _ready()
     try:
         with privacy.for_ai(user_id):
-            return people_brief.brief(user_id, person_id, before_model=_charge(user_id))
+            said = people_brief.brief(user_id, person_id, before_model=_charge(user_id))
     except RateLimitError:
         raise _busy()
     except ValueError:
         raise HTTPException(502, "Couldn't write the summary just now - please try again.")
+    if not said:
+        raise HTTPException(404, "That person no longer exists.")
+    return said
 
 
 @router.post("/{person_id}/ask")
@@ -144,6 +150,8 @@ def ask_about(person_id: int, body: PersonAsk, user_id: str = Depends(get_curren
     question in chat."""
     _person(user_id, person_id)
     question = " ".join(body.question.split())
+    if quick := quick_answers.about_one(user_id, _person(user_id, person_id), question):      # a saved fact: no AI, nothing counted
+        return {"answered": True, **quick}
     ask_router._require(user_id)
     checked = moderation.check(question)
     if not checked["safe"]:
@@ -191,7 +199,13 @@ def add_fact(person_id: int, body: PersonFactCreate, user_id: str = Depends(get_
     value = " ".join(body.text.split())
     if not value:
         raise HTTPException(400, "Write something to remember.")
-    fact_id = db.add_fact(user_id, person_id, "other", value, observed_on=date.today().isoformat())
+    today = date.today().isoformat()
+    kind, said = people.typed_fact(value)
+    if kind == "other":
+        fact_id = db.add_fact(user_id, person_id, "other", value, observed_on=today)
+    else:                            # "Lives in Bangalore": the city they have now, so the one before moves to Earlier
+        added = people.remember(user_id, person_id, [{"type": kind, "value": said, "about": "self"}], None, today)
+        fact_id = added[0]["id"] if added else None
     search_index.enqueue(user_id, "person", [person_id])
     return {"id": fact_id}
 

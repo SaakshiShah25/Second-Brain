@@ -32,6 +32,13 @@ def test_every_called_module_function_exists():
     assert not missing, "called but not defined:\n  " + "\n  ".join(sorted(missing))
 
 
+def test_only_the_payment_webhook_is_left_out_of_the_apps_description():
+    """The tests that call every route (test_sharing.py, test_privacy.py) take them from that description (conftest.every_route)."""
+    hidden = [f"{f}: {line.strip()}" for f in sorted(os.listdir(os.path.join(ROOT, "api", "routers"))) if f.endswith(".py")
+              for line in open(os.path.join(ROOT, "api", "routers", f), encoding="utf-8") if "include_in_schema" in line]
+    assert hidden == ['billing.py: @router.post("/webhook", include_in_schema=False)']
+
+
 if __name__ == "__main__":
     test_every_called_module_function_exists()
     print("ok")

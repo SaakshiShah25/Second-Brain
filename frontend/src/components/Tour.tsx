@@ -60,22 +60,22 @@ const STEPS: Step[] = [
   },
   {
     icon: CalendarCheck,
-    title: 'What needs you',
-    description: 'The top of Home shows a few cards: what is due, a birthday coming up, or an idea you had forgotten, each with the reason. “All to-dos” has the rest — today, upcoming and anytime.',
+    title: 'My today',
+    description: 'Tap “My today” at the top of Home for your day on one page: what is next, what is overdue and what can wait. Calendar shows the other days, and you can add to any of them.',
     path: '/',
     demo: 'today',
   },
   {
     icon: LayoutGrid,
     title: 'Spaces',
-    description: 'Your own spaces — Job, Fitness, Personal, anything. Each one is a board of cards: to-dos, lists, notes, a habit, a tracker for Dad’s BP. Describe a card to add it, and ask or add from the box inside the space.',
+    description: 'Your own spaces — Job, Fitness, Personal, anything. Each one is a single page of cards: to-dos, lists, notes, a habit, a tracker for Dad’s BP. Describe a card to add it, and ask or add from the box inside the space.',
     path: '/notes',
     demo: 'spaces',
   },
   {
     icon: SettingsIcon,
     title: 'You',
-    description: 'Everything it remembers, to change or forget, and your people. Settings is here too: reminders, app lock, theme, Help & FAQ and this tour again.',
+    description: 'My memory, my people, my meetings, my documents: everything that is yours. Settings is here too: reminders, app lock, theme, Help and this tour again.',
     path: '/you',
     demo: 'settings',
   },
@@ -155,7 +155,7 @@ export default function Tour({ onDone }: TourProps) {
         <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand-ink">
           <Icon size={20} strokeWidth={1.8} />
         </span>
-        <h3 className="font-display tracking-[-0.025em] text-xl font-semibold">{current.title}</h3>
+        <h3 className="font-display tracking-[-0.025em] text-[1.125rem] font-semibold">{current.title}</h3>
       </div>
       {current.demo && <TourDemo key={`demo-${step}`} kind={current.demo} />}
       <p className="mb-4 text-[0.9375rem] leading-relaxed text-text-muted">{current.description}</p>

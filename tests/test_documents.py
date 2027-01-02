@@ -84,6 +84,30 @@ def test_missing_and_expired_are_said(ready):
     assert found["answer"] == "Here is 1 of 2. Passport has expired. I don't have PAN card yet."
 
 
+@pytest.mark.parametrize("words, title, kind", [
+    ("sem2 marksheet", "Sem 2 marksheet", "marksheet"), ("my Sem 4 mark sheet", "Sem 4 mark sheet", "marksheet"), ("marksheet of 10th class", "Marksheet of 10th class", "marksheet"),
+    ("B.Tech degree certificate", "B.Tech degree certificate", "degree"), ("HDFC bank statement Jul 2026", "HDFC bank statement Jul 2026", "bank"),
+    ("my marksheet", "Marksheet", "marksheet"), ("this is the scanned copy of my passport", "Passport", "passport"), ("mummy ka pan card", "PAN card", "pan"),
+    ("Mom's old US visa", "Old US visa", "visa"), ("passport expires 4 March 2031", "Passport", "passport"), ("PAN card ABCDE1234F for tax", "PAN card ••••234F for tax", "pan"),
+])
+def test_it_is_called_what_the_person_called_it(ready, words, title, kind):
+    doc = add(words)
+    assert (doc["title"], doc["doc_type"]) == (title, kind)
+
+
+def test_two_of_a_kind_can_be_told_apart(ready):
+    two, four = add("sem2 marksheet"), add("sem4 marksheet")
+    assert (two["category"], two["owner"]) == ("Education", "Me")
+    for text, best in (("sem 2 marksheet", two), ("my sem4 marksheet", four), ("marksheet of sem 2", two), ("semester 4 marksheet", four)):
+        found = documents.request(U, text)["groups"]
+        assert [g["best"] for g in found] == [best["id"]] and len(found[0]["matches"]) == 1, text
+    both = documents.request(U, "sem 2 and sem 4 marksheet")["groups"]
+    assert [g["best"] for g in both] == [two["id"], four["id"]]
+    assert {m["id"] for m in documents.request(U, "my marksheets")["groups"][0]["matches"]} == {two["id"], four["id"]}
+    assert add("sem 6", "marksheet.pdf")["title"] == "Sem 6 marksheet"                         # the file's name says what it is
+    assert documents.update(U, add("degree"), {"title": "Sem 1 marksheet"})["doc_type"] == "marksheet"
+
+
 def test_a_locked_file_goes_to_no_ai_and_is_unreadable_in_storage(ready, monkeypatch):
     indexed = []
     monkeypatch.setattr(search_index, "enqueue", lambda *a, **k: indexed.append(a))

@@ -5,13 +5,14 @@ import { useEditTask, type ItemEdit } from '../api/tasks'
 import type { Task } from '../api/types'
 import { useConnection } from '../lib/connection'
 import { datedLabel, timeLabel } from '../lib/dates'
-import { DEFAULT_ALL_DAY_HOUR, EARLY_ALL_DAY, minutesLabel, momentLabel, reminderComing, reminderMoment, shiftDays, todayIso } from '../lib/dueReminder'
+import { DEFAULT_ALL_DAY_HOUR, dueChange, EARLY_ALL_DAY, minutesLabel, momentLabel, reminderComing, reminderMoment, shiftDays, todayIso } from '../lib/dueReminder'
 import { deviceTimeZone } from '../lib/push'
 import Button from './Button'
 import { Toggle } from './ListGroup'
 import Sheet from './Sheet'
 import SheetStatusClose from './SheetStatusClose'
 import { Input } from './fields'
+import { sayError } from '../lib/plainWords'
 
 // Due and reminder, in one place, the way a calendar does it. A reminder needs no due date; when there is one it comes BEFORE it:
 //   1. When is it due?  a date (quick buttons for today / tomorrow / next week) and, if you want, a time.
@@ -52,7 +53,7 @@ export default function DueReminderSheet({ task, onClose }: { task: Task; onClos
   const { offline, unreachable } = useConnection()
   const emailZone = useEmailChoice()
   // Not for what repeats every few hours, and not for one given to somebody else: the reminder is theirs.
-  const canEmail = !!settings?.email && !offline && !unreachable && !task.assignee && !/^hours:/.test(task.repeat ?? '') && (reminderComing(task) || !!task.remind_email)
+  const canEmail = !!settings?.email && settings.email.sends !== false && !offline && !unreachable && !task.assignee && !/^hours:/.test(task.repeat ?? '') && (reminderComing(task) || !!task.remind_email)
   async function toggleEmail() {
     if (task.remind_email) return save({ remind_email: false })
     if (settings?.email?.timezone !== deviceTimeZone()) await emailZone.mutateAsync({ timezone: deviceTimeZone() }).catch(() => {}) // so it comes by the clock here
@@ -116,25 +117,10 @@ export default function DueReminderSheet({ task, onClose }: { task: Task; onClos
     { label: 'Tomorrow', date: shiftDays(today, 1) },
     { label: 'Next week', date: shiftDays(today, 7) },
   ]
-  // Changing when it is due can leave an existing reminder after the new due moment: it is then cleared, and says so.
   function afterDueChange(next: { due_date: string | null; due_time: string | null }): ItemEdit {
-    if (!next.due_date) {
-      // "Before the due time" has nothing to count from without a date; a reminder on its own day and time still stands.
-      if (hasBefore) setNote('The "before it is due" reminder was removed with the due date.')
-      return { ...next, ...(hasBefore ? { remind_before: null } : {}) }
-    }
-    if (task.remind_on && !hasBefore) {
-      const [y, m, d] = next.due_date.split('-').map(Number)
-      const [h, min] = (next.due_time ?? '23:59').split(':').map(Number)
-      const newDue = new Date(y, m - 1, d, h, min)
-      const at = reminderMoment({ ...task, remind_on: task.remind_on, remind_time: task.remind_time })
-      if (at && at.getTime() >= newDue.getTime()) {
-        setNote('The reminder was removed because it would now come after the due date.')
-        return { ...next, ...NONE }
-      }
-    }
-    setNote('')
-    return next
+    const { fields, note: said } = dueChange(task, next)
+    setNote(said)
+    return fields
   }
   const setDue = (date: string | null) => save(afterDueChange({ due_date: date, due_time: date ? task.due_time ?? null : null }))
 
@@ -318,7 +304,7 @@ export default function DueReminderSheet({ task, onClose }: { task: Task; onClos
       </div>
 
       {note && <p className="mb-3 text-[0.8125rem] text-text-muted">{note}</p>}
-      {edit.isError && <p className="mb-3 text-[0.8125rem] text-danger">{edit.error instanceof Error ? edit.error.message : "Couldn't save that - please try again."}</p>}
+      {edit.isError && <p className="mb-3 text-[0.8125rem] text-danger">{sayError(edit.error, "Couldn't save that - please try again.")}</p>}
     </Sheet>
   )
 }

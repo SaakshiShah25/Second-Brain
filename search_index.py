@@ -25,7 +25,9 @@ Read side ("search")
 
 
 import math
+import os
 import queue
+import re
 import threading
 from collections import Counter
 from datetime import datetime, timezone
@@ -34,6 +36,7 @@ from typing import Optional
 import db
 import embeddings
 import observability
+import text_utils
 import wording
 
 KINDS = ("note", "task", "person", "document")
@@ -51,9 +54,33 @@ def _who(involved: list) -> str:
     return _join("People", [p["name"] for p in involved or []])
 
 
-def _note_chunk(n: dict, involved: list = None) -> dict:
+def _clean() -> bool:
+    return os.environ.get("CLEAN_CHUNKS", "on").strip().lower() != "off"
+
+
+def _also_said(raw_text: str, lines: list) -> str:
+    """The sentences of a message that nothing saved from it already says. A chunk then holds each thing once and its own subject only,
+    and still nothing the person wrote is out of reach."""
+    said = "\n".join(str(x) for x in lines if x)
+    have, plain = text_utils.content_stems(said), said.replace(",", "")
+    left = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", raw_text or ""):
+        words = text_utils.content_stems(sentence)
+        numbers = re.findall(r"\d+", sentence.replace(",", ""))
+        if (words or numbers) and (len(words & have) < 0.8 * len(words) or any(x not in plain for x in numbers)):
+            left.append(sentence.strip())
+    return " ".join(left)[:2500]
+
+
+def _note_chunk(n: dict, involved: list = None, saved_from: list = None) -> dict:
+    """`saved_from`: what else was saved from the same message (db.get_saved_from)."""
     initiative = (n.get("initiative") or {}).get("name")
     title = f"Note · {n.get('date') or 'undated'}" + (f" · {initiative}" if initiative else "")
+    if _clean():
+        also = _also_said(n.get("raw_text"), [n.get("summary"), *(n.get("decisions") or []), *(n.get("concerns") or []), *(saved_from or [])])
+        words = f"Also said: {also}" if also else ""
+    else:
+        words = f"What was said: {(n.get('raw_text') or '')[:2500]}"
     text = "\n".join(p for p in [
         title,
         f"Written by {n['added_by_name']}, not by you" if n.get("added_by_name") else "",
@@ -63,7 +90,7 @@ def _note_chunk(n: dict, involved: list = None) -> dict:
         _join("Decisions", n.get("decisions")),
         _join("Concerns", n.get("concerns")),
         _join("Topics", n.get("topics")),
-        f"What was said: {(n.get('raw_text') or '')[:2500]}",
+        words,
     ] if p)
     return {"kind": "note", "entity_id": n["id"], "title": title, "text": text, "item_date": n.get("date"),
             "person_ids": [p["id"] for p in involved or []], "initiative_id": n.get("initiative_id"), "meta": {}}
@@ -168,8 +195,9 @@ def _chunks(user_id: str, wanted: Optional[dict] = None) -> list:
     chunks = []
     known, note_people, task_people = _people_links(user_id, wanted)
     if want("note"):
-        chunks += [_note_chunk(n, note_people.get(n["id"]))
-                   for n in db.get_all_interactions_with_context(user_id, ids=ids("note"))]
+        notes = db.get_all_interactions_with_context(user_id, ids=ids("note"))
+        saved = db.get_saved_from(user_id, [n["id"] for n in notes if n.get("raw_text")]) if _clean() else {}
+        chunks += [_note_chunk(n, note_people.get(n["id"]), saved.get(n["id"])) for n in notes]
     if want("task"):
         chunks += [_task_chunk(t, task_people.get(t["id"]))
                    for t in db.get_all_tasks_with_context(user_id, ids=ids("task"))]
@@ -191,7 +219,7 @@ def _write(user_id: str, chunks: list) -> bool:
     if not chunks:
         return True
     private = [bool(c.pop("private", False)) for c in chunks]
-    made = iter(embeddings.compute_embeddings([c["text"] for c, p in zip(chunks, private) if not p]))
+    made = iter(embeddings.compute_embeddings([c["text"] for c, p in zip(chunks, private) if not p], user_id=user_id))
     vectors = [None if p else next(made) for p in private]
     now = datetime.now(timezone.utc).isoformat()
     for c, v in zip(chunks, vectors):
@@ -326,7 +354,7 @@ def _worker() -> None:
 # ---------------------------------------------------------------- search
 
 def _bm25(query: str, rows: list, k1: float = 1.2, b: float = 0.75) -> dict:
-    """Keyword scores. Each word of the question also counts, a little less, as its other words ("paise" for rupees) and - only
+    """Keyword scores. Each word of the question also counts, a little less, as its other words ("paise" for rupees), with another ending ("coming" for come) and - only
     when nobody ever wrote it - as the word it was probably meant to be ("pasword")."""
     asked = list(dict.fromkeys(w for w in wording.words(query) if w not in wording.SMALL)) or wording.words(query)
     if not asked or not rows:
@@ -335,13 +363,15 @@ def _bm25(query: str, rows: list, k1: float = 1.2, b: float = 0.75) -> dict:
     avg = sum(sum(d.values()) for d in docs) / len(docs) or 1
     df = Counter(t for d in docs for t in d)
     meaning: dict = {}
+    endings: dict = {}
     for t in df:
         meaning.setdefault(wording.canonical(t), []).append(t)
+        endings.setdefault(wording.stem(t), []).append(t)
     n = len(docs)
     concepts = []                       # for each word asked: {word in the notes: how much it counts}
     for w in asked:
         group = wording.canonical(w)
-        same = {t: 0.8 for t in meaning.get(group, [])}
+        same = {**{t: 0.7 for t in endings.get(wording.stem(w), [])}, **{t: 0.8 for t in meaning.get(group, [])}}
         if w in df:
             same[w] = 1.0
         if not same:
@@ -365,11 +395,16 @@ def _bm25(query: str, rows: list, k1: float = 1.2, b: float = 0.75) -> dict:
     return scores
 
 
+NEAR = 0.28       # below it even the closest chunk was about something else (measured with Cohere, 2026-12-29; above it, right and wrong overlap)
+
+
 def search(user_id: str, query: str, kinds=None, initiative_id: Optional[int] = None,
            date_from: Optional[str] = None, date_to: Optional[str] = None, k: int = 8,
-           person_id: Optional[int] = None) -> list:
+           person_id: Optional[int] = None, liked=None, rerank: bool = True) -> list:
     """Best `k` chunks for `query` under the filters, best first:
-    [{kind, entity_id, title, text, item_date, meta, score}]."""
+    [{kind, entity_id, title, text, item_date, meta, score}]. `liked(row)` -> 0, 1, 2: how well a chunk fits what the question says
+    besides its words (lookups.liked); it moves a chunk up, as much as being first in one of the two searches. "near" is True on the
+    two closest by meaning, unless even those are far off."""
     kinds = [x for x in (kinds or KINDS) if x in KINDS] or list(KINDS)
     filters = dict(kinds=kinds, initiative_id=initiative_id, date_from=date_from, date_to=date_to)
     if person_id is not None:
@@ -380,10 +415,13 @@ def search(user_id: str, query: str, kinds=None, initiative_id: Optional[int] = 
     by_id = {r["id"]: r for r in rows}
 
     rank_lists = []
+    near: set = set()
     q_vec = embeddings.compute_embedding(query, input_type="search_query")
     if q_vec:
         hits = db.match_search_chunks(user_id, q_vec, k=40, **filters)
-        rank_lists.append([h["id"] for h in hits if h["id"] in by_id])
+        hits = [h for h in hits if h["id"] in by_id]
+        rank_lists.append([h["id"] for h in hits])
+        near = {h["id"] for h in hits[:2] if (h.get("similarity") or 0) >= NEAR}
     kw = _bm25(query, rows)
     rank_lists.append([i for i, _ in sorted(kw.items(), key=lambda kv: kv[1], reverse=True)[:40]])
 
@@ -393,11 +431,14 @@ def search(user_id: str, query: str, kinds=None, initiative_id: Optional[int] = 
             fused[cid] = fused.get(cid, 0.0) + 1.0 / (60 + pos)
     if not fused:
         return []
+    if liked:
+        for cid in fused:
+            fused[cid] += liked(by_id[cid]) / 60
     candidates = [by_id[c] for c, _ in sorted(fused.items(), key=lambda kv: kv[1], reverse=True)[:25]]
 
-    order = embeddings.rerank(query, [c["text"][:1500] for c in candidates], top_n=min(k, len(candidates)))
+    order = embeddings.rerank(query, [c["text"][:1500] for c in candidates], top_n=min(k, len(candidates))) if rerank else None
     if order:
         picked = [(candidates[i], score) for i, score in order]
     else:
         picked = [(c, fused[c["id"]]) for c in candidates[:k]]
-    return [{**c, "score": round(score, 3)} for c, score in picked]
+    return [{**c, "score": round(score, 3), "near": c["id"] in near} for c, score in picked]

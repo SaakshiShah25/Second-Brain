@@ -1,6 +1,6 @@
 import type { Repeat, Task } from '../api/types'
-import { dueLabel, isoLocal, timeLabel } from './dates'
-import { taskInitiativeId } from './taskOptions'
+import { dueLabel, isoLocal, timeLabel } from './dates.ts'
+import { taskInitiativeId } from './taskOptions.ts'
 
 export const REPEAT_OPTIONS: { value: Repeat; label: string }[] = [
   { value: 'daily', label: 'Every day' },

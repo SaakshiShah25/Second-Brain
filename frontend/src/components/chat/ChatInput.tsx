@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, AtSign, AudioLines, FilePlus2, Loader2, MapPin, Mic, MicOff, Pause, Play, Plus, Sparkles, Square, Trash2 } from 'lucide-react'
+import { ArrowUp, AtSign, Loader2, MapPin, Mic, MicOff, Pause, Play, Plus, Sparkles, Square, Trash2, X } from 'lucide-react'
 import CategoryBubbles from '../CategoryBubbles'
 import VoiceAlert from './VoiceAlert'
 import type { VoiceProblem } from '../../lib/useVoiceInput'
@@ -22,6 +22,9 @@ interface ChatInputProps {
   onChange: (value: string) => void
   onSend: () => void
   placeholder: string
+  // An example shown in the empty box (a starter on Home). Typing replaces it; a tap, a swipe along it or Tab puts it in to be sent.
+  example?: string | null
+  onExampleDone?: () => void
   disabled: boolean
   isBusy: boolean
   onStop?: () => void
@@ -71,6 +74,8 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
     onChange,
     onSend,
     placeholder,
+    example = null,
+    onExampleDone,
     disabled,
     isBusy,
     onStop,
@@ -213,7 +218,24 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
     })
   }
 
+  const showExample = !!example && !value && !isRecording
+  const swipeFrom = useRef<number | null>(null)
+  function takeExample() {
+    if (!example || value) return
+    onChange(example)
+    requestAnimationFrame(() => {
+      const el = textareaRef.current
+      el?.focus()
+      el?.setSelectionRange(example.length, example.length)
+    })
+  }
+
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (showExample && e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault()
+      return takeExample()
+    }
+    if (showExample && e.key === 'Escape') return onExampleDone?.()
     if (pickerOpen) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault()
@@ -278,13 +300,13 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
         aria-label="Send"
         className={`pressable flex ${btn} flex-shrink-0 items-center justify-center rounded-full bg-accent text-accent-contrast disabled:opacity-40`}
       >
-        <ArrowUp size={21} strokeWidth={2.4} />
+        <ArrowUp size={20} strokeWidth={2.2} />
       </button>
     )
   } else {
     trailing = micOff ? (
       <span role="img" aria-label="No voice notes here: an AI would have to listen" title="No voice notes here: an AI would have to listen" className={`flex ${btn} flex-shrink-0 items-center justify-center rounded-full text-text-faint`}>
-        <MicOff size={19} strokeWidth={2} />
+        <MicOff size={20} strokeWidth={2} />
       </span>
     ) : (
       <button
@@ -294,7 +316,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
         aria-label="Record a voice note"
         className={`pressable flex ${btn} flex-shrink-0 items-center justify-center rounded-full border border-border-strong bg-bg-card text-accent disabled:opacity-40`}
       >
-        <Mic size={21} strokeWidth={2} />
+        <Mic size={20} strokeWidth={2} />
       </button>
     )
   }
@@ -312,6 +334,17 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
           onClose={() => onDismissVoiceProblem?.()}
         />
       )}
+      {showExample && (
+        <div className="mb-1 flex items-center justify-between gap-2 pl-1">
+          <p id="example-hint" className="text-[0.8125rem] text-text-muted">
+            <span className="lg:hidden">Tap the example to use it, or type your own.</span>
+            <span className="hidden lg:inline">Click the example or press Tab to use it, or type your own.</span>
+          </p>
+          <button type="button" onClick={onExampleDone} aria-label="Remove the example" className="pressable flex h-8 w-9 flex-shrink-0 items-center justify-center rounded-full text-text-muted">
+            <X size={16} strokeWidth={2} />
+          </button>
+        </div>
+      )}
       <div className="relative flex items-end gap-2">
         {pickerOpen && (
           <div
@@ -319,7 +352,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
             aria-label="Spaces"
             className="absolute right-0 bottom-full left-0 z-20 mb-2 max-h-56 overflow-y-auto rounded-2xl border border-border-strong bg-bg-card py-1 shadow-card"
           >
-            <p className="px-3.5 pt-1.5 pb-1 text-[0.75rem] font-medium uppercase tracking-wide text-text-faint">File straight into a space</p>
+            <p className="px-3.5 pt-1.5 pb-1 text-[0.875rem] font-semibold text-text-muted">File straight into a space</p>
             {mentionMatches.map((space, i) => (
               <button
                 key={space.id}
@@ -345,7 +378,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
             title="Cancel - discard this recording"
             className={`pressable flex ${btn} flex-shrink-0 items-center justify-center rounded-full border border-border-strong bg-bg-card text-text-muted`}
           >
-            <Trash2 size={19} strokeWidth={1.9} />
+            <Trash2 size={20} strokeWidth={2} />
           </button>
         )}
         {hasAttachments && !isRecording && (
@@ -356,7 +389,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
             aria-label="Attach"
             className={`pressable relative ${plusOnlyOnLaptop ? 'hidden lg:flex' : 'flex'} ${btn} flex-shrink-0 items-center justify-center rounded-full border border-border-strong bg-bg-card text-text-muted disabled:opacity-40`}
           >
-            <Plus size={22} strokeWidth={2} />
+            <Plus size={20} strokeWidth={2} />
             {(locationAttached || selectedInitiativeId !== null) && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-accent" />}
           </button>
         )}
@@ -405,7 +438,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
           ) : (
             <textarea
               ref={textareaRef}
-              rows={1}
+              rows={showExample ? 2 : 1}
               value={value}
               disabled={disabled}
               onChange={(e) => {
@@ -417,13 +450,22 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
               }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
               onKeyDown={handleKeyDown}
-              placeholder={placeholder}
+              placeholder={showExample ? example! : placeholder}
+              aria-label={placeholder}
+              aria-describedby={showExample ? 'example-hint' : undefined}
+              onClick={showExample ? takeExample : undefined}
+              onTouchStart={showExample ? (e) => (swipeFrom.current = e.touches[0].clientX) : undefined}
+              onTouchMove={showExample ? (e) => {
+                if (swipeFrom.current === null || Math.abs(e.touches[0].clientX - swipeFrom.current) < 30) return
+                swipeFrom.current = null
+                takeExample()
+              } : undefined}
               enterKeyHint="enter"
               style={{ maxHeight: MAX_HEIGHT }}
-              className={`block min-w-0 flex-1 resize-none overflow-hidden bg-transparent px-4 ${compact ? 'py-2' : 'py-2.5'} text-base leading-6 text-text placeholder:text-text-faint focus:outline-none disabled:opacity-50 ${value ? '' : 'whitespace-nowrap text-ellipsis'}`}
+              className={`block min-w-0 flex-1 resize-none overflow-hidden bg-transparent px-4 ${compact ? 'py-2' : 'py-2.5'} text-base leading-6 text-text placeholder:text-text-faint focus:outline-none disabled:opacity-50 ${showExample ? 'cursor-pointer' : value ? '' : 'whitespace-nowrap text-ellipsis'}`}
             />
           )}
-          {!isRecording && onSelectInitiative && initiatives.length > 0 && (
+          {!isRecording && !showExample && onSelectInitiative && initiatives.length > 0 && (
             <button
               type="button"
               // keeps the text box focused (and the keyboard open) while tapping
@@ -435,7 +477,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
               className="pressable mr-1.5 flex h-8 w-8 flex-shrink-0 items-center justify-center self-end rounded-full text-text-faint disabled:opacity-40"
               style={{ marginBottom: compact ? '4px' : '6px' }}
             >
-              <AtSign size={18} strokeWidth={2} />
+              <AtSign size={20} strokeWidth={2} />
             </button>
           )}
         </div>
@@ -448,7 +490,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
           <ListGroup footer="Paste a link in the box to save it to your list.">
             {onAddDocument && (
               <ListRow
-                icon={FilePlus2}
+                kind="document"
                 label="A document or photo"
                 detail="Your passport, a bill, a ticket. Locked away, and easy to ask for."
                 chevron
@@ -460,8 +502,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
             )}
             {onRecordMeeting && (
               <ListRow
-                icon={AudioLines}
-                iconColor="#dc2626"
+                kind="meeting"
                 label="Record a meeting"
                 detail="Talk; you get a page with what was decided and promised."
                 chevron
@@ -474,7 +515,6 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
             {onToggleLocation && (
               <ListRow
                 icon={MapPin}
-                iconColor="#2563eb"
                 label="Attach my location"
                 detail="Saved with the next note only."
                 trailing={
@@ -489,7 +529,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
           </ListGroup>
           {onSelectInitiative && (
             <section className="mb-2">
-              <h2 className="mb-2 px-1 text-[0.9375rem] font-medium text-text-muted">Select the space for this note</h2>
+              <h2 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">Select the space for this note</h2>
               <CategoryBubbles
                 initiatives={initiatives}
                 selectedId={selectedInitiativeId}
@@ -503,7 +543,7 @@ const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function ChatInput
               <p className="mt-2 px-1 text-[0.8125rem] leading-relaxed text-text-faint">
                 {initiatives.length === 0
                   ? 'No spaces yet - log a note and Confía will suggest one.'
-                  : 'Used for your next note only. Choose Auto to let Confía pick the space from what you write.'}
+                  : 'This chat is then about that space: what you save goes there, and answers look there first. Auto is about everything.'}
               </p>
             </section>
           )}

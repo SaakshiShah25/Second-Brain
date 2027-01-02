@@ -334,4 +334,4 @@ def test_disconnect_says_to_run_the_migration_when_it_cannot_save(monkeypatch):
         raise RuntimeError("column does not exist")
     monkeypatch.setattr(mcp_router.db, "revoke_mcp", boom)
     r = client.post("/mcp/oauth/disconnect")
-    assert r.status_code == 503 and "migration_48" in r.json()["detail"]
+    assert r.status_code == 503 and "available yet" in r.json()["detail"]

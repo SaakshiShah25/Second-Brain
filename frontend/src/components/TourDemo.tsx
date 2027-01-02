@@ -143,7 +143,7 @@ function SettingsMock() {
   const rows: { Icon: LucideIcon; label: string; detail: string }[] = [
     { Icon: Bell, label: 'Reminders', detail: 'Morning and evening summary, alarms' },
     { Icon: Lock, label: 'App lock', detail: 'PIN or fingerprint' },
-    { Icon: CircleHelp, label: 'Help & FAQ', detail: 'Answers to common questions' },
+    { Icon: CircleHelp, label: 'Help', detail: 'Answers to common questions' },
     { Icon: Smile, label: 'Send feedback', detail: 'Rate the app or report a problem' },
   ]
   return (

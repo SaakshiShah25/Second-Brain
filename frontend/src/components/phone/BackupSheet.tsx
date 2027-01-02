@@ -6,6 +6,7 @@ import { rememberBackup, restorePhoneSpaces, usePhoneSpaces } from '../../lib/ph
 import Button from '../Button'
 import Sheet from '../Sheet'
 import { Label, PasswordInput } from '../fields'
+import { sayError } from '../../lib/plainWords'
 
 const SHORTEST = 8
 
@@ -28,7 +29,7 @@ export default function BackupSheet({ onClose }: { onClose: () => void }) {
       setPassword('')
       setAgain('')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'That didn’t work.')
+      setError(sayError(e, 'That didn’t work.'))
     } finally {
       setBusy(false)
     }

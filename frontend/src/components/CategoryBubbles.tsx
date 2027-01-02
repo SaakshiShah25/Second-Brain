@@ -1,6 +1,7 @@
 import { Check, Plus, type LucideIcon } from 'lucide-react'
 import type { Initiative } from '../api/types'
 import { getInitiativeStyle } from '../lib/initiativeStyle'
+import { tint } from '../lib/taskOptions'
 
 // The user's spaces as tappable bubbles - one tap to choose. Used wherever a space is picked: for the
 // next note (the + on the chat input), to change where a logged note went, and to move a task.
@@ -45,12 +46,12 @@ export default function CategoryBubbles({
             type="button"
             onClick={() => onSelect(i.id)}
             aria-pressed={active}
-            className={`${base} ${active ? 'text-white' : 'bg-bg-card'}`}
+            className={`${base} ${active ? 'text-bg-card' : 'bg-bg-card'}`}
             style={
               style
                 ? active
                   ? { backgroundColor: style.color, borderColor: style.color }
-                  : { color: style.color, borderColor: `${style.color}66` }
+                  : { color: style.color, borderColor: tint(style.color, 40) }
                 : undefined
             }
           >

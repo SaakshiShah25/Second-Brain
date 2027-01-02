@@ -18,6 +18,8 @@ Now (code only, no extra AI call):
   5. notes     - searched with the question (the search index, filtered to this person's notes), best match first, and
                  cut down to the LINES THAT NAME THIS PERSON. In a note that involves someone else too, a line about
                  the other person is dropped; a note that involves only this person keeps its short key points.
+                 A line saying something that has since changed ("lives in Mumbai", when Bangalore is saved now) is left out
+                 unless the question asks about the past: only one value is ever true, and only that one is shown.
   6. enough?   - when the topic found nothing at all, one wider try: every fact type, and the latest notes through the
                  same line filter. Still nothing -> the pack says so, and the answer says "not saved".
 
@@ -28,6 +30,8 @@ import re
 from datetime import date, timedelta
 from typing import Optional
 
+import access
+import date_utils
 import db
 import fact_rules
 import people
@@ -43,6 +47,7 @@ DATES_CAP = 6
 NOTES_CAP = 5
 NOTES_WHEN_FACTS_ANSWER = 2   # a topic question the facts already answer needs little from notes
 LINES_PER_NOTE = 3
+LINES_WHEN_SHOWN = 6            # the last conversation, read by the person themselves
 LINE_CHARS = 240
 SEARCH_K = 15
 
@@ -135,7 +140,26 @@ def _lines_of(note: dict) -> list:
     return out
 
 
-def note_lines(note: dict, person: dict, others: list, sole: bool, wanted: set) -> list:
+def said_once(lines: list, names: str = "") -> list:
+    """Without the lines that repeat what the ones before them say. The note's summary comes first (_lines_of), so what is left of
+    the person's own sentences is only what the summary doesn't have: "I met Abhishek today, he is the lead of Java at IBM" goes
+    when the summary says "Met Abhishek, lead of Java at IBM". `names` are in every line, so they show nothing."""
+    out, told, numbers, names = [], set(), set(), {w[:5] for w in _words(names)}
+    for line in lines:
+        words = {w[:5] for w in _words(line)} - _EMPTY - names  # "completing" and "complete" are one word here
+        new_numbers = set(re.findall(r"\d+", line)) - numbers            # an amount or a date nobody said yet is always kept
+        if words and not new_numbers and len(words & told) * 2 > len(words):
+            continue
+        told |= words
+        numbers |= new_numbers
+        out.append(line)
+    return out
+
+
+_EMPTY = {"today", "yeste", "tomor", "also", "said", "told", "she", "his", "her", "him", "they", "that", "this"}
+
+
+def note_lines(note: dict, person: dict, others: list, sole: bool, wanted: set, gist: bool = False) -> list:
     """The lines of one note that are about `person`. In a note that involves only them, every short key point is theirs;
     in a note that involves other people too, only a line that names this person (and not only someone else) is kept."""
     mine = people._surfaces(person)
@@ -150,7 +174,54 @@ def note_lines(note: dict, person: dict, others: list, sole: bool, wanted: set) 
             keep.append(line)
     keep.sort(key=lambda l: -_overlap(l, wanted))     # stable: the note's own order breaks ties
     by = note.get("added_by_name")                    # someone the space is shared with: their "I" is not the user's
-    return [f"{by} wrote: {line}" if by else line for line in keep[:LINES_PER_NOTE]]
+    keep = said_once(keep, " ".join([*mine, *theirs]))[:LINES_WHEN_SHOWN] if gist else keep[:LINES_PER_NOTE]
+    return [f"{by} wrote: {line}" if by else line for line in keep]
+
+
+# ---------------------------------------------------------------- what is no longer true
+
+# How a note says each thing that has only one value at a time. (Children, diet and marital status are recognised by their old value.)
+_WHEN_WORDS = r"(?!\s*(?:\d+\w*|(?:mon|tues|wednes|thurs|fri|satur|sun)day|mon|tue|wed|thu|fri|sat|sun|january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|next|the|a|an|this|that|later|tomorrow)\b)"
+_SAYS = {
+    "lives_in": re.compile(r"\b(?:lives?|lived|living|stays?|staying|based|settled|residing|resides)\b(?:\s+\w+){0,2}?\s+(?:in|near)\b|"
+                           r"\b(?:moved|moving|moves|shifted|shifting|shifts|relocated|relocating)\s+(?:(?:back|home|base|house)\s+)?(?:to|in)\b" + _WHEN_WORDS +
+                           r"|\bmein (?:reh|rah)\w+", re.I),
+    "company": re.compile(r"\b(?:works?|worked|working|employed)\s+(?:at|for)\b|\bjoined\b(?!\s+(?:the|us|me|our|a|an|in|late|from|by|on)\b)", re.I),
+    "role": re.compile(r"\b(?:works?|worked|working|promoted|job)\s+as\b", re.I),
+}
+
+
+def _mentions(line: str, value: str) -> bool:
+    big = [w for w in re.findall(r"\w+", (value or "").lower()) if len(w) > 3] or re.findall(r"\w+", (value or "").lower())
+    said = set(re.findall(r"\w+", line.lower()))
+    return any(w in said for w in big)
+
+
+def outdated(line: str, noted_on: Optional[str], facts: list, history: list) -> bool:
+    """A line of a note about someone that says something since replaced. `facts` / `history`: people.profile()'s rows. A note
+    newer than the saved value is never outdated: it may be the news itself."""
+    for f in facts:
+        if fact_rules.kind_of(f["type"]) != fact_rules.CURRENT or not f.get("own") or _mentions(line, f["value"]):
+            continue
+        if noted_on and f.get("noted_on") and str(noted_on)[:10] > str(f["noted_on"])[:10]:
+            continue
+        says = _SAYS.get(f["type"])
+        if (says and says.search(line)) or any(h["type"] == f["type"] and h.get("own") and _mentions(line, h["value"]) for h in history):
+            return True
+    return False
+
+
+def without_outdated(text: str, noted_on: Optional[str], person: dict, others: list, facts: list, history: list) -> str:
+    """The same for a whole passage (a search result): its sentences, minus the ones about this person that are outdated."""
+    theirs = [s for o in others for s in people._surfaces(o)]
+    mine = people._surfaces(person)
+    keep = []
+    for line in text.split("\n"):
+        parts = [p for p in re.split(r"(?<=[.!?])\s+", line)
+                 if not (outdated(p, noted_on, facts, history) and (any(people.appears(p, s) for s in mine) or not any(people.appears(p, s) for s in theirs)))]
+        if parts or not line.strip():
+            keep.append(" ".join(parts))
+    return "\n".join(keep)
 
 
 # ---------------------------------------------------------------- the pieces
@@ -188,6 +259,12 @@ def _dates(profile: dict, today: str, horizon: Optional[str]) -> list:
     return rows[:DATES_CAP]
 
 
+def yearly(d: dict) -> str:
+    """A birthday or anniversary for an AI. Given only the date it next falls on, a model once worked out an age from that year."""
+    day = date.fromisoformat(str(d["date"])[:10])
+    return f"{d['description']}: every year on {day.day} {day:%B}, next on {day.isoformat()} (not the year it began: no age can be told from it)"
+
+
 def _ranked_note_ids(user_id: str, question: str, person_id: int, allowed: set) -> list:
     """This person's notes, best match for the question first (the search index, filtered to their notes)."""
     try:
@@ -203,7 +280,7 @@ def _ranked_note_ids(user_id: str, question: str, person_id: int, allowed: set) 
 
 
 def _notes(user_id: str, question: str, profile: dict, wanted: set, cap: int, ranked: bool, all_links: dict,
-           known: dict) -> list:
+           known: dict, as_written: bool = False, gist: bool = False) -> list:
     person = profile["person"]
     by_id = {n["id"]: n for n in profile["notes"]}                                       # newest first
     order = _ranked_note_ids(user_id, question, person["id"], set(by_id)) if ranked else []
@@ -214,7 +291,8 @@ def _notes(user_id: str, question: str, profile: dict, wanted: set, cap: int, ra
         note = by_id[nid]
         who = all_links.get(nid, {person["id"]})
         others = [known[i] for i in who if i != person["id"] and i in known]
-        lines = [l for l in note_lines(note, person, others, sole=not others, wanted=wanted) if l.lower() not in seen]
+        lines = [l for l in note_lines(note, person, others, sole=not others, wanted=wanted, gist=gist) if l.lower() not in seen
+                 and (as_written or not outdated(l, note.get("date"), profile["facts"], profile["history"]))]
         if not lines:
             continue
         seen.update(l.lower() for l in lines)
@@ -224,14 +302,23 @@ def _notes(user_id: str, question: str, profile: dict, wanted: set, cap: int, ra
     return out
 
 
-def recent_notes(user_id: str, profile: dict, cap: int = 3) -> list:
-    """The person's newest notes, newest first, as the lines that are about them - what "last conversation" and the
-    before-you-meet brief read (people_brief.py). Not ranked by any question: recency is the point."""
-    known = {p["id"]: p for p in db.get_people(user_id)}
+def who_is_where(user_id: str) -> tuple:
+    """(everybody by id, who is in which note): what recent_notes needs besides the profile. Apart, so that it can be read at the same time."""
+    with access.Pool(max_workers=2) as pool:
+        everyone, links = pool.submit(db.get_people, user_id), pool.submit(db.get_note_links, user_id)
     all_links: dict = {}
-    for note_id, who in db.get_note_links(user_id):
+    for note_id, who in links.result():
         all_links.setdefault(note_id, set()).add(who)
-    return _notes(user_id, "", profile, set(), cap, False, all_links, known)
+    return {p["id"]: p for p in everyone.result()}, all_links
+
+
+def recent_notes(user_id: str, profile: dict, cap: int = 3, as_written: bool = False, gist: bool = False, where: Optional[tuple] = None) -> list:
+    """The person's newest notes, newest first, as the lines that are about them - what "last conversation" and the
+    before-you-meet brief read (people_brief.py). Not ranked by any question: recency is the point. `as_written`: the
+    note is being shown, not answered from, so nothing is left out of it. `gist`: its summary, plus
+    only those of the person's own sentences that say something more (said_once)."""
+    known, all_links = where or who_is_where(user_id)
+    return _notes(user_id, "", profile, set(), cap, False, all_links, known, as_written, gist)
 
 
 # ---------------------------------------------------------------- the pack
@@ -241,9 +328,10 @@ def build(user_id: str, question: str, person_id: int, today: Optional[date] = N
     profile = people.profile(user_id, person_id)
     if not profile:
         return None
-    today = today or date.today()
+    today = today or date_utils.users_today()
     iso = today.isoformat()
     topic_set = topics(question)
+    past = wants_history(question)
     broad = "broad" in topic_set
     wanted = _words(question) - _words(profile["person"]["name"])
     types = _types_for(topic_set)
@@ -266,7 +354,7 @@ def build(user_id: str, question: str, person_id: int, today: Optional[date] = N
     if topic_set == {"contact"}:
         note_cap = 1
     # "when did I last speak to her" is the newest note, not the best match; every other question searches
-    notes = _notes(user_id, question, profile, wanted, note_cap, topic_set != {"contact"}, all_links, known)
+    notes = _notes(user_id, question, profile, wanted, note_cap, topic_set != {"contact"}, all_links, known, past)
 
     if not broad and not facts and topic_set != {"contact"}:
         # nothing the topic names was saved: a note counts only if one of its lines shares words with the question
@@ -277,10 +365,10 @@ def build(user_id: str, question: str, person_id: int, today: Optional[date] = N
     if not found_something and not broad:
         widened = True
         facts = _facts(profile, None, wanted, FACTS_WHEN_BROAD)
-        notes = _notes(user_id, question, profile, wanted, NOTES_CAP, False, all_links, known)
+        notes = _notes(user_id, question, profile, wanted, NOTES_CAP, False, all_links, known, past)
 
     history = []
-    if wants_history(question) and not ({"todos", "dates", "contact"} & topic_set):
+    if past and not ({"todos", "dates", "contact"} & topic_set):
         history = _facts(profile, types, wanted, FACTS_FOR_A_TOPIC, key="history")
     todos = todos_all[:TODOS_CAP] if (wants_todos or widened) else []
     shown = {t["id"] for t in todos}
@@ -294,6 +382,7 @@ def build(user_id: str, question: str, person_id: int, today: Optional[date] = N
                    "last_noted": profile["last_noted"]},
         "topics": sorted(topic_set), "widened": widened,
         "facts": facts, "history": history, "dates": dates, "todos": todos, "notes": notes,
+        "now": profile["facts"], "replaced": profile["history"],                         # everything, for reading other notes by
         "empty": not (facts or history or dates or todos or notes),
     }
 
@@ -314,7 +403,7 @@ def as_text(pack: dict) -> str:
         lines.append("Earlier, no longer true: " + "; ".join(
             f"{f['text']}" + (f" (until {f['until']})" if f.get("until") else "") for f in pack["history"]))
     if pack["dates"]:
-        lines.append("Key dates: " + "; ".join(f"{d['description']} ({d['date']})" for d in pack["dates"]))
+        lines.append("Key dates: " + "; ".join(yearly(d) for d in pack["dates"]))
     if pack["todos"]:
         lines.append("Open to-dos involving them: " + "; ".join(
             t["description"] + (f" (due {t['due']}{', overdue' if t['overdue'] else ''})" if t["due"] else "")

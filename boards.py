@@ -40,13 +40,15 @@ MAX_CARDS = 24
 TITLE_MAX = 40
 
 _WATER = {"kind": "counter", "title": "Water", "settings": {"goal": 8, "unit": "glasses"}}
+# To-dos first and wide. "Coming up" and "People" can be added, but don't start here: one repeats the to-dos, the other counts everybody.
+_TODOS = {"kind": "todos", "size": "full"}
 TEMPLATES = {
-    "family": [{"kind": "todos"}, {"kind": "birthdays"}, {"kind": "people"}, {"kind": "documents"}, {"kind": "upcoming"}, {"kind": "notes"}],
-    "health": [{"kind": "todos"}, _WATER, {"kind": "tracker", "title": "Weight", "settings": {"fields": ["Weight"], "unit": "kg"}},
+    "family": [_TODOS, {"kind": "birthdays"}, {"kind": "documents"}, {"kind": "notes"}],
+    "health": [_TODOS, _WATER, {"kind": "tracker", "title": "Weight", "settings": {"fields": ["Weight"], "unit": "kg"}},
                {"kind": "habit", "title": "Exercise"}, {"kind": "notes"}],
-    "work": [{"kind": "todos"}, {"kind": "people"}, {"kind": "upcoming"}, {"kind": "notes"}],
-    "trip": [{"kind": "todos"}, {"kind": "documents"}, {"kind": "list", "title": "Packing"}, {"kind": "upcoming"}, {"kind": "notes"}],
-    "student": [{"kind": "todos"}, {"kind": "habit", "title": "Study"}, {"kind": "upcoming"}, {"kind": "notes"}],
+    "work": [_TODOS, {"kind": "notes"}],
+    "trip": [_TODOS, {"kind": "documents"}, {"kind": "list", "title": "Packing"}, {"kind": "notes"}],
+    "student": [_TODOS, {"kind": "habit", "title": "Study"}, {"kind": "notes"}],
 }
 _LIKE = (("family", r"famil|home|parents|kids"), ("health", r"health|fitness|gym|medical|wellness"),
          ("trip", r"trip|travel|holiday|vacation"), ("student", r"school|college|study|studies|exam|course|universit"),
@@ -144,10 +146,9 @@ def board(user_id: str, space_id: Optional[int], today: Optional[date] = None) -
 
 def starting(user_id: str, space_id: Optional[int], can: bool = True) -> list:
     space = db.get_initiative(user_id, space_id) if space_id else None
-    cards = list(TEMPLATES.get(template_for((space or {}).get("name")), [{"kind": "todos"}, {"kind": "upcoming"}, {"kind": "notes"}]))
-    lists = [l for l in db.get_lists(user_id) if l.get("initiative_id") == space_id][:4]
+    cards = list(TEMPLATES.get(template_for((space or {}).get("name")), [_TODOS, {"kind": "notes"}]))
+    # Lists are a section of their own on the page, with all of them in it (InitiativeThings), so they need no cards.
     cards = [c for c in cards if c["kind"] != "list" and (c["kind"] != "documents" or db.documents_supported())]
-    cards[1:1] = [{"kind": "list", "title": l["name"], "settings": {"list_id": l["id"]}} for l in lists]
     # A card that logs needs a place to log to; without the table it would be a button that does nothing.
     cards = [clean(c) for c in cards if can or c["kind"] not in LOGGED]
     return [{**c, "id": -n, "position": n, **({"log": _logs_summary(c, [], date.today())} if c["kind"] in LOGGED else {})}
@@ -234,7 +235,7 @@ def describe(text: str, on_ai=None, today: Optional[date] = None) -> Optional[di
         on_ai()
     reply = llm_chain.complete("card", llm_chain.SHORT_NOTE, [
         {"role": "system", "content": _DESCRIBE},
-        {"role": "user", "content": f"<card>\n{text[:300]}\n</card>\nToday is {today.isoformat()}."}], temperature=0.1, json_mode=True, timeout=20)
+        {"role": "user", "content": text_utils.inside("card", text[:300]) + f"\nToday is {today.isoformat()}."}], temperature=0.1, json_mode=True, timeout=20)
     try:
         return clean(json.loads(text_utils.normalize_text(reply.choices[0].message.content)))
     except (json.JSONDecodeError, TypeError):

@@ -95,6 +95,15 @@ def canonical(word: str) -> str:
     return CANONICAL.get(word) or CANONICAL.get(word + "s") or word
 
 
+def stem(word: str) -> str:
+    """The word without its ending: coming / come, planned / planning / plan. Only for comparing."""
+    for end in ("ing", "ed", "e"):
+        if word.endswith(end) and len(word) - len(end) >= 3:
+            word = word[:-len(end)]
+            return word[:-1] if len(word) > 3 and word[-1] == word[-2] else word
+    return word
+
+
 def slip(a: str, b: str, most: int = 1) -> bool:
     """`a` is `b` with up to `most` letters added, dropped, changed or swapped with the next."""
     if a == b:

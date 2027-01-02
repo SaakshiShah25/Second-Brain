@@ -113,6 +113,22 @@ _SELF_TODO = re.compile(
 _ADDRESSED_TO_ASSISTANT = re.compile(r"\b(me|explain|can\s+you|could\s+you|would\s+you|you)\b|\?", re.I)
 
 
+# More ways a to-do starts. Only used where the decider (gate.py) took one for a question: "look up the filing deadline".
+_MORE_TODO = re.compile(r"^\s*(?:please\s+)?(?:look\s+up|compare|confirm|map|summari[sz]e|draft|write|sketch|try|find|list|collect|decide|choose|test|measure|replace|move|return|bring|"
+                        r"take|make|ping|text|message|talk|discuss|meet|pack|water|feed|charge|transfer|drop|need\s+to|have\s+to)\b", re.I)
+
+
+def own_todo(text: str) -> bool:
+    """Starts like something the writer has to do themselves, and isn't put to the assistant."""
+    text = text or ""
+    return bool(_SELF_TODO.match(text) or _MORE_TODO.match(text)) and not _ADDRESSED_TO_ASSISTANT.search(text) and not for_an_assistant(text)
+
+
+def for_an_assistant(text: str) -> bool:
+    """Reads like a request to an assistant. Refusing a real to-do is far worse than saving an odd note, so nothing is refused without this."""
+    return bool(_ASSISTANT_REQUEST.search(text or ""))
+
+
 # Greetings and pleasantries ("hi", "what's up", "thanks", "ok", "good morning") are not notes: saving them filed
 # "Hi ssup" as a note under Others. Recognised by code, before any model call, so they cost no tokens either.
 _GREETING = {"hi", "hii", "hiii", "hello", "hellow", "hey", "heya", "hola", "yo", "sup", "ssup", "wassup", "whatsup", "wazzup", "howdy",
@@ -154,6 +170,24 @@ def fast_classify(text: str):
     if extraction.quick_extract(t):  # "Movies: Dune, Oppenheimer" - an obvious list add
         return "capture"
     return None
+
+
+# "anything from Meera about the lease", "find the plumber's number": looking for something, said without a question mark.
+_LOOKING_FOR = re.compile(r"(?i)^(?:any|anything|everything|all)\s+(?:\w+\s+){0,3}(?:about|on|from|with|for)\b|^(?:find (?!an?\b|some|out\b)|(?:search|show|tell me about|catch me up)\b)")
+_PUT_TO_THE_APP = re.compile(r"(?i)^\s*(?:please\s+)?(?:explain|generate|compose|translate|define|(?:write|tell|give|show|make|teach) me|can you|could you|would you|will you)\b")
+
+
+def by_rules(text: str) -> str:
+    """"capture", "ask" or "out_of_scope" from the wording alone, for when the decider can't be asked: a note then still takes one safety check
+    and one reading, no third call."""
+    text = (text or "").strip()
+    if fast := fast_classify(text):
+        return fast
+    if _LOOKING_FOR.match(text) and len(text) <= 120:
+        return "ask"
+    if _PUT_TO_THE_APP.match(text) and len(text) <= 300:
+        return "out_of_scope"
+    return "ask" if text.endswith("?") and len(text) <= 300 else "capture"
 
 
 def classify(text: str) -> str:

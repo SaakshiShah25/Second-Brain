@@ -24,9 +24,10 @@ export interface TaskLink {
   title: string
   image: string | null
   source: string | null
-  kind: 'watch' | 'read' | 'listen' | 'buy' | 'visit'
+  kind: 'watch' | 'read' | 'listen' | 'buy' | 'visit' | 'open' // open: only what a to-do needs (lib/taskLink.ts)
   minutes: number | null
   by: string | null
+  tags?: string[]
 }
 
 export interface Task {
@@ -49,6 +50,7 @@ export interface Task {
   item_list?: { id: number; name: string; emoji: string | null } | null
   repeat?: Repeat | null
   detail?: string | null
+  sort_order?: number | null // its place among the ones beside it once it was dragged (needs migration 68)
   // A saved link (needs migration 57).
   link?: TaskLink | null
   // In a space shared with others (api/sharing.ts): who added it, and who it was given to. Empty = you.
@@ -209,6 +211,7 @@ export interface PersonRow {
   notes?: number
   open_tasks?: number
   last_noted?: string | null
+  next?: PersonUpcoming | null // the soonest thing in the next 30 days
 }
 
 export interface PeopleResponse {
@@ -220,6 +223,8 @@ export interface PeopleResponse {
 export interface PersonFact {
   id: number
   text: string
+  value: string
+  own: boolean // about the person, not somebody in their family
   type: string
   kind: 'fixed' | 'current' | 'set' | 'temporary'
   noted_on: string | null
@@ -243,6 +248,7 @@ export interface LastConversation {
   found: boolean
   note_id?: number
   date?: string | null
+  logged_at?: string | null
   days_ago?: number | null
   space?: string
   initiative_id?: number | null
@@ -324,6 +330,8 @@ export interface ChatMessage {
   // A short status line from the app itself ("Added X and tagged this note", an error) -
   // nothing worth copying, so it gets no copy button.
   status?: boolean
+  // ...unless it answers a question without the server (offline, from what is on the phone): that can be copied like any answer.
+  answer?: boolean
   // Set on the "that's not something I can help with" reply: the original text, so it can be
   // saved as a note instead with one tap.
   saveAsNote?: string
@@ -388,6 +396,7 @@ export interface EmailChoice {
   morning_on: boolean
   morning_time: string
   timezone: string | null // where the person is; null = never told
+  sends?: boolean // false: this copy of the app only keeps the choice (localhost), the live one sends
 }
 
 export interface UserPreference {
@@ -401,6 +410,6 @@ export interface UserPreference {
   // feature stays dormant then; see lib/usageMode.ts.
   usage_mode?: UsageMode | null
   offline?: boolean // the server takes changes made with no internet (only GET /api/settings says so)
-  email?: EmailChoice | null // null: this server can't send emails
+  email?: EmailChoice | null // null: not offered here (migration 66 has not run)
   updated_at: string
 }

@@ -1,34 +1,63 @@
-import { useEmailChoice, useSettings } from '../api/settings'
-import { timeLabel } from '../lib/dates'
+import { useState } from 'react'
+import { useAuth } from '../auth/AuthContext'
+import { useEmailChoice, useSendBrief, useSettings } from '../api/settings'
+import { sayError } from '../lib/plainWords'
 import { deviceTimeZone } from '../lib/push'
-import { ListGroup, Toggle } from './ListGroup'
+import { ListGroup, ListRow } from './ListGroup'
+import TimeRow from './TimeRow'
 
-// Settings > Email: the morning email. A single reminder by email is chosen on the to-do (DueReminderSheet).
+// Settings > Notifications, by email: the daily brief (daily_brief.py), on or off and when, and one now to see it. A single reminder by
+// email is chosen on the to-do (DueReminderSheet).
 export default function EmailSettings() {
+  const { user } = useAuth()
   const { data: settings } = useSettings()
   const save = useEmailChoice()
-  const email = settings?.email
-  if (!email) return null // this server can't send any
+  const now = useSendBrief()
+  const [message, setMessage] = useState<{ text: string; bad?: boolean } | null>(null)
+  if (!settings) return null
+  const email = settings.email
+  const sends = email?.sends !== false
+  const to = user?.email ?? 'the address you sign in with'
+  const about = `What to start with, what is overdue, due today and important, sent to ${to}. No email on a day with nothing.`
   return (
     <ListGroup
       title="Email"
-      footer="What is overdue, due today and in the next three days, to the address you sign in with. No email on a day with nothing due. For one to-do, open its reminder and switch on “Also by email”. What is in a Private space is never written in an email; it only says that something is there."
+      footer={
+        message ? (
+          <span className={message.bad ? 'text-danger' : undefined}>{message.text}</span>
+        ) : email && !sends ? (
+          `${about} Your choice is saved here, and the live app sends the email.`
+        ) : email ? (
+          `${about} For one to-do, open its reminder and choose “Also by email”.`
+        ) : (
+          about
+        )
+      }
     >
-      <div className="flex min-h-[3.25rem] items-center gap-3 px-4 py-2.5">
-        <span className="min-w-0 flex-1">
-          <span className="block text-base">Morning email</span>
-          <span className="mt-0.5 block text-[0.8125rem] text-text-muted">{email.morning_on ? `Every day at ${timeLabel(email.morning_time)}` : 'Off'}</span>
-        </span>
-        <input
-          type="time"
-          aria-label="Morning email time"
-          value={email.morning_time}
-          disabled={!email.morning_on}
-          onChange={(e) => e.target.value && save.mutate({ morning_time: e.target.value, timezone: deviceTimeZone() })}
-          className="h-10 rounded-xl border border-border-strong bg-bg-card px-2.5 text-[0.9375rem] disabled:opacity-40"
+      {email ? (
+        <TimeRow
+          label="Daily brief by email"
+          on={email.morning_on}
+          time={email.morning_time}
+          onToggle={() => save.mutate({ morning_on: !email.morning_on, timezone: deviceTimeZone() })}
+          onTime={(morning_time) => save.mutate({ morning_time, timezone: deviceTimeZone() })}
         />
-        <Toggle on={email.morning_on} onChange={() => save.mutate({ morning_on: !email.morning_on, timezone: deviceTimeZone() })} label="Morning email" />
-      </div>
+      ) : (
+        <ListRow label="Daily brief by email" value="Not set up yet" /> // migration 66 has not run
+      )}
+      {email?.morning_on && sends && (
+        <ListRow
+          label={now.isPending ? 'Sending…' : 'Send me one now'}
+          chevron
+          disabled={now.isPending}
+          onClick={() =>
+            now.mutate(undefined, {
+              onSuccess: () => setMessage({ text: `Sent to ${to}. If it isn’t there in a minute, look in spam.` }),
+              onError: (e) => setMessage({ text: sayError(e, "Couldn't send it just now."), bad: true }),
+            })
+          }
+        />
+      )}
     </ListGroup>
   )
 }

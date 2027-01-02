@@ -110,11 +110,17 @@ def _plan_name(user_id: str) -> str:
         return "tester"
     grant = db.get_plan_grant(email) if email else None
     if grant and (not grant["until"] or grant["until"] >= date.today().isoformat()):
-        return "tester"
+        return grant.get("plan") if grant.get("plan") in plans.PLANS else "tester"
     import billing
 
     paid = billing.current(user_id)
     return paid["plan"] if paid else "free"
+
+
+def today_used(user_id: str) -> list:
+    """Before plans are on: how much of today's allowance is gone."""
+    today = date.today().isoformat()
+    return [] if get_tier(user_id) == "premium" else [{"what": k, "used": db.get_usage_count(user_id, f"{k}@day", today), "limit": v} for k, v in daily_limits().items()]
 
 
 def units_used(user_id: str) -> int:

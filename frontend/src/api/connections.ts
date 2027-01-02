@@ -90,7 +90,7 @@ export function choiceLine(c: Choice, spaces: ConnectionSpace[]): string {
 
 export const useGoogle = () => useQuery({ queryKey: GOOGLE, queryFn: () => api.get<GoogleStatus>('/api/google') })
 export const useStartGoogle = () => useMutation({ mutationFn: (feature: 'calendar' | 'drive') => api.post<{ url: string }>(`/api/google/${feature}/start`), onSuccess: ({ url }) => window.location.assign(url) })
-export const finishGoogle = (body: { code: string; state: string; picked: string }) => api.post<{ feature: 'calendar' | 'drive'; added: number }>('/api/google/finish', body)
+export const finishGoogle = (body: { code: string; state: string; picked: string }) => api.post<{ feature: 'calendar' | 'drive' | 'gmail' | 'drive_search'; added: number }>('/api/google/finish', body)
 
 export function useGoogleOff() {
   const queryClient = useQueryClient()

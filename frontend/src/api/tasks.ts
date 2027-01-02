@@ -5,6 +5,8 @@ import { addNow, canQueue, dropAdded, editNow, useOutbox } from '../lib/outbox'
 import { withTasks } from '../lib/outboxRules'
 import { api, ApiError } from './client'
 import type { Repeat, Task, TaskFilter, TasksResponse } from './types'
+import { withLink } from '../lib/taskLink'
+import { wentWell } from '../lib/wentWell'
 
 export function useTasks(filter: TaskFilter, enabled = true) {
   const ops = useOutbox()
@@ -14,7 +16,10 @@ export function useTasks(filter: TaskFilter, enabled = true) {
     enabled,
   })
   // What was done with no internet and isn't on the server yet shows as if it were.
-  const data = useMemo(() => (query.data && ops.length && filter !== 'done' ? { ...query.data, tasks: withTasks(query.data.tasks, ops) } : query.data), [query.data, ops, filter])
+  const data = useMemo(
+    () => query.data && { ...query.data, tasks: (ops.length && filter !== 'done' ? withTasks(query.data.tasks, ops) : query.data.tasks).map(withLink) },
+    [query.data, ops, filter],
+  )
   return { ...query, data } as typeof query
 }
 
@@ -45,6 +50,7 @@ export interface ItemEdit {
   repeat?: Repeat | null
   list_id?: number | null
   detail?: string | null
+  link?: string | null // its address
 }
 
 // Edits an item's wording, deadline, repeat, list or detail. A field sent as null clears it.
@@ -63,7 +69,7 @@ export function useEditTask() {
       await queryClient.cancelQueries({ queryKey: ['tasks'] })
       const previous = queryClient.getQueriesData<TasksResponse>({ queryKey: ['tasks'] })
       queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) =>
-        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? ({ ...t, ...fields } as Task) : t)) } : old,
+        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? ({ ...t, ...fields } as unknown as Task) : t)) } : old,
       )
       return { previous }
     },
@@ -81,7 +87,7 @@ export function useEditTask() {
 export function useCreateItem() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: { description: string; list_id: number | null; due_date?: string | null; repeat?: Repeat | null; initiative_id?: number | null }) =>
+    mutationFn: (body: { description: string; list_id: number | null; due_date?: string | null; due_time?: string | null; repeat?: Repeat | null; initiative_id?: number | null }) =>
       canQueue() ? addNow('add_task', body.description, body) : api.post<{ id: number }>('/api/tasks', body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
@@ -144,12 +150,16 @@ export function useUpdateTaskStatus() {
       )
       return { previous }
     },
+    onSuccess: (_done, { status }) => {
+      if (status === 'done') wentWell()
+    },
     onError: (_err, _vars, context) => {
       context?.previous.forEach(([queryKey, data]) => queryClient.setQueryData(queryKey, data))
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
       queryClient.invalidateQueries({ queryKey: ['lists'] })
+      queryClient.invalidateQueries({ queryKey: ['people'] }) // what is open and coming up with someone
     },
   })
 }
@@ -178,5 +188,24 @@ export function useUpdateTaskFields() {
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
       queryClient.invalidateQueries({ queryKey: ['lists'] })
     },
+  })
+}
+
+// To-dos of one heading, or entries of one list, in the order they were just dragged into. Shown at once, put back if it can't be kept.
+export function useOrderTasks() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (ids: number[]) => api.put('/api/tasks/order', { ids }),
+    onMutate: async (ids) => {
+      await queryClient.cancelQueries({ queryKey: ['tasks', 'all'] })
+      const before = queryClient.getQueryData<TasksResponse>(['tasks', 'all'])
+      queryClient.setQueryData<TasksResponse>(['tasks', 'all'], (old) =>
+        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (ids.includes(t.id) ? { ...t, sort_order: ids.indexOf(t.id) + 1 } : t)) } : old)
+      return { before }
+    },
+    onError: (_e, _ids, context) => {
+      if (context?.before) queryClient.setQueryData(['tasks', 'all'], context.before)
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['tasks'] }),
   })
 }

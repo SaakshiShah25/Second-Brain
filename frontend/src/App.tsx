@@ -1,11 +1,14 @@
-import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
+import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import ConnectClaudePage from './pages/ConnectClaudePage'
 import RequireAuth from './auth/RequireAuth'
 import Layout from './components/Layout'
 import LoginPage from './pages/LoginPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
 import TodayPage from './pages/TodayPage'
+import CalendarPage from './pages/CalendarPage'
 import ChatPage from './pages/ChatPage'
+import MyTodayPage from './pages/MyTodayPage'
 import NotesPage from './pages/NotesPage'
 import PeoplePage from './pages/PeoplePage'
 import PersonPage from './pages/PersonPage'
@@ -16,6 +19,10 @@ import { ContactPage, PricingPage, RefundsPage } from './pages/PublicPages'
 import MeetingPage from './pages/MeetingPage'
 import MeetingsPage from './pages/MeetingsPage'
 import GoogleConnectedPage from './pages/GoogleConnectedPage'
+import AppsPage from './pages/AppsPage'
+import ContextPage from './pages/ContextPage'
+import NamesPage from './pages/NamesPage'
+import SlackConnectedPage from './pages/SlackConnectedPage'
 import PlanPage from './pages/PlanPage'
 import DocumentsPage from './pages/DocumentsPage'
 import SharePage from './pages/SharePage'
@@ -27,21 +34,27 @@ import AdminPage from './pages/AdminPage'
 import AccountDeletionInfoPage from './pages/AccountDeletionInfoPage'
 import PublicPrivacyPage from './pages/PublicPrivacyPage'
 import LandingPage from './pages/LandingPage'
+import LinksPage from './pages/LinksPage'
+import RediscoverPage from './pages/RediscoverPage'
 import { ChatSessionProvider } from './chat/ChatSessionContext'
 import SettingsProvider from './settings/SettingsProvider'
 import TermsGate from './legal/TermsGate'
 import AppLockGate from './components/AppLockGate'
 import TourGate from './components/TourGate'
 
+// The editor is large, so it is fetched the first time a note is opened.
+const NotePage = lazy(() => import('./pages/NotePage'))
+
 function RedirectToToday() {
   const { search } = useLocation()
   return <Navigate to={`/today${search}`} replace />
 }
 
-// Each space has its own conversation; the key starts the page afresh when you go from one to another.
+// Spaces had chats of their own once; now the one chat is told which space it is about.
 function SpaceChat() {
   const { spaceId } = useParams()
-  return <ChatPage key={spaceId} spaceId={Number(spaceId) || 0} />
+  const [search] = useSearchParams()
+  return <Navigate to={`/?space=${Number(spaceId) || 0}${search.get('mic') === '1' ? '&mic=1' : ''}`} replace />
 }
 
 export default function App() {
@@ -81,11 +94,27 @@ export default function App() {
         >
           <Route path="/" element={<ChatPage />} />
           <Route path="/notes" element={<NotesPage />} />
+          <Route path="/my-today" element={<MyTodayPage />} />
+          <Route path="/calendar" element={<CalendarPage />} />
+          <Route path="/links" element={<LinksPage />} />
+          <Route path="/rediscover" element={<RediscoverPage />} />
+          <Route
+            path="/note/:noteId"
+            element={
+              <Suspense fallback={<p className="py-10 text-center text-[0.9375rem] text-text-muted">Loading…</p>}>
+                <NotePage />
+              </Suspense>
+            }
+          />
           <Route path="/spaces/:spaceId/chat" element={<SpaceChat />} />
           <Route path="/you" element={<YouPage />} />
           <Route path="/you/memory" element={<MemoryPage />} />
           <Route path="/meetings" element={<MeetingsPage />} />
           <Route path="/meetings/:meetingId" element={<MeetingPage />} />
+          <Route path="/you/context" element={<ContextPage />} />
+          <Route path="/you/names" element={<NamesPage />} />
+          <Route path="/apps" element={<AppsPage />} />
+          <Route path="/slack-connected" element={<SlackConnectedPage />} />
           <Route path="/you/plan" element={<PlanPage />} />
           <Route path="/documents" element={<DocumentsPage />} />
           <Route path="/share" element={<SharePage />} />
@@ -97,7 +126,7 @@ export default function App() {
           <Route path="/lists" element={<RedirectToToday />} />
           <Route path="/lists/:listId" element={<RedirectToToday />} />
           <Route path="/digest" element={<Navigate to="/today" replace />} />
-          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/:section?" element={<SettingsPage />} />
           <Route path="/google-connected" element={<GoogleConnectedPage />} />
           <Route path="/join" element={<JoinPage />} />
           <Route path="/phone-spaces/:id" element={<PhoneSpacePage />} />

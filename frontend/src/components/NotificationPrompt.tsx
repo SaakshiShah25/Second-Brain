@@ -109,7 +109,7 @@ export default function NotificationPrompt() {
         </span>
         <h3 className="text-lg font-semibold tracking-tight">Turn on notifications?</h3>
         <p className="mt-1 mb-4 text-[0.9375rem] leading-relaxed text-text-muted">
-          So “remind me” actually reminds you - at the time you pick, and with a morning and evening summary of what’s open.
+          So “remind me” actually reminds you - at the time you pick, and with a morning and evening brief of what’s open.
         </p>
         {error && <p className="mb-3 text-[0.8125rem] text-danger">{error}</p>}
         <Button variant="primary" size="lg" block disabled={busy} onClick={allow}>

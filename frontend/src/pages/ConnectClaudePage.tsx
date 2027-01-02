@@ -7,6 +7,7 @@ import Button from '../components/Button'
 import ConfiaLogo from '../components/ConfiaLogo'
 import ChoiceFields from '../components/connections/ChoiceFields'
 import LoadingScreen from '../components/LoadingScreen'
+import { sayError } from '../lib/plainWords'
 
 // "Connect MyConfía to Claude" (or ChatGPT): where the app that is asking sends the person to say yes, and to choose what it may
 // see (api/routers/mcp_oauth.py). They are already signed in to MyConfía here, so there is no password for anyone else to ask for.
@@ -35,7 +36,7 @@ export default function ConnectClaudePage() {
     api
       .get<RequestInfo>(`/mcp/oauth/request?request=${encodeURIComponent(request)}`)
       .then(setInfo)
-      .catch((e) => setError(e instanceof Error ? e.message : 'This sign-in request has expired. Start again from the app you came from.'))
+      .catch((e) => setError(sayError(e, 'This sign-in request has expired. Start again from the app you came from.')))
   }, [request])
 
   async function answer(approve: boolean) {
@@ -44,7 +45,7 @@ export default function ConnectClaudePage() {
       const { redirect } = await api.post<{ redirect: string }>('/mcp/oauth/approve', { request, approve, ...(approve && choice ? { choice } : {}) })
       window.location.assign(redirect) // back to the app, with the code (or the refusal)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't finish. Please start again.")
+      setError(sayError(e, "Couldn't finish. Please start again."))
       setBusy(null)
     }
   }
@@ -59,18 +60,18 @@ export default function ConnectClaudePage() {
         </span>
         {error ? (
           <>
-            <h1 className="font-display text-2xl font-semibold tracking-tight">Can't connect</h1>
+            <h1 className="font-display text-[1.375rem] font-semibold tracking-tight">Can't connect</h1>
             <p className="mt-2 text-[0.9375rem] leading-relaxed text-text-muted">{error}</p>
           </>
         ) : !options ? (
           <>
-            <h1 className="font-display text-2xl font-semibold tracking-tight">Couldn’t load your spaces</h1>
+            <h1 className="font-display text-[1.375rem] font-semibold tracking-tight">Couldn’t load your spaces</h1>
             <p className="mt-2 mb-5 text-[0.9375rem] leading-relaxed text-text-muted">Nothing has been connected.</p>
             <Button variant="primary" size="lg" block onClick={() => refetch()}>Try again</Button>
           </>
         ) : (
           <>
-            <h1 className="font-display text-2xl font-semibold tracking-tight">Connect {info!.client_name} to MyConfía?</h1>
+            <h1 className="font-display text-[1.375rem] font-semibold tracking-tight">Connect {info!.client_name} to MyConfía?</h1>
             <p className="mt-2 mb-5 text-[0.9375rem] leading-relaxed text-text-muted">
               {info!.client_name} (from {info!.redirect_host}) is asking to use the MyConfía of <span className="font-medium text-text">{user?.email}</span>.{' '}
               {options.ready ? 'You choose what it gets.' : 'It will be able to read everything you saved, and to add and change things.'}

@@ -9,12 +9,12 @@ interface ChipProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 export default function Chip({ active = false, color, children, className = '', ...props }: ChipProps) {
   const style: CSSProperties | undefined =
-    active && color ? { backgroundColor: color, borderColor: color, color: '#fff' } : undefined
+    active && color ? { backgroundColor: color, borderColor: color, color: 'var(--sb-bg-card)' } : undefined
   return (
     <button
       type="button"
       className={`pressable flex h-9 min-w-[4.5rem] flex-shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-sm font-medium leading-none ${
-        active ? 'border-accent bg-accent text-accent-contrast' : 'border-border-strong bg-bg-card text-text-muted'
+        active ? 'border-accent bg-accent text-accent-contrast' : 'border-border-strong bg-bg-card text-text'
       } ${className}`}
       style={style}
       {...props}

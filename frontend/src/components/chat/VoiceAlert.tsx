@@ -12,7 +12,7 @@ export default function VoiceAlert({ problem, onRetry, onType, onClose }: { prob
           <MicOff size={22} strokeWidth={2.2} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-[1rem] font-bold leading-snug">{problem.title}</p>
+          <p className="text-[0.9375rem] font-bold leading-snug">{problem.title}</p>
           <p className="mt-0.5 text-[0.875rem] leading-snug text-text-muted">{problem.detail}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
             <button type="button" onClick={onRetry} className="pressable flex h-9 items-center gap-1.5 rounded-full bg-accent px-3.5 text-[0.875rem] font-semibold text-accent-contrast">

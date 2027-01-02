@@ -1862,3 +1862,104 @@ alter table email_pref enable row level security;
 insert into schema_migration (number, name) values (66, 'migration_66_email_reminders') on conflict (name) do nothing;
 
 notify pgrst, 'reload schema';
+
+-- 67. conversation: a chat, kept so it is there on every device. title and messages are encrypted. version: goes up by one with every
+--     save, so two devices never overwrite each other unseen (conversations.py).
+create table if not exists conversation (
+    id uuid primary key,
+    user_id uuid not null references auth.users(id) on delete cascade,
+    title text not null default '',
+    messages text,
+    message_count integer not null default 0,
+    space_id bigint references initiative(id) on delete set null,
+    version integer not null default 1,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+create index if not exists conversation_user_idx on conversation (user_id, updated_at desc);
+alter table conversation enable row level security;
+
+-- name_alias: the list of stand-ins AI sees instead of names, phone numbers and email addresses (names_hidden.py). value is encrypted.
+create table if not exists name_alias (
+    user_id uuid not null references auth.users(id) on delete cascade,
+    alias text not null,
+    kind text not null,
+    value text not null,
+    created_at timestamptz not null default now(),
+    primary key (user_id, alias)
+);
+alter table name_alias enable row level security;
+alter table user_preference add column if not exists hide_names boolean not null default true;
+
+-- my_context: what the person wrote about themself for Claude and ChatGPT, and which parts they share. about is encrypted.
+create table if not exists my_context (
+    user_id uuid primary key references auth.users(id) on delete cascade,
+    about text,
+    parts jsonb not null default '{}'::jsonb,
+    updated_at timestamptz not null default now()
+);
+alter table my_context enable row level security;
+
+-- plan_interest: who asked for a paid plan before payments are switched on.
+create table if not exists plan_interest (
+    user_id uuid primary key references auth.users(id) on delete cascade,
+    email text not null,
+    plan text not null,
+    created_at timestamptz not null default now()
+);
+alter table plan_interest enable row level security;
+
+-- slack_grant: the person's own Slack sign-in, read only. The token is encrypted.
+create table if not exists slack_grant (
+    user_id uuid primary key references auth.users(id) on delete cascade,
+    access_token text not null,
+    team text,
+    slack_user text,
+    created_at timestamptz not null default now()
+);
+alter table slack_grant enable row level security;
+
+alter table google_grant drop constraint if exists google_grant_feature_check;
+alter table google_grant add constraint google_grant_feature_check check (feature in ('calendar', 'drive', 'gmail', 'drive_search'));
+alter table plan_grant add column if not exists plan text not null default 'tester';   -- which plan an admin gave
+
+insert into schema_migration (number, name) values (67, 'migration_67_next_version') on conflict (name) do nothing;
+
+notify pgrst, 'reload schema';
+
+-- 68. task.sort_order: its place among the ones beside it, once somebody has moved them. Null = by date, as before.
+alter table task add column if not exists sort_order integer;
+
+insert into schema_migration (number, name) values (68, 'migration_68_todo_order') on conflict (name) do nothing;
+
+notify pgrst, 'reload schema';
+
+-- 69. Direct access closed.
+-- The app's server is the only one that reads and writes here (with the service key). The website's public key is for signing in only, but
+-- anyone can use it to talk to the database directly, so nothing is left open to it: not one's own rows either, because a row that points
+-- at somebody else's note would make the server fetch that note.
+alter table if exists subscription enable row level security;
+alter table if exists usage_counter enable row level security;
+alter table if exists user_preference enable row level security;
+
+revoke all on all tables in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
+alter default privileges in schema public revoke all on tables from anon, authenticated;      -- tables made later too
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+
+do $$
+declare f record;
+begin
+    for f in select p.oid::regprocedure as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+             where n.nspname = 'public' and p.proname in ('add_usage', 'increment_usage_counter', 'match_interactions', 'match_search_chunks', 'claim_seat', 'admin_storage_by_user')
+    loop
+        execute format('revoke all on function %s from public, anon, authenticated', f.name);
+        execute format('grant execute on function %s to service_role', f.name);
+    end loop;
+end $$;
+
+insert into schema_migration (number, name) values (69, 'migration_69_lock_direct_access') on conflict (name) do nothing;
+
+notify pgrst, 'reload schema';

@@ -13,10 +13,11 @@ from fastapi import APIRouter, Depends, HTTPException
 import date_utils
 import db
 import email_reminders
+import links
 import people
 import search_index
 from api.auth import get_current_user_id
-from api.schemas import TaskCreate, TaskStatusUpdate
+from api.schemas import TaskCreate, TaskOrder, TaskStatusUpdate
 
 router = APIRouter()
 
@@ -70,9 +71,17 @@ def _check_list(user_id: str, list_id):
         raise HTTPException(404, "That list doesn't exist.")
 
 
+def _worded(text: str, detail=None) -> tuple:
+    """(words, detail, address or None). A link pasted with a to-do becomes its link instead of a long line of text."""
+    words, detail, url = links.lift(" ".join(text.split()), detail) if db.links_supported() else (" ".join(text.split()), detail, None)
+    if len(words) > 500 or len(detail or "") > 1000:
+        raise HTTPException(400, "That is too long for a to-do. Keep it as a note instead.")
+    return words, detail, url
+
+
 @router.post("")
 def create_task(body: TaskCreate, user_id: str = Depends(get_current_user_id)):
-    text = " ".join(body.description.split())
+    text, _detail, url = _worded(body.description)
     if not text:
         raise HTTPException(400, "An item needs some wording.")
     _check_list(user_id, body.list_id)
@@ -88,7 +97,7 @@ def create_task(body: TaskCreate, user_id: str = Depends(get_current_user_id)):
     due_time = date_utils.to_valid_time(body.due_time) if body.due_time else None
     due_date = body.due_date or (date_utils.day_written().isoformat() if (due_time or repeat) else None)
     task_id = db.create_task(user_id, None, text, due_date=due_date, due_time=due_time,
-                             list_id=body.list_id, repeat=repeat, initiative_id=space)
+                             list_id=body.list_id, repeat=repeat, initiative_id=space, link=links.for_item(url, body.list_id is not None))
     search_index.enqueue(user_id, "task", [task_id])
     people.link_known(user_id, text, task_ids=[task_id])
     return {"id": task_id}
@@ -98,6 +107,18 @@ def create_task(body: TaskCreate, user_id: str = Depends(get_current_user_id)):
 def delete_task(task_id: int, user_id: str = Depends(get_current_user_id)):
     db.delete_task(user_id, task_id)
     search_index.enqueue(user_id, "task", [], prune_after=True)
+    return {"ok": True}
+
+
+@router.put("/order")
+def order_tasks(body: TaskOrder, user_id: str = Depends(get_current_user_id)):
+    """The to-dos (or entries of one list) shown together, in the order they were dragged into."""
+    if not db.todo_order_supported():
+        raise HTTPException(503, "Changing the order of to-dos isn't available yet.")
+    if len(body.ids) > 300:
+        raise HTTPException(400, "That is too many to put in order at once.")
+    for n, task_id in enumerate(dict.fromkeys(body.ids), 1):
+        db.update_task_fields(user_id, task_id, sort_order=n)
     return {"ok": True}
 
 
@@ -144,7 +165,7 @@ def update_task(task_id: int, body: TaskStatusUpdate, user_id: str = Depends(get
         if edits["remind_on"] and (db.get_task(user_id, task_id) or {}).get("list_id"):
             raise HTTPException(400, "A list entry can't have a reminder - only to-dos can.")
         if edits["remind_on"] and not date_utils.to_valid_date(edits["remind_on"]):
-            raise HTTPException(400, "remind_on must be YYYY-MM-DD")
+            raise HTTPException(400, "That day can't be read. Pick it again.")
         # a day that is already over everywhere can't be reminded (one day of slack covers every time zone)
         if edits["remind_on"] and edits["remind_on"] < (date.today() - timedelta(days=1)).isoformat():
             raise HTTPException(400, "That day has already passed - pick today or later.")
@@ -156,12 +177,12 @@ def update_task(task_id: int, body: TaskStatusUpdate, user_id: str = Depends(get
     if "remind_time" in edits:
         valid = date_utils.to_valid_time(edits["remind_time"]) if edits["remind_time"] else None
         if edits["remind_time"] and not valid:
-            raise HTTPException(400, "remind_time must look like 19:00 or 7pm")
+            raise HTTPException(400, "Write the reminder time like 19:00 or 7pm.")
         if valid or db.reminder_time_supported():  # clearing it needs the column too, but only if it was ever set
             changes["remind_time"] = valid
             changes["reminded_on"] = None
         if valid and not db.reminder_time_supported():
-            raise HTTPException(503, "Choosing a time for a reminder isn't available yet - run scripts/migration_41_reminder_time.sql first.")
+            raise HTTPException(503, "Choosing a time for a reminder isn't available yet.")
     if "remind_before" in edits:
         minutes = edits["remind_before"]
         if minutes is not None:
@@ -171,9 +192,9 @@ def update_task(task_id: int, body: TaskStatusUpdate, user_id: str = Depends(get
             if not (changes.get("due_date") or edits.get("due_date") or current.get("due_date")):
                 raise HTTPException(400, "Give the task a date before asking to be reminded before it.")
             if not 5 <= minutes <= 7 * 24 * 60:
-                raise HTTPException(400, "remind_before must be between 5 minutes and 7 days.")
+                raise HTTPException(400, "Choose a reminder between 5 minutes and 7 days before.")
             if not db.remind_before_supported():
-                raise HTTPException(503, "Reminding before isn't available yet - run scripts/migration_45_remind_before.sql first.")
+                raise HTTPException(503, "Being reminded before isn't available yet.")
         elif not db.remind_before_supported():
             edits.pop("remind_before")  # nothing to clear
         if "remind_before" in edits:
@@ -214,8 +235,23 @@ def update_task(task_id: int, body: TaskStatusUpdate, user_id: str = Depends(get
             changes["due_date"] = date.today().isoformat()  # a routine starts today unless told otherwise
     if "detail" in edits:
         changes["detail"] = " ".join((edits["detail"] or "").split()) or None
+    if db.links_supported() and ({"link", "description", "detail"} & edits.keys()):
+        current = db.get_task(user_id, task_id) or {}
+        has = current.get("link") or {}
+        if edits.get("link") and edits["link"] != has.get("url"):
+            changes["link"] = links.for_item(edits["link"], bool(changes.get("list_id", current.get("list_id"))))
+            if not changes["link"]:
+                raise HTTPException(400, "That doesn't look like a link. It should start with https://")
+        elif "link" in edits and not edits["link"]:
+            changes["link"], has = None, {}
+        elif not has and ("description" in changes or changes.get("detail")):
+            words, detail, url = _worded(changes.get("description") or current.get("description") or "", changes["detail"] if "detail" in changes else current.get("detail"))
+            if url:
+                changes.update(description=words, detail=detail, link=links.for_item(url, bool(changes.get("list_id", current.get("list_id")))))
+    if len(changes.get("description") or "") > 500 or len(changes.get("detail") or "") > 1000:
+        raise HTTPException(400, "That is too long for a to-do. Keep it as a note instead.")
     if needs_migration and not db.task_extras_supported():
-        raise HTTPException(503, "Priority, reminders and moving tasks aren't available yet - run scripts/migration_38_task_options.sql first.")
+        raise HTTPException(503, "Priority, reminders and moving to-dos aren't available yet.")
     if changes.get("due_time") and not (changes.get("due_date") or db.get_task(user_id, task_id).get("due_date")):
         raise HTTPException(400, "Give the task a date before giving it a time.")
     if changes.get("due_date") is None and "due_date" in changes:
@@ -238,7 +274,7 @@ def update_task(task_id: int, body: TaskStatusUpdate, user_id: str = Depends(get
             db.update_task_fields(user_id, task_id, **changes)
         except Exception as e:
             if "due_time" in changes and "due_time" in str(e):
-                raise HTTPException(503, "Task times aren't available yet - run schema.sql section 32 first.")
+                raise HTTPException(503, "Giving a to-do a time isn't available yet.")
             raise
     search_index.enqueue(user_id, "task", [task_id])
     if changes.get("description"):

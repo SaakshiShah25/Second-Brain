@@ -6,7 +6,9 @@ import { ApiError } from '../api/client'
 import { useInitiatives } from '../api/initiatives'
 import type { CaptureSavedResult, ChatResult, Initiative } from '../api/types'
 import { isOffline } from '../lib/connection'
-import { canQueue, makeOp, queue } from '../lib/outbox'
+import { canQueue, makeOp, onSorted, queue, type Sorted } from '../lib/outbox'
+import { sayError } from '../lib/plainWords'
+import { wentWell } from '../lib/wentWell'
 import { useInitiativeFilter } from '../lib/initiativeFilter'
 import { getInitiativeStyle } from '../lib/initiativeStyle'
 import { splitLeadingMention } from '../lib/mention'
@@ -63,7 +65,7 @@ function AddedStrip({ result, onShow, onClose }: { result: CaptureSavedResult; o
       className="mb-1.5 flex items-center gap-2.5 rounded-2xl border py-1.5 pr-1.5 pl-2.5"
       style={{ background: `color-mix(in srgb, ${color} 12%, var(--color-bg-card))`, borderColor: `color-mix(in srgb, ${color} 30%, transparent)` }}
     >
-      <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-white" style={{ animation: 'task-pop 0.35s ease-out', background: color }}>
+      <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-bg-card" style={{ animation: 'task-pop 0.35s ease-out', background: color }}>
         <Check size={14} strokeWidth={3} />
       </span>
       <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[0.9375rem]">
@@ -149,10 +151,20 @@ export default function TodayComposer({ onAdded, onShow }: { onAdded?: (taskIds:
     return () => document.removeEventListener('pointerdown', away)
   }, [saved, notice])
 
+  // Something kept on this phone while the connection was gone has been saved: shown like any other.
+  const sortedRef = useRef<(s: Sorted) => void>(() => {})
+  sortedRef.current = ({ op, status, result }) => {
+    if (op.chat !== undefined) return
+    if (status === 'done' && result) handleResult(result, op.label)
+    else if (status === 'again') setNotice('Saved.')
+  }
+  useEffect(() => onSorted((s) => sortedRef.current(s)), [])
+
   function showSaved(capture: CaptureSavedResult) {
     onAdded?.(capture.parts.flatMap((p) => p.tasks_created.map((t) => t.id)))
     setNotice(null)
     setSaved({ capture, undone: false })
+    wentWell()
   }
 
   function handleResult(result: ChatResult, sentText: string) {
@@ -209,12 +221,21 @@ export default function TodayComposer({ onAdded, onShow }: { onAdded?: (taskIds:
     setSendingTo(toSpace !== null ? initiatives.find((i) => i.id === toSpace)?.name ?? null : null)
     setNotice(null)
     setText('')
+    const id = crypto.randomUUID()
     try {
-      const result = await chat.mutateAsync({ body: { text: sentText, history: [], initiativeId: toSpace, saveOnly: true } })
+      const result = await chat.mutateAsync({ body: { id, text: sentText, history: [], initiativeId: toSpace, saveOnly: true } })
       if (result.intent === 'capture') setSpaceId(null) // the chosen space is for one note, like on Home
       handleResult(result, sentText)
     } catch (err) {
-      setNotice(err instanceof ApiError ? err.message : `Something went wrong: ${String(err)}`)
+      // The connection dropped, so it may have been saved already: kept under the same id, it is saved once and shown here.
+      if (err instanceof ApiError && err.status === 0 && canQueue()) {
+        const kept = await queue({ ...makeOp('message', sentText, { text: sentText, initiative_id: toSpace, save_only: true }), id }).then(() => true, () => false)
+        if (kept) {
+          setSpaceId(null)
+          return setNotice('Your connection dropped. This is safe on this phone and saves itself when you’re back online.')
+        }
+      }
+      setNotice(sayError(err))
       showError(err)
       setText((cur) => cur || sentText) // hand the text back for a retry
     } finally {

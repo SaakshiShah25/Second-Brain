@@ -295,12 +295,79 @@ def add_why(user_id: str, task: dict, words: str) -> dict:
 def card(task: dict, list_name: Optional[str]) -> dict:
     link = task.get("link") or {}
     return {"task_id": task["id"], "title": task["description"], "list": list_name, "why": task.get("detail"),
-            **{k: link.get(k) for k in ("url", "image", "source", "minutes", "by", "kind")}}
+            **{k: link.get(k) for k in ("url", "image", "source", "minutes", "by", "kind", "tags")}}
 
 
 def saved_reply(done: dict) -> dict:
     lst = f"**{done['list']}**" if done["list"] else "your links"
     return {"answer": f"Already on {lst}." if done["known"] else f"Saved to {lst}.", "link": card(done["task"], done["list"])}
+
+
+# ---------------------------------------------------------------- a link that comes with a to-do
+
+OPEN = "open"                   # the kind of a link that is only what a to-do needs ("fill the form"), not something saved to watch or read
+_LONGEST = 2000
+_AT = r"(?:\b(?:at|on|here|via|using|with|from|link|url|this link|the link|link is|here is the link|link here)\b\s*[:\-–,]*\s*)*"
+_LIFT = re.compile(rf"[\s:,\-–]*[(<\[]?\s*{_AT}[(<\[]?({URL.pattern})\s*[)>\]]?", re.I)
+_DO = re.compile(r"^\W*(?:(?:please|pls|hey|ok|so|and|also|i|we|need to|needs? to|have to|has to|must|should|want to|got to|gotta|to)\s+)*"
+                 r"(?:fill|submit|pay|register|sign|apply|renew|complete|finish|send|share|reply|respond|review|upload|update|join|attend|cancel|schedule|email|mail|"
+                 r"download|install|file|verify|confirm|recharge|prepare|claim|enrol+|book (?:a|an|the|my|our|tickets?|flights?|cabs?|slots?|appointments?)|return|track|fix|check in)\b", re.I)
+_BY_WHEN = re.compile(r"\b(?:by|before|till|deadline|due)\b[\s:]*(?:is\s+|on\s+)?(?:today|tonight|tomorrow|eod|end of|next|this|\d|mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", re.I)
+_TASK_WORD = re.compile(r"\b(?:remind me|to-?do|task)\b", re.I)
+
+
+def is_todo(text: str) -> bool:
+    """ "Fill this form by Friday <link>" is something to do, not something to read later."""
+    words = " ".join(URL.sub(" ", text).split())
+    if any(re.search(p, words, re.I) for _k, p in _WHY_KIND):
+        return False
+    return bool(_DO.search(words) or _BY_WHEN.search(words) or _TASK_WORD.search(words))
+
+
+def for_item(url: Optional[str], in_list: bool = False) -> Optional[dict]:
+    """What is kept of a link that came with an item. The page is not opened, and the address stays exactly as it was given: a form's may
+    hold a code it needs."""
+    url = find(url or "")
+    if not url or len(url) > _LONGEST or not urlsplit(url).hostname:
+        return None
+    name, kind = site(url)
+    return {"url": url, "title": "", "image": None, "source": name, "kind": kind if in_list else OPEN, "minutes": None, "by": None}
+
+
+def lift(words: str, detail: Optional[str] = None) -> tuple:
+    """(words, detail, address or None): the first link taken out of what was typed, so the to-do reads as words and the link is a button.
+    frontend/src/lib/taskLink.ts does the same."""
+    out = [words or "", detail or ""]
+    for i, text in enumerate(out):
+        url = find(text)
+        if not url or len(url) > _LONGEST:
+            continue
+        m = _LIFT.search(text)
+        after = m.group(1)[len(m.group(1).rstrip(").,;!?]}")):].strip(")]}")
+        rest = (text[:m.start()] + after + " " + text[m.end():]) if text[:m.start()].strip() else text[m.end():]
+        out[i] = re.sub(r"\s+", " ", rest).strip(" -–:,;")
+        if not out[0]:
+            out[0] = f"Open {site(url)[0]}"
+        return out[0], out[1] or None, url
+    return out[0], detail, None
+
+
+def attach(text: str, groups: list) -> None:
+    """The links in a message, each given to the to-do it was written with: the only one there is, or the one that shares most words with the
+    sentence the link is in. The AI leaves addresses out of a to-do; nothing is guessed when no to-do fits."""
+    items = [i for g in groups for i in g.get("follow_ups") or [] if isinstance(i, dict) and i.get("description")]
+    said = " ".join(f"{i['description']} {i.get('detail') or ''}" for i in items)
+    words = lambda s: {w for w in re.findall(r"\w{3,}", URL.sub(" ", s).lower())}                 # noqa: E731
+    parts = re.split(r"\n+|(?<=[.!?])\s+", text or "")
+    for n, part in enumerate(parts):
+        url = find(part)
+        free = [i for i in items if not i.get("link_url") and not find(f"{i['description']} {i.get('detail') or ''}")]
+        if not url or url in said or not free:
+            continue
+        near = words(part) or words(parts[n - 1] if n else "")             # a link alone on its line belongs to the line above
+        best = max(free, key=lambda i: len(near & words(i["description"])))
+        if near & words(best["description"]) or (len(items) == 1 and len(URL.findall(text)) == 1):
+            best["link_url"] = url
 
 
 # ---------------------------------------------------------------- what to watch

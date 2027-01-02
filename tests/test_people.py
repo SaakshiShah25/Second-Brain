@@ -1,6 +1,7 @@
 """People: who a note involves (people.py), how it is saved, answered and tidied up. db.py runs for real against an
 in-memory database (fake_supabase.py); only the AI models and the embedding service are pretend."""
 import json
+import time
 
 import pytest
 from cryptography.fernet import Fernet
@@ -786,6 +787,26 @@ def test_coming_up_lists_only_the_next_30_days_soonest_first():
         ("todo", "Send the deck", 2), ("away", "On vacation (until 4 Jan 2027)", 8), ("date", "Priya's birthday", 9)]
 
 
+def test_the_list_says_the_next_thing_with_each_person_as_their_page_does(world):
+    from api.routers import people as routes
+    capture(world, "Met Priya", [person("Priya")], summary="- Met Priya",
+            follow_ups=[{"description": "Send Priya the deck", "due_date": "2026-12-29", "owner": "me"},
+                        {"description": "Priya's birthday", "due_date": "2027-01-05", "repeat": "yearly", "list": "Birthdays"}])
+    capture(world, "Met Ravi", [person("Ravi")], summary="- Met Ravi")
+    ids = {p["name"]: p["id"] for p in db.get_people(U)}
+    up = people_brief.next_up(U, D0)
+    assert set(up) == {ids["Priya"]} and up[ids["Priya"]]["label"] == "Send Priya the deck"
+    assert up[ids["Priya"]] == people_brief.upcoming(people.profile(U, ids["Priya"]), D0)[0]
+    assert {p["name"]: "next" in p for p in routes.list_people(U)["people"]} == {"Priya": True, "Ravi": True}
+    assert not any("next" in p for p in people.overview(U))   # connected apps read this one
+
+
+def test_a_childs_birthday_is_not_called_the_parents():
+    dates = people.key_dates("Neha", [], [{"type": "birthday", "text": "Daughter (Mia): Birthday: 5 January", "own": False},
+                                          {"type": "birthday", "text": "Birthday: 5 October", "own": True}])
+    assert [d["description"] for d in dates] == ["Neha's daughter (Mia): birthday", "Neha's birthday"] and all(d["date"] for d in dates)
+
+
 def test_last_conversation_is_the_newest_note_with_what_was_said_about_them(world):
     capture(world, "Met Priya, she works at Acme.", [person("Priya")], summary="- Met Priya at Acme", date_mentioned="2026-12-01")
     capture(world, "Priya wants to move to Pune next year.", [person("Priya")], summary="- Priya wants to move to Pune",
@@ -794,6 +815,26 @@ def test_last_conversation_is_the_newest_note_with_what_was_said_about_them(worl
     last = people_brief.last_conversation(U, pid, D0)
     assert last["found"] and last["date"] == "2026-12-20" and last["days_ago"] == 7
     assert any("Pune" in line for line in last["lines"]) and not any("Acme" in line for line in last["lines"])
+
+
+def test_last_conversation_says_nothing_twice_and_leaves_nothing_out(world):
+    capture(world, "I met Abhishek today, he is the lead of Java at IBM. He emphasized on completing the DPDP task in a week's time. He sits in Goregaon office.",
+            [person("Abhishek")], summary="- Met Abhishek, lead of Java at IBM", date_mentioned="2026-12-28")
+    world.tables["interaction"][-1]["created_at"] = "2026-12-28T03:55:00+00:00"
+    last = people_brief.last_conversation(U, db.get_people(U)[0]["id"], D0)
+    assert last["lines"] == ["Met Abhishek, lead of Java at IBM", "He emphasized on completing the DPDP task in a week's time.", "He sits in Goregaon office."]
+    assert last["logged_at"] == "2026-12-28T03:55:00+00:00"
+
+
+@pytest.mark.parametrize("lines, left", [
+    (["DPDP task to be completed within a week", "He emphasized on completing the DPDP task in a week's time."], 1),
+    (["Priya wants to move to Pune", "Priya said she wants to move to Pune next year."], 1),
+    (["Priya likes golf", "Priya likes chess"], 2),
+    (["Priya will send the contract on Friday", "Priya is on leave from Monday"], 2),
+    (["Priya shared the hall budget", "Priya said the hall budget is 40000"], 2),
+])
+def test_a_line_is_dropped_only_when_it_adds_nothing(lines, left):
+    assert len(people_context.said_once(lines, "Priya")) == left
 
 
 def test_last_conversation_says_so_when_no_note_involves_them(world):
@@ -811,7 +852,7 @@ def _writer(monkeypatch, written):
         seen["prompt"] = messages[-1]["content"]
         return _Reply(json.dumps(written))
 
-    monkeypatch.setattr(people_brief.llm_chain, "complete", complete)
+    monkeypatch.setattr(people_brief.llm_chain, "quickest", complete)
     people_brief._cache.clear()
     return seen
 
@@ -838,6 +879,45 @@ def test_asking_again_for_an_unchanged_brief_costs_nothing(world, monkeypatch):
     assert seen["calls"] == 1 and charged == [1] and not first["cached"] and second["cached"]
     assert people_brief.brief(U, pid, date(2026, 12, 28), before_model=lambda: charged.append(1))   # a new day reads the dates again
     assert seen["calls"] == 2
+
+
+def test_a_busy_model_is_not_waited_for(monkeypatch):
+    chain = people_brief.llm_chain
+    asked = []
+
+    def call(rung, _messages, **_k):
+        asked.append(rung.model)
+        if rung.model == "slow":
+            time.sleep(0.6)
+        if rung.model == "broken":
+            raise chain.LLMUnavailable("x")
+        return rung.model
+
+    monkeypatch.setattr(chain, "call", call)
+    monkeypatch.setattr(chain, "available", lambda r: r.model != "used up")
+    rungs = {m: chain.Rung("groq", m, 1) for m in ("slow", "used up", "quick", "broken")}
+    began = time.monotonic()
+    assert chain.quickest("t", [rungs["slow"], rungs["used up"], rungs["quick"]], [], head_start=0.1) == "quick" and time.monotonic() - began < 0.5
+    asked.clear()
+    assert chain.quickest("t", [rungs["quick"], rungs["slow"]], [], head_start=0.3) == "quick" and asked == ["quick"]      # one that answers is the only one asked
+    assert chain.quickest("t", [rungs["broken"], rungs["quick"]], [], head_start=9) == "quick"                             # a failure is not waited out
+    assert chain.quickest("t", [rungs["slow"]], [], head_start=0.1) == "slow"                                             # the last one gets its time
+    with pytest.raises(chain.LLMUnavailable):
+        chain.quickest("t", [rungs["used up"], rungs["broken"]], [], head_start=0.1)
+
+
+def test_nobody_slow_is_asked_for_a_recap():
+    rungs = people_brief.llm_chain.RECAP
+    assert rungs[0].model == people_brief.llm_chain.SUPER_NVIDIA and all(r.timeout and r.timeout <= 10 for r in rungs)
+    assert people_brief.llm_chain.QWEN_NVIDIA not in [r.model for r in rungs]
+
+
+def test_notes_of_one_person_are_found(world):
+    capture(world, "Met Priya, she loves golf", [person("Priya", facts=[fact("Loves golf", "likes")])], summary="- Met Priya")
+    pid = db.get_people(U)[0]["id"]
+    world.tables["search_chunk"] = [{"id": n, "user_id": U, "kind": "note", "entity_id": n, "title": "", "text": "x", "item_date": None, "person_ids": who, "initiative_id": None, "meta": {}}
+                                    for n, who in ((1, [pid]), (2, [pid + 1]))]
+    assert [r["id"] for r in db.get_search_chunks(U, person_id=pid)] == [1]                  # a number used to fail in the real client
 
 
 def test_a_brief_for_someone_with_nothing_saved_makes_no_model_call(world, monkeypatch):
@@ -908,3 +988,78 @@ def test_the_ask_box_uses_the_days_allowance_and_the_safety_check(world, monkeyp
 
     monkeypatch.setattr(route.ask_router, "_enforce", lambda *a: None)
     assert route.ask_about(pid, PersonAsk(question="anything"), user_id=U)["answered"] and len(ran) == 1
+
+
+# ---------------------------------------------------------------- one current answer, never two
+
+def _moved(world):
+    capture(world, "Met Neha, she lives in Mumbai and loves golf.", [person("Neha", facts=[fact("Mumbai", "lives_in")])], summary="- Neha lives in Mumbai")
+    capture(world, "Neha stays in Mumbai near the sea.", [person("Neha", "about")], summary="- Neha stays in Mumbai")
+    pid = db.get_people(U)[0]["id"]
+    city = next(f for f in db.get_facts(U) if f["attribute"] == "lives_in")
+    people.edit_fact(U, city["id"], "Lives in Bangalore")             # put right by hand: the notes still say Mumbai
+    return pid
+
+
+def test_an_older_note_never_brings_back_the_old_city(world):
+    import people_context
+    pid = _moved(world)
+    for question in ("Where does Neha live?", "Tell me about Neha"):
+        text = people_context.as_text(people_context.build(U, question, pid))
+        assert "Bangalore" in text and "Mumbai" not in text, question
+    rt = agent._Run(U, db.get_people(U), "Which city is Neha in?")
+    rt.person("Neha")
+    note = db.get_all_interactions(U)[0]
+    assert "Mumbai" not in rt.up_to_date(note["raw_text"], note["date"]) and "Mumbai" not in str(rt.read_notes([f"note:{note['id']}"]))
+    # about the past, the old notes count again
+    assert "Mumbai" in people_context.as_text(people_context.build(U, "Where did Neha live before?", pid))
+
+
+def test_a_newer_note_is_not_hidden_by_an_older_fact(world):
+    import people_context
+    facts = [{"type": "lives_in", "value": "Bangalore", "noted_on": "2026-01-01", "own": True}]
+    assert people_context.outdated("Neha lives in Mumbai", "2025-12-01", facts, [])
+    assert not people_context.outdated("Neha has moved to Pune", "2026-02-01", facts, [])
+    for other in ("The meeting moved to Friday", "She joined the call late", "Is working on the pricing deck in March", "Neha lives in Bangalore, near the lake"):
+        assert not people_context.outdated(other, "2025-12-01", facts, []), other
+
+
+def test_someone_elses_city_in_the_same_note_is_left_alone(world):
+    import people_context
+    facts = [{"type": "lives_in", "value": "Bangalore", "noted_on": "2026-01-01", "own": True}]
+    neha, rohan = {"id": 1, "name": "Neha", "aliases": []}, {"id": 2, "name": "Rohan", "aliases": []}
+    assert people_context.without_outdated("Neha lives in Mumbai. Rohan lives in Mumbai.", "2025-12-01", neha, [rohan], facts, []) == "Rohan lives in Mumbai."
+
+
+def test_a_saved_fact_is_answered_on_the_persons_page_without_ai(world, monkeypatch):
+    import api.routers.people as route
+    from api.schemas import PersonAsk
+    pid = _moved(world)
+    def never(*_a, **_k):
+        raise AssertionError("no AI for this")
+    monkeypatch.setattr(route.moderation, "check", never)
+    monkeypatch.setattr(route.ask_router, "_enforce", never)
+    for question in ("Where does Neha live?", "where does she live"):
+        out = route.ask_about(pid, PersonAsk(question=question), user_id=U)
+        assert out["answered"] and "Bangalore" in out["answer"] and "Mumbai" not in out["answer"]
+
+
+def test_a_city_typed_by_hand_takes_the_place_of_the_old_one(world):
+    import api.routers.people as route
+    from api.schemas import PersonFactCreate
+    capture(world, "Met Neha, she lives in Mumbai", [person("Neha", facts=[fact("Mumbai", "lives_in")])], summary="- Met Neha")
+    pid = db.get_people(U)[0]["id"]
+    route.add_fact(pid, PersonFactCreate(text="Lives in Bangalore"), user_id=U)
+    prof = people.profile(U, pid)
+    assert [f["text"] for f in prof["facts"]] == ["Lives in Bangalore"] and [f["text"] for f in prof["history"]] == ["Lives in Mumbai"]
+    assert people.typed_fact("Works at Acme") == ("company", "Acme") and people.typed_fact("Works as a designer") == ("role", "Designer")
+    for free in ("Works on weekends", "Lives with her parents", "Allergic to nuts"):
+        assert people.typed_fact(free) == ("other", free)
+
+
+def test_merging_two_people_leaves_one_city(world):
+    a, b = people.add_person(U, "Neha Rao"), people.add_person(U, "Neha R")
+    db.add_fact(U, a["id"], "lives_in", "Mumbai", observed_on="2026-01-01", kind="current")
+    db.add_fact(U, b["id"], "lives_in", "Bangalore", observed_on="2026-02-01", kind="current")
+    people.merge(U, a["id"], b["id"])
+    assert [f["value"] for f in db.get_facts(U, b["id"])] == ["Bangalore"]

@@ -32,6 +32,7 @@ import voice
 from api.auth import get_current_user_id
 from api.main import app
 from api.rate_limit import limiter
+from conftest import every_route
 from test_access import house  # noqa: F401 - the fixture
 from test_people import U, world  # noqa: F401 - the fixture
 
@@ -133,21 +134,20 @@ def test_nothing_from_a_private_space_leaves_for_an_ai_whatever_is_done_in_the_a
     assert h.log and not leaks(h)                                    # the index of everything was built: the open spaces were sent, this was not
     numbers = sorted({r["id"] for t in access.SPACED | access.DERIVED | {"initiative", "person"} for r in h.store.tables.get(t, []) if isinstance(r.get("id"), int)})
     skip = ("/api/admin", "/api/billing", "/api/account", "/api/push", "/api/google", "/api/inbound", "/api/whatsapp", "/api/launch")
-    for route in app.routes:
-        for method in sorted((getattr(route, "methods", None) or set()) - {"HEAD", "OPTIONS", "DELETE"}):       # (deleting has its own test)
-            if not route.path.startswith("/api/") or route.path.startswith(skip):
-                continue
-            slots = [p for p in route.path.split("/") if p.startswith("{")]
-            for n in numbers if slots else [0]:
-                url = route.path
-                for slot in slots:
-                    url = url.replace(slot, str(h.diary if slot == "{space_id}" and len(slots) > 1 else n), 1)
-                body = {"text": "What did Priya say about the plan?", "query": "What did Priya say about the plan?", "question": "What did Priya say about the plan?", "name": "x", "description": "call mom",
-                        "initiative_id": h.diary, "space_id": h.diary, "raw_text": "Priya likes tea", "summary": "Priya likes tea", "ids": numbers[:30], "value": "Likes tea", "title": "x"}
-                if route.path == "/api/initiatives/{initiative_id}":
-                    body.pop("name")
-                h.app.request(method, url, **({} if method == "GET" else {"json": body}))
-                tried += 1
+    for method, path in every_route(app):
+        if method == "DELETE" or path.startswith(skip):                                                          # (deleting has its own test)
+            continue
+        slots = [p for p in path.split("/") if p.startswith("{")]
+        for n in numbers if slots else [0]:
+            url = path
+            for slot in slots:
+                url = url.replace(slot, str(h.diary if slot == "{space_id}" and len(slots) > 1 else n), 1)
+            body = {"text": "What did Priya say about the plan?", "query": "What did Priya say about the plan?", "question": "What did Priya say about the plan?", "name": "x", "description": "call mom",
+                    "initiative_id": h.diary, "space_id": h.diary, "raw_text": "Priya likes tea", "summary": "Priya likes tea", "ids": numbers[:30], "value": "Likes tea", "title": "x"}
+            if path == "/api/initiatives/{initiative_id}":
+                body.pop("name")
+            h.app.request(method, url, **({} if method == "GET" else {"json": body}))
+            tried += 1
     assert tried > 500 and not leaks(h)
 
 
@@ -163,6 +163,21 @@ def test_questions_and_notes_on_home_never_bring_it_along(sent, url):
         before = len(h.log)
         assert h.app.post(path, json=body).status_code == 200 and len(h.log) > before, path
     assert not leaks(h)
+
+
+def test_no_kind_of_question_and_no_second_look_brings_it_along(sent, monkeypatch, capsys):
+    """Answering the newer way (lookups.py): a whole period, a comparison, a total, a follow-up; and a writer that asks for the private word."""
+    h = sent
+    monkeypatch.setitem(SAYS, "answered", False)
+    monkeypatch.setitem(SAYS, "missing", "diary plan quote")
+    before = [{"role": "user", "content": "Tell me about Priya"}, {"role": "assistant", "content": "She likes tea."}]
+    for space in (None, h.work):
+        for text in ("What did I do this month?", "What happened today?", "Compare the plan and the quote", "How much have I spent on the plan?", "When did I last meet Priya?", "Catch me up on the plan",
+                     "And what did she say about the plan?", "how much was it?"):
+            asked = len(h.log)
+            assert h.app.post("/api/chat", json={"text": text, "history": before, "initiative_id": space}).status_code == 200
+            assert len(h.log) > asked, text
+    assert not leaks(h) and "using fixed pipeline" not in capsys.readouterr().out
 
 
 def test_a_question_whose_words_are_in_a_private_space_says_so_without_the_ai_knowing(sent):

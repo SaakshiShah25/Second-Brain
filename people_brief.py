@@ -16,9 +16,11 @@ then gpt-oss-20b, then the NVIDIA / Qwen backups). Asking a question on the page
 
 import hashlib
 import json
+import time
 from datetime import date
 from typing import Callable, Optional
 
+import access
 import db
 import fact_rules
 import llm_chain
@@ -68,22 +70,42 @@ def upcoming(profile: dict, today: Optional[date] = None, days: int = UPCOMING_D
     return out
 
 
+def next_up(user_id: str, today: Optional[date] = None) -> dict:
+    """{person id: the soonest thing coming up with them}, for the list of people. Only for the person's own screen: it can hold
+    words from a Private space, so it is not part of people.overview, which connected apps read too."""
+    tasks = {t["id"]: t for t in db.get_all_tasks_with_context(user_id, "open")}
+    theirs: dict = {}
+    for task_id, person_id in db.get_task_links(user_id):
+        if task_id in tasks:
+            theirs.setdefault(person_id, []).append(tasks[task_id])
+    facts = {p["id"]: p["facts"] for p in people.memory(user_id)}
+    out = {}
+    for p in db.get_people(user_id):
+        mine, known = theirs.get(p["id"], []), facts.get(p["id"], [])
+        coming = upcoming({"dates": people.key_dates(p["name"], mine, known), "facts": known,
+                           "tasks": [t for t in mine if t.get("repeat") != "yearly"]}, today)
+        if coming:
+            out[p["id"]] = coming[0]
+    return out
+
+
 # ---------------------------------------------------------------- the last conversation
 
 def last_conversation(user_id: str, person_id: int, today: Optional[date] = None) -> Optional[dict]:
-    """The newest note that has something about this person: when, where it is filed, and what it said about them.
+    """The newest note that has something about this person: when it was logged, where it is filed, and its summary about them.
     None when the person doesn't exist; {"found": False} when no note has anything about them yet."""
     today = today or date.today()
     profile = people.profile(user_id, person_id)
     if not profile:
         return None
-    recent = people_context.recent_notes(user_id, profile, 1)
+    recent = people_context.recent_notes(user_id, profile, 1, as_written=True, gist=True)
     if not recent:
         return {"found": False}
     note = recent[0]
     spaces = {i["id"]: i["name"] for i in db.get_initiatives(user_id)}
     ago = _days_until(note.get("date"), today)
-    return {"found": True, "note_id": note["id"], "date": note.get("date"), "days_ago": -ago if ago is not None else None,
+    return {"found": True, "note_id": note["id"], "date": note.get("date"), "logged_at": next((n.get("logged_at") for n in profile["notes"] if n["id"] == note["id"]), None),
+            "days_ago": -ago if ago is not None else None,
             "space": spaces.get(note.get("initiative_id"), "Others"), "initiative_id": note.get("initiative_id"),
             "lines": note["lines"]}
 
@@ -115,7 +137,7 @@ def _open_todos(profile: dict, today: date) -> list:
     return out
 
 
-def _evidence(user_id: str, profile: dict, today: date) -> tuple:
+def _evidence(user_id: str, profile: dict, today: date, where: Optional[tuple] = None) -> tuple:
     """(the evidence text, whether there is anything in it besides the name)."""
     p = profile["person"]
     lines = [f"Today: {today.isoformat()} ({today.strftime('%A')})", f"Name: {p['name']}"]
@@ -133,7 +155,7 @@ def _evidence(user_id: str, profile: dict, today: date) -> tuple:
     if soon:
         lines.append(f"Coming up (next {UPCOMING_DAYS} days): " + "; ".join(
             f"{e['label']} - {e['date']}, " + ("today" if e["in_days"] == 0 else f"in {e['in_days']} days") for e in soon))
-    notes = people_context.recent_notes(user_id, profile, 1 + EARLIER_NOTES)
+    notes = people_context.recent_notes(user_id, profile, 1 + EARLIER_NOTES, where=where)
     for i, n in enumerate(notes):
         lines.append(("Last conversation" if i == 0 else "Earlier note") + f" ({n.get('date') or 'undated'}): "
                      + " | ".join(n["lines"][:3 if i == 0 else 2]))
@@ -155,11 +177,14 @@ def brief(user_id: str, person_id: int, today: Optional[date] = None,
     """{"empty", "summary", "points", "cached"}, or None when the person doesn't exist. `before_model` runs just before the
     model is called - the route charges the day's allowance there, so an empty or repeated brief costs none."""
     today = today or date.today()
-    profile = people.profile(user_id, person_id)
+    began = time.monotonic()
+    with access.Pool(max_workers=2) as pool:
+        about, where = pool.submit(people.profile, user_id, person_id), pool.submit(people_context.who_is_where, user_id)
+    profile = about.result()
     if not profile:
         return None
     name = profile["person"]["name"]
-    evidence, has_something = _evidence(user_id, profile, today)
+    evidence, has_something = _evidence(user_id, profile, today, where.result())
     if not has_something:
         return {"empty": True, "cached": False, "points": [],
                 "summary": f"Nothing is saved about {name} yet. Once a note mentions them, a summary will appear here."}
@@ -168,11 +193,13 @@ def brief(user_id: str, person_id: int, today: Optional[date] = None,
         return {"empty": False, "cached": True, **_cache[key]}
     if before_model:
         before_model()
-    resp = llm_chain.complete(
-        "answer", llm_chain.ANSWER,
-        [{"role": "system", "content": _PROMPT}, {"role": "user", "content": f"<evidence>\n{evidence}\n</evidence>"}],
-        temperature=0.2, json_mode=True, timeout=40, max_wait=6,
+    asked = time.monotonic()
+    resp = llm_chain.quickest(
+        "answer", llm_chain.RECAP,
+        [{"role": "system", "content": _PROMPT}, {"role": "user", "content": text_utils.inside("evidence", evidence)}],
+        temperature=0.2, json_mode=True, timeout=10,
     )
+    print(f"[recap] reading what is saved {asked - began:.1f}s, writing {time.monotonic() - asked:.1f}s")       # no names, no words
     try:
         result = _clean(json.loads(resp.choices[0].message.content))
     except (json.JSONDecodeError, TypeError, AttributeError):

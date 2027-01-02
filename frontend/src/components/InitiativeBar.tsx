@@ -12,6 +12,7 @@ import { useInitiativeFilter, type FilterScope } from '../lib/initiativeFilter'
 import Chip, { ChipRow } from './Chip'
 import InitiativesManager from './InitiativesManager'
 import Sheet from './Sheet'
+import IconTile, { KindTile } from './IconTile'
 
 // The one initiative picker, pinned to the bottom of both Tasks and Notes - right under the thumb. The
 // selection is shared (lib/initiativeFilter), so switching tabs keeps the
@@ -30,7 +31,7 @@ export default function InitiativeBar({ counts, search, hideChips = false, scope
 
   // A deleted initiative can't stay selected.
   useEffect(() => {
-    if (typeof filter === 'number' && filter > 0 && initiatives && !initiatives.some((i) => i.id === filter)) setFilter(null)
+    if (typeof filter === 'number' && filter > 0 && initiatives && !initiatives.some((i) => i.id === filter)) setFilter(null, { replace: true })
   }, [initiatives, filter, setFilter])
 
   // Whichever space is chosen (from the list or a chip) is scrolled to the middle of the row, so it never hides off-screen.
@@ -94,8 +95,8 @@ export default function InitiativeBar({ counts, search, hideChips = false, scope
         {chipSpaces.map((i) => {
           const style = getInitiativeStyle(i)
           return (
-            <Chip key={i.id} data-space={i.id} active={filter === i.id} color={style?.color} onClick={() => setFilter(i.id)}>
-              {style && <style.Icon size={14} strokeWidth={2} />}
+            <Chip key={i.id} data-space={i.id} active={filter === i.id} color={style?.vivid} onClick={() => setFilter(i.id)}>
+              {style && <style.Icon size={15} strokeWidth={2.2} style={filter === i.id ? undefined : { color: style.vivid }} />}
               {i.name}
               {count(i.id)}
             </Chip>
@@ -150,9 +151,7 @@ export default function InitiativeBar({ counts, search, hideChips = false, scope
                   aria-pressed={selected}
                   className={`pressable flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left ${selected ? 'bg-accent-soft' : ''}`}
                 >
-                  <span className="flex w-5 flex-shrink-0 items-center justify-center">
-                    {r.style ? <r.style.Icon size={17} strokeWidth={2.1} style={{ color: r.style.color }} /> : null}
-                  </span>
+                  {r.style ? <IconTile icon={r.style.Icon} color={r.style.color} size="sm" /> : r.value === null ? <IconTile icon={ListFilter} size="sm" quiet /> : <KindTile kind="other" size="sm" />}
                   <span className={`min-w-0 flex-1 truncate text-[0.9375rem] ${selected ? 'font-semibold' : ''}`}>{r.name}</span>
                   {r.count ? <span className="flex-shrink-0 text-[0.8125rem] text-text-muted">{r.count}</span> : null}
                   {selected && <Check size={17} strokeWidth={2.4} className="flex-shrink-0 text-accent" />}

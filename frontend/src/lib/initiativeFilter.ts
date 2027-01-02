@@ -1,59 +1,59 @@
 import { useSyncExternalStore } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 
 // The initiative the user is focused on. null = All, -1 = Others (no initiative), else an initiative id.
 export type InitiativeFilter = null | -1 | number
 
-// Two independent focuses: the spaces / notes screens share one (opening a space there sets it), and Today has its
-// own - so opening a space on the Notes tab no longer quietly narrows what Today shows.
+// Two independent focuses. Which space is open on the Spaces page is in the address (/notes?space=5&part=notes), so Back goes from a
+// note to the space's notes, to the space, to all spaces, one step at a time. My to-dos has its own, kept for going back and reloading.
 export type FilterScope = 'spaces' | 'today'
+export const SPACE_PARTS = ['todos', 'notes', 'lists', 'links'] as const
+export type SpacePart = (typeof SPACE_PARTS)[number]
 
-function makeStore(key: string) {
-  const listeners = new Set<() => void>()
-  function read(): InitiativeFilter {
-    try {
-      const raw = localStorage.getItem(key)
-      if (raw === null) return null
-      const n = Number(raw)
-      return Number.isInteger(n) && (n === -1 || n > 0) ? n : null
-    } catch {
-      return null
-    }
+/** The address of a space (-1 = Others), of one part of it, and of one thing in that part (`at`), which is then shown to you. */
+export function spacePath(space: InitiativeFilter, part?: SpacePart | null, at?: number): string {
+  if (space === null) return '/notes'
+  return `/notes?space=${space === -1 ? 'others' : space}${part ? `&part=${part}` : ''}${part && at ? `&at=${at}` : ''}`
+}
+export function spaceIn(pathname: string, search: string): InitiativeFilter {
+  if (pathname !== '/notes') return null
+  const said = new URLSearchParams(search).get('space')
+  if (said === 'others') return -1
+  const n = Number(said)
+  return Number.isInteger(n) && n > 0 ? n : null
+}
+
+const TODAY = 'confia.todayFilter'
+const listeners = new Set<() => void>()
+let today: InitiativeFilter = (() => {
+  try {
+    const n = Number(sessionStorage.getItem(TODAY))
+    return Number.isInteger(n) && (n === -1 || n > 0) ? n : null
+  } catch {
+    return null
   }
-  let current: InitiativeFilter = read()
-  return {
-    get: () => current,
-    set(value: InitiativeFilter) {
-      current = value
-      try {
-        if (value === null) localStorage.removeItem(key)
-        else localStorage.setItem(key, String(value))
-      } catch {
-        // Private mode etc. - the choice still holds for this session.
-      }
-      listeners.forEach((l) => l())
-    },
-    subscribe(listener: () => void) {
-      listeners.add(listener)
-      return () => {
-        listeners.delete(listener)
-      }
-    },
+})()
+export function setTodayFilter(value: InitiativeFilter) {
+  today = value
+  try {
+    if (value === null) sessionStorage.removeItem(TODAY)
+    else sessionStorage.setItem(TODAY, String(value))
+  } catch {
+    // Private mode etc. - the choice still holds for this session.
   }
+  listeners.forEach((l) => l())
+}
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => void listeners.delete(l)
 }
 
-const stores: Record<FilterScope, ReturnType<typeof makeStore>> = {
-  spaces: makeStore('confia.initiativeFilter'),
-  today: makeStore('confia.todayFilter'),
-}
-
-export function setInitiativeFilter(value: InitiativeFilter, scope: FilterScope = 'spaces') {
-  stores[scope].set(value)
-}
-
-export function useInitiativeFilter(scope: FilterScope = 'spaces'): [InitiativeFilter, (value: InitiativeFilter) => void] {
-  const store = stores[scope]
-  const value = useSyncExternalStore(store.subscribe, store.get)
-  return [value, store.set]
+export function useInitiativeFilter(scope: FilterScope = 'spaces'): [InitiativeFilter, (value: InitiativeFilter, options?: { replace?: boolean }) => void] {
+  const ofToday = useSyncExternalStore(subscribe, () => today)
+  const { pathname, search } = useLocation()
+  const navigate = useNavigate()
+  if (scope === 'today') return [ofToday, setTodayFilter]
+  return [spaceIn(pathname, search), (value, options) => navigate(spacePath(value), options)]
 }
 
 /** Whether something tagged with `initiativeId` (null = none) passes the filter. */

@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, CalendarDays, ChevronLeft, Eraser, ListTodo, MapPin, MessageCircleQuestion, Mic, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowDown, CalendarCheck, MapPin, SquarePen, TextAlignStart, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useLocation, useSearchParams } from 'react-router-dom'
-import { useChat } from '../api/chat'
-import { useRatingPrompt } from '../api/feedback'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { stopMessage, useChat, useInvalidateOnCapture, whatBecameOf } from '../api/chat'
 import { api, ApiError } from '../api/client'
 import { useInitiatives } from '../api/initiatives'
 import StartMeetingSheet from '../components/meetings/StartMeetingSheet'
@@ -11,81 +10,86 @@ import { showError } from '../lib/errorDialog'
 import { canRecordMeetings } from '../lib/meetingRecorder'
 import { upgradeShown, whenUpgraded } from '../lib/upgrade'
 import type { CaptureSavedResult, ChatMessage, ChatResult, PeopleResponse, PersonProfile } from '../api/types'
-import ConfiaLogo from '../components/ConfiaLogo'
-import ConfirmDialog from '../components/ConfirmDialog'
-import { ProfileButton } from '../components/PageHeader'
 import Greeting from '../components/Greeting'
-import NowCards from '../components/NowCards'
-import Sheet from '../components/Sheet'
+import ChatsDrawer from '../components/chat/ChatsDrawer'
 import ChatBubble from '../components/chat/ChatBubble'
 import TypingIndicator from '../components/chat/TypingIndicator'
 import ChatInput, { type ChatInputHandle } from '../components/chat/ChatInput'
-import RatingCard from '../components/RatingCard'
 import UploadSheet from '../components/documents/UploadSheet'
 import ReportSheet from '../components/ReportSheet'
 import { formatSavedMessage } from '../lib/savedMessage'
 import { answerOffline } from '../lib/offlineAnswers'
 import { looksLikeQuestion } from '../lib/outboxRules'
+import { sayError } from '../lib/plainWords'
+import { wentWell } from '../lib/wentWell'
 import { canQueue, makeOp, queue } from '../lib/outbox'
+import { useMyToday } from '../lib/useMyToday'
+import { useSwipeDrawer } from '../lib/useSwipeDrawer'
 import { todayIso } from '../lib/items'
 import { useChatSession } from '../chat/ChatSessionContext'
 import { deleteCapture } from '../lib/undoCapture'
 import { useVoiceInput } from '../lib/useVoiceInput'
 import { splitLeadingMention } from '../lib/mention'
+import { openHistory } from '../lib/openHistory'
 import { isOffline } from '../lib/connection'
 import { useUsageMode } from '../lib/usageMode'
 import { groupChatByDay } from '../lib/chatDays'
 import { useTasks } from '../api/tasks'
 import { useNotes } from '../api/notes'
-import { useNow } from '../api/boards'
-import { useOpenSpace } from '../lib/useOpenSpace'
+import { getInitiativeStyle } from '../lib/initiativeStyle'
+import { LONG } from '../lib/conversations'
+import { type Kind } from '../lib/kinds'
+import { KindTile } from '../components/IconTile'
+import { landingNow, topNow } from '../lib/trail'
 
-// One shared soft tint for every Home starter tile - the tiles are
-// equal-weight shortcuts, so a different hue on each only added noise.
-const STARTER_TINT = 'bg-accent-soft text-accent'
+const RESTED = 3 * 3600_000 // a chat left alone this long doesn't greet you when you come back: a new one does, and the old one is in the panel
+let lookedAt = { chat: '', at: 0 } // the chat last on screen, and when: an old one opened again on purpose is still there after a look at another page
 
 // The chips sit over the scrolling chat: a see-through tint lets the words behind show through,
 // so the tint is mixed into the page colour to make an opaque one.
 const SOLID_CHIP = { background: 'color-mix(in srgb, var(--sb-accent) 14%, var(--sb-bg))' }
 
-// The conversation so far goes to the AI with a question. What came out of a Private space, or went into one, stays out of it,
-// together with the message that brought it up.
-function openHistory(messages: ChatMessage[], privateIds: Set<number>) {
-  const closed = messages.map((m) => !!m.private || !!m.waiting || !!m.capture?.parts.some((p) => p.initiative_id !== null && privateIds.has(p.initiative_id)))
-  return messages.filter((m, i) => !closed[i] && !(m.role === 'user' && closed[i + 1])).map(({ role, content }) => ({ role, content }))
-}
-
-// Home's conversation, and - with `spaceId` - a space's own (0 = Others): saved there, and answered from there first.
-export default function ChatPage({ spaceId = null }: { spaceId?: number | null }) {
-  const { messages, setMessages } = useChatSession(spaceId)
-  const openSpace = useOpenSpace()
+// Home, and the one chat for everything. A space can be attached to it: what is said is then saved there, and answered from there first.
+export default function ChatPage() {
+  const { current, messages, setMessages, space: spaceId, setSpace, start } = useChatSession()
   const [params, setParams] = useSearchParams()
-  const { data: now } = useNow()
-  const nowCount = spaceId === null ? now?.cards.length ?? 0 : 0
-  const [showNow, setShowNow] = useState(false)
+  const pageRef = useRef<HTMLDivElement>(null)
+  const drawerRef = useRef<HTMLElement>(null)
+  const scrimRef = useRef<HTMLDivElement>(null)
+  const [showChats, setShowChats] = useSwipeDrawer(pageRef, drawerRef, scrimRef)
+  const { count: todayCount } = useMyToday()
+  // Before anything is drawn, so that the old chat never shows for a moment. What is written next then starts a chat of its own.
+  useLayoutEffect(() => {
+    const last = messages[messages.length - 1]?.at
+    const justOpen = lookedAt.chat === current.id && Date.now() - lookedAt.at < RESTED
+    if (last && !justOpen && Date.now() - new Date(last).getTime() > RESTED) start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => () => void (lookedAt = { chat: current.id, at: Date.now() }), [current.id])
   const { state: handed } = useLocation() as { state: { draft?: string } | null }
   const [inputText, setInputText] = useState(handed?.draft ?? '') // words shared from another app (SharePage)
+  // A starter's example, shown in the empty box until it is used, replaced or closed.
+  const [example, setExample] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [meeting, setMeeting] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
   const [stage, setStage] = useState<string | null>(null)
-  const [selectedInitiativeId, setSelectedInitiativeId] = useState<number | null>(null)
   const { data: initiativeList = [], isSuccess: spacesKnown } = useInitiatives()
   const spaceName = spaceId === null ? null : spaceId === 0 ? 'Others' : initiativeList.find((i) => i.id === spaceId)?.name ?? 'this space'
-  const selectedInitiative = initiativeList.find((i) => i.id === selectedInitiativeId) ?? null
+  const spaceStyle = getInitiativeStyle(initiativeList.find((i) => i.id === spaceId) ?? null)
   const privateIds = new Set(initiativeList.filter((i) => i.privacy === 'private').map((i) => i.id))
-  const noAI = privateIds.has(spaceId ?? selectedInitiativeId ?? 0)
+  const noAI = privateIds.has(spaceId ?? 0)
   const [pendingLocation, setPendingLocation] = useState<{ lat: number; lng: number } | null>(null)
   const [locationLoading, setLocationLoading] = useState(false)
-  const [confirmingClear, setConfirmingClear] = useState(false)
   const [reporting, setReporting] = useState<{ about: string; reply: string; tag?: string } | null>(null)
-  const ratingPrompt = useRatingPrompt()
   const usage = useUsageMode()
   const queryClient = useQueryClient()
 
   const scrollAnchorRef = useRef<HTMLDivElement>(null)
   const chatInputRef = useRef<ChatInputHandle>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
+  const sentId = useRef<string | null>(null) // the message being answered (Stop, and a dropped connection)
+  const invalidate = useInvalidateOnCapture()
 
   const chatMutation = useChat()
   // For the date headings of older messages (lib/chatDays): when the things their replies saved were created.
@@ -100,7 +104,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
       chatInputRef.current?.focus()
     },
     onBusyChange: setIsBusy,
-    spaceId: spaceId || selectedInitiativeId,
+    spaceId: spaceId || null,
     closed: noAI,
   })
   const { isRecording, isPaused } = voice
@@ -109,8 +113,12 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
   // scrollIntoView on the anchor - the composer is sticky over the bottom
   // of that container, so aligning the anchor to the viewport's bottom
   // edge would leave the newest message hidden behind it.
+  const left = useRef(landingNow() === 'back' && topNow() > 0 ? 0 : -1) // come back to: it stays where it was until something new is said
   useEffect(() => {
     if (messages.length === 0 && !isBusy) return
+    if (left.current === 0) left.current = messages.length
+    if (left.current === messages.length && !isBusy) return
+    left.current = -1
     const scroller = scrollAnchorRef.current?.closest('#app-scroll')
     scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
   }, [messages, isBusy])
@@ -165,6 +173,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
   // the user can change where any part went from there too.
   function handleSavedCapture(result: CaptureSavedResult, isPrivate = false) {
     appendMessage('assistant', formatSavedMessage(result), { capture: result, ...(isPrivate ? { private: true } : {}) })
+    wentWell()
   }
 
   // Takes back everything one capture saved: its items, then its notes (deleting a note would take that
@@ -223,7 +232,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
       setInputText((cur) => cur || text)
       return
     }
-    const space = toSpace ?? selectedInitiativeId
+    const space = toSpace
     if (!asNote && looksLikeQuestion(text)) {
       const on = {
         tasks: savedTasks?.tasks ?? [], notes: savedNotes ?? [], spaces: initiativeList,
@@ -231,10 +240,10 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
         profiles: queryClient.getQueriesData<PersonProfile>({ queryKey: ['people'] }).flatMap(([, p]) => (p?.person && p.facts ? [p] : [])),
       }
       appendMessage('user', text, { private: true })
-      appendMessage('assistant', answerOffline(text, on, todayIso(), spaceId ?? toSpace), { status: true, private: true, saveAsNote: text })
+      appendMessage('assistant', answerOffline(text, on, todayIso(), spaceId ?? toSpace), { status: true, answer: true, private: true, saveAsNote: text })
       return
     }
-    const op = makeOp('message', text, { text, initiative_id: space, space_id: spaceId || null, as_note: asNote, geo_lat: pendingLocation?.lat ?? null, geo_lng: pendingLocation?.lng ?? null }, { chat: spaceId })
+    const op = makeOp('message', text, { text, initiative_id: space, space_id: spaceId || null, as_note: asNote, geo_lat: pendingLocation?.lat ?? null, geo_lng: pendingLocation?.lng ?? null }, { chat: null })
     try {
       await queue(op)
     } catch {
@@ -244,7 +253,31 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
     }
     appendMessage('user', text, { waiting: op.id })
     setPendingLocation(null)
-    setSelectedInitiativeId(null)
+  }
+
+  // The connection dropped after this was sent, so it may well have been saved. Never "network error": something to save is kept
+  // here under the same id and settles by itself (once, however often it is sent), and for a question the answer is fetched.
+  async function afterDrop(id: string, text: string, asNote: boolean, toSpace: number | null, signal: AbortSignal) {
+    if (canQueue() && (asNote || !looksLikeQuestion(text))) {
+      const op = { ...makeOp('message', text, { text, initiative_id: toSpace, space_id: spaceId || null, as_note: asNote, geo_lat: pendingLocation?.lat ?? null, geo_lng: pendingLocation?.lng ?? null }, { chat: null }), id }
+      const kept = await queue(op).then(() => true, () => false)
+      if (kept) {
+        setMessages((prev) => {
+          const at = prev.findLastIndex((m) => m.role === 'user' && m.content === text)
+          return at < 0 ? [...prev, { role: 'user', content: text, at: new Date().toISOString(), waiting: id }] : prev.map((m, i) => (i === at ? { ...m, waiting: id } : m))
+        })
+        setPendingLocation(null)
+        return
+      }
+    }
+    setStage('reconnecting')
+    const result = await whatBecameOf(id, signal)
+    if (result) {
+      if (result.intent === 'capture') invalidate()
+      return handleChatResult(result, text)
+    }
+    appendMessage('assistant', "Your connection dropped, so that didn't go through. Your message is back in the box - send it again when you're online.", { status: true })
+    setInputText((cur) => cur || text)
   }
 
   async function submitText(text: string, asNote = false, toSpace: number | null = null) {
@@ -255,14 +288,17 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
     setIsBusy(true)
     const controller = new AbortController()
     abortControllerRef.current = controller
+    const id = crypto.randomUUID()
+    sentId.current = id
     try {
       const result = await chatMutation.mutateAsync({
         body: {
+          id,
           text,
           history: historyForRequest,
           geoLat: pendingLocation?.lat,
           geoLng: pendingLocation?.lng,
-          initiativeId: toSpace ?? selectedInitiativeId,
+          initiativeId: toSpace,
           spaceId: spaceId || null,
           asNote,
         },
@@ -270,12 +306,19 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
         onStage: setStage,
       })
       setPendingLocation(null) // one-shot per note, not sticky across future sends
-      if (result.intent === 'capture') setSelectedInitiativeId(null) // likewise the chosen space
       handleChatResult(result, text)
       // Not processed because the AI was unavailable - hand the text back so
       // it can be sent again without retyping.
       if (result.intent === 'blocked' && result.reason === 'unavailable') setInputText((cur) => cur || text)
-    } catch (err) {
+    } catch (sendingErr) {
+      let err = sendingErr
+      if (err instanceof ApiError && err.status === 0) {
+        try {
+          return await afterDrop(id, text, asNote, toSpace, controller.signal)
+        } catch (later) {
+          err = later
+        }
+      }
       if (err instanceof DOMException && err.name === 'AbortError') {
         appendMessage('assistant', '_Stopped._', { status: true })
       } else {
@@ -292,7 +335,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
               submitRef.current(text, asNote, toSpace)
             },
           })
-        } else appendMessage('assistant', err instanceof ApiError ? err.message : `Something went wrong: ${String(err)}`)
+        } else appendMessage('assistant', sayError(err))
         showError(err)
         setInputText((cur) => cur || text)
       }
@@ -306,149 +349,122 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
   // Opened by a mic button elsewhere (?mic=1) or by a card that asks something (?ask=...): do it once, then clean the address.
   const arrived = useRef(false)
   useEffect(() => {
-    if (arrived.current) return
     const ask = params.get('ask')
-    if (!ask && params.get('mic') !== '1') return
-    if (spaceId && !spacesKnown) return // is it a Private one? Not a word is recorded before that is known
+    const mic = params.get('mic') === '1'
+    const from = params.get('space') // opened from a space: that is what the chat is about now
+    if (!ask && !mic && from === null) {
+      arrived.current = false // the address is clean again: the next one counts, also while this page stays open
+      return
+    }
+    if (arrived.current) return
+    if (from !== null) {
+      setSpace(Number(from) || null)
+    }
+    if ((from !== null ? Number(from) : spaceId) && !spacesKnown) return // is it a Private one? Not a word is recorded before that is known
     arrived.current = true
     setParams({}, { replace: true })
-    if (ask) submitText(ask)
-    else voice.start()
+    // Once this page has drawn itself with that space.
+    window.setTimeout(() => (ask ? submitRef.current(ask) : mic ? voiceRef.current() : chatInputRef.current?.focus()), 0)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spacesKnown])
+  }, [spacesKnown, params])
 
   // The message waits in the box and goes by itself once the plan is on (lib/upgrade.ts); by then this page has re-rendered.
   const submitRef = useRef(submitText)
   submitRef.current = submitText
+  const voiceRef = useRef(voice.start)
+  voiceRef.current = voice.start
 
   function stopRequest() {
     abortControllerRef.current?.abort()
+    if (sentId.current) stopMessage(sentId.current)
   }
 
   const hasPending = false
   const showTyping = isBusy && !hasPending && !isRecording && !voice.isTranscribing
-  const isEmpty = messages.length === 0 && !hasPending
+  const isEmpty = messages.length === 0 && !isBusy && current.messages !== null
+
+  function newChat() {
+    setExample(null)
+    start()
+    setInputText('')
+    document.getElementById('app-scroll')?.scrollTo({ top: 0 })
+  }
 
   // Starters for the empty state - each one is a real shortcut into the
   // same flows the composer offers, not decorative copy - tailored to what
   // the account is used for (Settings > Using MyConfía for).
-  function prefill(text: string) {
-    setInputText(text)
+  function suggest(text: string) {
+    setInputText('')
+    setExample(text)
     chatInputRef.current?.focus()
   }
-  const starters = {
+  const starters = ({
     work: [
-      { icon: Mic, title: 'Log a meeting', body: 'Talk through what was said and agreed', onClick: () => voice.start() },
-      { icon: ListTodo, title: 'Try your first reminder', body: '“Remind me to send Priya the deck by 5 today”', onClick: () => prefill('Remind me to send Priya the deck by 5 today') },
-      { icon: MessageCircleQuestion, title: 'Ask your notes', body: '“What did I note about…”', onClick: () => prefill('What did I note about ') },
+      { kind: 'talk', title: 'Log a meeting', body: 'Talk through what was said and agreed', onClick: () => voice.start() },
+      { kind: 'reminder', title: 'Set a reminder', body: '“Remind me to send Priya the deck by 5 today”', onClick: () => suggest('Remind me to send Priya the deck by 5 today') },
+      { kind: 'ask', title: 'Ask your notes', body: '“What did I note about the budget?”', onClick: () => suggest('What did I note about the budget?') },
     ],
     personal: [
-      { icon: Mic, title: 'Capture a thought', body: 'Say it out loud — I’ll sort it', onClick: () => voice.start() },
-      { icon: ListTodo, title: 'Try your first reminder', body: '“Remind me to call mom tonight at 8”', onClick: () => prefill('Remind me to call mom tonight at 8') },
-      { icon: MessageCircleQuestion, title: 'Ask your notes', body: '“What’s coming up this week?”', onClick: () => prefill('What’s coming up this week?') },
+      { kind: 'talk', title: 'Capture a thought', body: 'Say it out loud — I’ll sort it', onClick: () => voice.start() },
+      { kind: 'reminder', title: 'Set a reminder', body: '“Remind me to call mom tonight at 8”', onClick: () => suggest('Remind me to call mom tonight at 8') },
+      { kind: 'ask', title: 'Ask your notes', body: '“What’s coming up this week?”', onClick: () => suggest('What’s coming up this week?') },
     ],
     both: [
-      { icon: Mic, title: 'Talk it through', body: 'Record what happened or what’s on your mind', onClick: () => voice.start() },
-      { icon: ListTodo, title: 'Try your first reminder', body: '“Remind me to call mom tonight at 8”', onClick: () => prefill('Remind me to call mom tonight at 8') },
-      { icon: MessageCircleQuestion, title: 'Ask your notes', body: '“What’s overdue?”', onClick: () => prefill('What’s overdue?') },
+      { kind: 'talk', title: 'Talk it through', body: 'Record what happened or what’s on your mind', onClick: () => voice.start() },
+      { kind: 'reminder', title: 'Set a reminder', body: '“Remind me to call mom tonight at 8”', onClick: () => suggest('Remind me to call mom tonight at 8') },
+      { kind: 'ask', title: 'Ask your notes', body: '“What’s overdue?”', onClick: () => suggest('What’s overdue?') },
     ],
-  }[usage.mode]
+  } satisfies Record<string, { kind: Kind; title: string; body: string; onClick: () => void }[]>)[usage.mode]
 
   return (
-    <div className="flex w-full flex-1 flex-col ">
+    <div ref={pageRef} className="flex w-full flex-1 flex-col" style={{ touchAction: 'pan-y' }}>
       {/* Sticky: after a long conversation the profile button must still be in reach without scrolling back up. */}
       <header className="sticky top-0 z-20 -mx-4 -mt-2 flex h-[3.25rem] items-center gap-2 bg-bg px-4 pt-2">
-        {spaceName !== null ? (
-          <button type="button" onClick={() => openSpace(spaceId || null)} className="pressable -ml-2 flex h-9 min-w-0 items-center gap-0.5 pr-2 text-[1.0625rem] font-semibold tracking-[-0.02em]">
-            <ChevronLeft size={24} strokeWidth={2} className="flex-shrink-0 text-accent" />
-            <span className="truncate">{spaceName}</span>
-          </button>
-        ) : (
-          <>
-            <span className="flex h-8 w-8 items-center justify-center text-text lg:hidden">
-              <ConfiaLogo size={24} />
-            </span>
-            <span className="text-[1.0625rem] font-semibold tracking-[-0.02em] lg:hidden">MyConfía</span>
-          </>
-        )}
-        <span className="flex-1" />
-        {messages.length > 0 && nowCount > 0 && (
-          <button type="button" onClick={() => setShowNow(true)} className="pressable h-8 flex-shrink-0 rounded-full bg-accent-soft px-3 text-[0.8125rem] font-semibold text-accent">
-            {nowCount} now
-          </button>
-        )}
+        <button type="button" onClick={() => setShowChats(true)} aria-label="All chats" className="pressable -ml-2 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-text-muted">
+          <TextAlignStart size={22} strokeWidth={1.9} />
+        </button>
+        <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium text-text-muted">{isEmpty ? '' : current.title}</span>
+        <Link to="/my-today" className="pressable flex h-9 flex-shrink-0 items-center gap-1.5 rounded-full bg-accent-soft pr-3 pl-2.5 text-[0.875rem] font-semibold text-accent">
+          <CalendarCheck size={17} strokeWidth={2.1} /> My today
+          {todayCount > 0 && <span className="min-w-5 rounded-full bg-accent px-1.5 text-center text-[0.75rem] leading-5 text-accent-contrast tabular-nums">{todayCount}</span>}
+        </Link>
         {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setConfirmingClear(true)}
-            disabled={isBusy}
-            aria-label="Clear chat"
-            data-tip="Clear chat"
-            className="tip tip-below pressable flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full text-text-muted disabled:opacity-40 lg:hover:bg-bg-hover lg:hover:text-text"
-          >
-            <Eraser size={19} strokeWidth={1.9} />
+          <button type="button" onClick={newChat} disabled={isBusy} aria-label="New chat" className="pressable flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-text-muted disabled:opacity-40">
+            <SquarePen size={20} strokeWidth={1.9} />
           </button>
         )}
-        {spaceName === null && <ProfileButton />}
       </header>
 
-      {/* On a laptop the chat starts inside the header's row, so its first date sits level with "Clear chat" instead of
-          leaving that row empty. */}
-      <div className={`flex flex-1 flex-col gap-5 pt-4 pb-4 ${messages.length > 0 && spaceName === null && nowCount === 0 ? 'lg:-mt-[3.25rem]' : ''}`}>
-        {isEmpty && spaceName !== null && (
-          <div className="flex flex-1 flex-col justify-end pb-4 lg:justify-center">
-            <p className="text-xl font-semibold tracking-tight">Ask or add in {spaceName}</p>
-            <p className="mt-1.5 max-w-sm text-[0.9375rem] leading-relaxed text-text-muted">{noAI ? `This space is Private: what you write is filed by simple rules, and a question finds the things that have its words. No AI is asked.` : `What you say here is saved in ${spaceName}. Questions look here first, and it tells you if the answer came from elsewhere.`}</p>
-          </div>
-        )}
-        {isEmpty && spaceName === null && (
-          <div className="flex flex-1 flex-col justify-end pb-2 lg:justify-center lg:pb-16">
-            <Greeting />
-            <p className="mt-2 mb-6 max-w-xs text-[0.9375rem] leading-relaxed text-text-muted lg:max-w-xl lg:text-base">
-              {usage.mode === 'personal'
-                ? 'Jot down anything, or ask about what you’ve noted.'
-                : 'Jot down a note or a task, or ask about what you’ve logged.'}
-            </p>
-            {nowCount > 0 && <NowCards />}
-            <div className={`flex-col gap-2.5 lg:grid-cols-3 lg:gap-4 ${nowCount > 0 ? 'hidden' : 'flex lg:grid'}`}>
-              {starters.map(({ icon: Icon, title, body, onClick }) => (
-                <button
-                  key={title}
-                  type="button"
-                  onClick={onClick}
-                  disabled={isBusy}
-                  className="pressable flex items-center gap-3.5 rounded-2xl border border-border bg-bg-card p-3.5 text-left shadow-card disabled:opacity-50 lg:flex-col lg:items-start lg:gap-3 lg:p-4"
-                >
-                  <span className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl ${STARTER_TINT}`}>
-                    <Icon size={21} strokeWidth={2} />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-[0.9375rem] font-semibold">{title}</span>
-                    <span className="block truncate text-sm text-text-muted lg:whitespace-normal lg:leading-snug">{body}</span>
-                  </span>
-                </button>
-              ))}
+      <div className="flex flex-1 flex-col gap-5 pt-3 pb-4">
+        {current.messages === null && <p className="py-10 text-center text-[0.9375rem] text-text-muted">Loading this chat…</p>}
+        {isEmpty && (
+          <div className="flex flex-1 flex-col pb-2 lg:justify-center lg:pb-10">
+            <div className="mb-5">
+              <Greeting />
+              <p className="mt-1.5 text-[0.9375rem] text-text-muted">Say or write anything. It finds its own place.</p>
             </div>
+            <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
+              {starters.map(({ kind, title, body, onClick }) => (
+                <li key={title}>
+                  <button type="button" onClick={onClick} disabled={isBusy} className="pressable flex w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-50">
+                    <KindTile kind={kind} />
+                    <span className="min-w-0">
+                      <span className="block text-[0.9375rem] font-medium">{title}</span>
+                      <span className="block truncate text-[0.8125rem] text-text-muted">{body}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 
-        {groupChatByDay(messages, {
+        {!isEmpty && groupChatByDay(messages, {
           tasks: new Map((savedTasks?.tasks ?? []).map((t) => [t.id, t.created_at])),
           notes: new Map((savedNotes ?? []).map((n) => [n.id, n.created_at])),
         }).map((day) => (
           <section key={day.key} aria-label={day.label || 'Messages'} className="flex flex-col gap-5">
-            {/* A ruled line with the date in the accent colour: clearly a divider, not one more message bubble. It stays at
-                the top while that day scrolls under it. (Inset on a laptop to leave the clear-chat button free.) */}
-            {day.label && (
-              <h2 className={`pointer-events-none sticky top-[3.25rem] z-30 flex items-center gap-3 bg-bg py-1.5 lg:top-3 ${nowCount > 0 ? 'lg:mx-28' : 'lg:mx-12'}`}>
-                <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-transparent to-accent/50" />
-                <span className="flex items-center gap-1.5 whitespace-nowrap text-[0.75rem] font-bold uppercase tracking-[0.09em] text-accent">
-                  <CalendarDays size={13} strokeWidth={2.4} />
-                  {day.label}
-                </span>
-                <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-l from-transparent to-accent/50" />
-              </h2>
-            )}
+            {day.label && <h2 className="pointer-events-none sticky top-[3.25rem] z-10 mx-auto rounded-full bg-bg px-3 py-1 text-[0.75rem] font-medium text-text-faint">{day.label}</h2>}
             {day.items.map(({ message: m, index: i }) => (
               <ChatBubble
                 key={i}
@@ -464,11 +480,16 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
           </section>
         ))}
 
-        {/* After a successful save, once they've logged a few notes (the server decides) - never after an error. */}
-        {ratingPrompt.data?.ask && !isBusy && messages[messages.length - 1]?.capture && !messages[messages.length - 1]?.undone && <RatingCard />}
-
         {showTyping && <TypingIndicator stage={stage} />}
 
+        {!isEmpty && !isBusy && messages.length >= LONG && (
+          <p className="text-center text-[0.875rem] text-text-muted">
+            This chat is getting long.{' '}
+            <button type="button" onClick={newChat} className="pressable font-medium text-accent">
+              Start a new one
+            </button>
+          </p>
+        )}
         <div ref={scrollAnchorRef} />
       </div>
 
@@ -478,7 +499,7 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
           against it. */}
       {!hasPending && (
         <div className="sticky bottom-0 -mx-4 bg-gradient-to-t from-bg from-70% to-transparent px-4 pt-4 pb-1">
-          {awayFromBottom && (
+          {awayFromBottom && !isEmpty && (
             <button
               type="button"
               onClick={jumpToBottom}
@@ -489,14 +510,15 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
               <ArrowDown size={20} strokeWidth={2.2} />
             </button>
           )}
-          {selectedInitiative && (
+          {spaceName !== null && (
             <div className="mb-2 flex">
               <span className="flex items-center gap-1.5 rounded-full border border-accent/30 py-1 pr-1 pl-2.5 text-xs font-medium text-accent" style={SOLID_CHIP}>
-                Space: {selectedInitiative.name}{noAI && ' · no AI reads it'}
+                {spaceStyle && <spaceStyle.Icon size={14} strokeWidth={2.1} />}
+                {spaceName}{noAI && ' · private, no AI reads it'}
                 <button
                   type="button"
-                  onClick={() => setSelectedInitiativeId(null)}
-                  aria-label="Remove space"
+                  onClick={() => setSpace(null)}
+                  aria-label={`Stop talking about ${spaceName}`}
                   className="pressable flex h-5 w-5 items-center justify-center rounded-full"
                 >
                   <X size={12} strokeWidth={2} />
@@ -524,27 +546,23 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
             value={inputText}
             onChange={setInputText}
             onSend={() => {
+              if (!inputText.trim()) return
+              setExample(null)
               // "@Work call the bank" typed out in full: filed straight into that space.
               const mention = splitLeadingMention(inputText, initiativeList)
               if (mention) {
                 setInputText('')
                 if (mention.rest) submitText(mention.rest, false, mention.space.id)
-                else setSelectedInitiativeId(mention.space.id) // just "@Work": the space is chosen, the note comes next
+                else setSpace(mention.space.id) // just "@Work": the space is chosen, the note comes next
                 return
               }
               submitText(inputText)
               setInputText('')
             }}
+            example={example}
+            onExampleDone={() => setExample(null)}
             placeholder={
-              spaceName !== null
-                ? `Ask or add in ${spaceName}`
-                : messages.length
-                ? 'Reply, log or ask'
-                : usage.mode === 'work'
-                  ? 'Log a meeting or ask'
-                  : usage.mode === 'personal'
-                    ? 'Jot it down or ask'
-                    : 'Log a note or ask'
+              spaceName !== null ? `Ask or add in ${spaceName}` : 'Note it down or ask'
             }
             disabled={isBusy && !isRecording}
             isBusy={isBusy}
@@ -558,9 +576,9 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
             onCancelRecord={voice.cancel}
             voiceProblem={voice.problem}
             onDismissVoiceProblem={voice.clearProblem}
-            initiatives={spaceName === null ? initiativeList : undefined}
-            selectedInitiativeId={selectedInitiativeId}
-            onSelectInitiative={spaceName === null ? setSelectedInitiativeId : undefined}
+            initiatives={initiativeList}
+            selectedInitiativeId={spaceId}
+            onSelectInitiative={setSpace}
             locationAttached={pendingLocation !== null}
             locationLoading={locationLoading}
             onToggleLocation={toggleLocation}
@@ -570,11 +588,6 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
         </div>
       )}
 
-      {showNow && (
-        <Sheet onClose={() => setShowNow(false)} title="Now">
-          <NowCards />
-        </Sheet>
-      )}
 
       {meeting && <StartMeetingSheet spaceId={spaceId || null} onClose={() => setMeeting(false)} />}
 
@@ -582,18 +595,15 @@ export default function ChatPage({ spaceId = null }: { spaceId?: number | null }
 
       {reporting && <ReportSheet about={reporting.about} reply={reporting.reply} initialTag={reporting.tag} onClose={() => setReporting(null)} />}
 
-      {confirmingClear && (
-        <ConfirmDialog
-          title="Clear this chat?"
-          message="This clears the chat on this device. Everything you logged stays saved in Today and Spaces."
-          confirmLabel="Clear chat"
-          onConfirm={() => {
-            setMessages([])
-            setConfirmingClear(false)
-          }}
-          onCancel={() => setConfirmingClear(false)}
-        />
-      )}
+      <ChatsDrawer
+        open={showChats}
+        onClose={() => setShowChats(false)}
+        onPick={() => {
+          setShowChats(false)
+        }}
+        panel={drawerRef}
+        scrim={scrimRef}
+      />
     </div>
   )
 }

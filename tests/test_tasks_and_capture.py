@@ -41,7 +41,7 @@ def test_capture_saves_the_note_and_its_tasks_without_any_person():
         saved["tasks"].append((interaction_id, description, kw))
         return 100 + len(saved["tasks"])
 
-    cap.db = types.SimpleNamespace(create_interaction=create_interaction, create_task=create_task,
+    cap.db = types.SimpleNamespace(links_supported=lambda: False, create_interaction=create_interaction, create_task=create_task,
                                    get_initiative=lambda u, i: {"id": i, "name": "Work"})
     cap.search_index = types.SimpleNamespace(enqueue=lambda *a, **k: saved["indexed"].append(a[1:]))
     extracted = {"summary": "Need to email the deck.", "topics": ["deck"], "decisions": [], "concerns": [],
@@ -69,7 +69,7 @@ def test_list_markers_are_stripped_from_the_saved_note():
     assert text_utils.strip_bullet(None) is None
     import api.routers.capture as cap
     saved = {}
-    cap.db = types.SimpleNamespace(create_interaction=lambda u, **kw: saved.update(kw) or 1,
+    cap.db = types.SimpleNamespace(links_supported=lambda: False, create_interaction=lambda u, **kw: saved.update(kw) or 1,
                                    create_task=lambda u, i, d, **kw: saved.setdefault("tasks", []).append(d) or 2,
                                    get_initiative=lambda u, i: None)
     cap.search_index = types.SimpleNamespace(enqueue=lambda *a, **k: None)
@@ -84,7 +84,7 @@ def test_list_markers_are_stripped_from_the_saved_note():
 def test_capture_stores_each_fact_once_and_the_topic_label():
     import api.routers.capture as cap
     saved = {}
-    cap.db = types.SimpleNamespace(create_interaction=lambda u, **kw: saved.update(kw) or 1,
+    cap.db = types.SimpleNamespace(links_supported=lambda: False, create_interaction=lambda u, **kw: saved.update(kw) or 1,
                                    create_task=lambda u, i, d, **kw: 2, get_initiative=lambda u, i: None)
     cap.search_index = types.SimpleNamespace(enqueue=lambda *a, **k: None)
     extracted = {
@@ -114,7 +114,7 @@ def _split_fakes(linked=True, inits=None):
     def create_initiative(u, name, color=None):
         inits[name] = max(inits.values(), default=0) + 1
         return {"id": inits[name], "name": name}
-    cap.db = types.SimpleNamespace(
+    cap.db = types.SimpleNamespace(links_supported=lambda: False,
         create_interaction=lambda u, **kw: notes.append(kw) or len(notes),
         create_task=lambda u, i, d, **kw: tasks.append((i, d)) or len(tasks),
         get_initiative=lambda u, i: {"id": i, "name": {v: k for k, v in inits.items()}.get(i, "x")},
@@ -213,9 +213,9 @@ def test_the_models_groups_are_validated_not_trusted():
     g = extraction.note_groups(NOTE, {"groups": [{"initiative": "A", "summary": "- real"}, {"initiative": "B"}]})
     assert [x["initiative"] for x in g] == ["A"]
     # more than MAX_GROUPS are folded into the last one rather than lost
-    many = [{"initiative": f"I{i}", "decisions": [f"d{i}"]} for i in range(6)]
+    many = [{"initiative": f"I{i}", "decisions": [f"d{i}"]} for i in range(10)]
     g = extraction.note_groups(NOTE, {"groups": many})
-    assert len(g) == extraction.MAX_GROUPS and sum(len(x["decisions"]) for x in g) == 6
+    assert len(g) == extraction.MAX_GROUPS and sum(len(x["decisions"]) for x in g) == 10
     # a model that ignored the format and answered with one flat object still yields one group
     flat = extraction.note_groups(NOTE, {"initiative": "Health", "summary": "- a", "follow_ups": [{"description": "t"}]})
     assert len(flat) == 1 and flat[0]["initiative"] == "Health" and flat[0]["raw_text"] == NOTE
@@ -348,7 +348,7 @@ def test_task_priority_reminder_and_category_are_validated_and_need_the_migratio
     import api.routers.tasks as tasks_router
     from api.schemas import TaskStatusUpdate
     saved = []
-    tasks_router.db = types.SimpleNamespace(
+    tasks_router.db = types.SimpleNamespace(links_supported=lambda: False,
         task_extras_supported=lambda: True,
         reminder_time_supported=lambda: False,   # migration 41 (a reminder's time) not run: the plain date still works
         get_initiative=lambda u, i: {"id": i} if i == 2 else None,
@@ -378,7 +378,7 @@ def test_task_priority_reminder_and_category_are_validated_and_need_the_migratio
         call(priority="low")
         assert False
     except Exception as e:
-        assert getattr(e, "status_code", None) == 503 and "migration_38" in e.detail
+        assert getattr(e, "status_code", None) == 503 and "available yet" in e.detail
     # without the migration the usual edits still work
     call(description="Call the bank")
     assert saved[-1] == {"description": "Call the bank"}

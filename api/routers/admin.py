@@ -20,6 +20,7 @@ Who is an admin: the ADMIN_EMAILS list below (hardcoded, not an env var).
                                 older than 30 days
 """
 
+import hmac
 import logging
 import os
 import re
@@ -27,7 +28,7 @@ import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from statistics import median
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -41,7 +42,7 @@ import nvidia_client
 import plans
 import observability
 import push_notify
-from api.routers.feedback import MIN_NOTES_BEFORE_ASKING
+from api.routers.feedback import MIN_BEFORE_ASKING
 import seats
 import test_accounts
 from api.auth import get_current_user_id, verified_email
@@ -879,9 +880,9 @@ def _feedback(days: int) -> dict:
     except Exception:
         notes_per_person = Counter()
     asking = {
-        "after_notes": MIN_NOTES_BEFORE_ASKING,
+        "after_notes": MIN_BEFORE_ASKING,
         "accounts": len(real),
-        "reached": sum(1 for c in notes_per_person.values() if c >= MIN_NOTES_BEFORE_ASKING),
+        "reached": sum(1 for c in notes_per_person.values() if c >= MIN_BEFORE_ASKING),
         "not_now": sum(1 for r in rows if r["kind"] == "snooze"),
     }
     rows = [r for r in rows if r["kind"] != "snooze"]
@@ -1094,6 +1095,7 @@ class GrantIn(BaseModel):
     email: str = Field(min_length=5, max_length=200, pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$")
     until: Optional[date] = None
     note: str = Field("", max_length=200)
+    plan: Literal["pro", "max", "tester"] = "tester"
 
 
 def _billing_ready() -> None:
@@ -1105,13 +1107,14 @@ def _billing_ready() -> None:
 def grants(_: str = Depends(require_admin)):
     """Who has everything free."""
     return {"ready": db.billing_supported(), "plans_on": plans.on(), "can_pay": billing.ready(),
-            "grants": db.get_plan_grants() if db.billing_supported() else []}
+            "grants": db.get_plan_grants() if db.billing_supported() else [], "can_choose": db.next_version_supported(),
+            "asked": db.get_all_plan_interest() if db.next_version_supported() else []}
 
 
 @router.post("/grants")
 def give(body: GrantIn, admin_id: str = Depends(require_admin)):
     _billing_ready()
-    db.set_plan_grant(body.email.strip(), body.until.isoformat() if body.until else None, body.note.strip(), verified_email(admin_id) or "")
+    db.set_plan_grant(body.email.strip(), body.until.isoformat() if body.until else None, body.note.strip(), verified_email(admin_id) or "", body.plan)
     entitlements.forget()
     return {"ok": True}
 
@@ -1127,7 +1130,7 @@ def take_back(grant_id: int, _: str = Depends(require_admin)):
 @router.post("/daily-report")
 def daily_report(x_cron_secret: str = Header(None)):
     expected = os.environ.get("CRON_SECRET")
-    if not expected or x_cron_secret != expected:
+    if not expected or not hmac.compare_digest((x_cron_secret or "").encode(), expected.encode()):
         raise HTTPException(401, "Invalid cron secret")
     o = _overview(1, rolling=True)
     lines = [f"MyConfía - last 24 hours ({o['generated_at'][:16]} UTC)", ""]

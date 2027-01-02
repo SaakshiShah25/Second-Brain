@@ -1,11 +1,12 @@
-import { useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { useRef, useState } from 'react'
+import Words from '../Answer'
 import { ArrowUp } from 'lucide-react'
 import { useAskPerson } from '../../api/people'
 import type { PersonAnswer, PersonRow } from '../../api/types'
+import CopyButton from '../CopyButton'
 import { Sources } from '../chat/ChatBubble'
 import { Input } from '../fields'
+import { sayError } from '../../lib/plainWords'
 
 // Ask about one person in your own words. Answered only from what is saved about them (their facts, dates, to-dos and the
 // lines of your notes that are about them), the same rule as the chat - and it counts as one of the day's questions.
@@ -26,7 +27,7 @@ export default function AskAboutPerson({ person }: { person: PersonRow }) {
       setThread((t) => [{ q, a }, ...t])
       setQuestion('')
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't answer that - please try again.")
+      setError(sayError(e, "Couldn't answer that - please try again."))
     }
   }
 
@@ -39,7 +40,7 @@ export default function AskAboutPerson({ person }: { person: PersonRow }) {
           send()
         }}
       >
-        <Input value={question} maxLength={300} placeholder={`Ask anything about ${first}`} onChange={(e) => setQuestion(e.target.value)} />
+        <Input autoFocus value={question} maxLength={300} aria-label={`Ask about ${first}`} placeholder={`What does ${first} like?`} onChange={(e) => setQuestion(e.target.value)} />
         <button
           type="submit"
           aria-label="Ask"
@@ -52,14 +53,24 @@ export default function AskAboutPerson({ person }: { person: PersonRow }) {
       {ask.isPending && <p className="text-[0.875rem] text-text-muted">Looking through what you've saved about {first}…</p>}
       {error && <p className="text-[0.8125rem] text-danger">{error}</p>}
       {thread.map((t, i) => (
-        <div key={thread.length - i} className="rounded-2xl border border-border bg-bg-card p-3.5">
-          <p className="text-[0.8125rem] font-medium text-text-muted">{t.q}</p>
-          <div className="prose-chat mt-1.5 text-[0.9375rem] leading-relaxed text-text">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{t.a.answer}</ReactMarkdown>
-          </div>
-          {t.a.sources.length > 0 && <Sources sources={t.a.sources} />}
-        </div>
+        <Answer key={thread.length - i} q={t.q} a={t.a} />
       ))}
+    </div>
+  )
+}
+
+function Answer({ q, a }: { q: string; a: PersonAnswer }) {
+  const said = useRef<HTMLDivElement>(null)
+  return (
+    <div className="rounded-2xl border border-border bg-bg-card p-3.5">
+      <p className="text-[0.8125rem] font-medium text-text-muted">{q}</p>
+      <div ref={said} className="prose-chat mt-1.5 text-[0.9375rem] leading-relaxed text-text">
+        <Words>{a.answer}</Words>
+      </div>
+      {a.sources.length > 0 && <Sources sources={a.sources} />}
+      <div className="mt-3 flex">
+        <CopyButton label text={a.answer} source={said} />
+      </div>
     </div>
   )
 }

@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react'
 import { change as changeOne, restore, type PhoneItem, type PhoneSpace } from './phoneRules'
 import { alone, vaultGet, vaultPut, vaultWorks } from './vault'
+import { PlainError } from './plainWords'
 
 const NAME = 'phone-spaces'
 const BACKED_UP = 'phone-backup'
@@ -55,7 +56,7 @@ otherTabs?.addEventListener('message', async (e) => {
 /** Read again, changed and written while no other tab may; shown only once it is kept. */
 async function change(how: (now: PhoneSpace[]) => PhoneSpace[]): Promise<void> {
   const mine = user
-  if (!mine || state.status !== 'open') throw new Error('The spaces on this phone can’t be opened just now.')
+  if (!mine || state.status !== 'open') throw new PlainError('The spaces on this phone can’t be opened just now.')
   await alone('confia-phone-spaces', async () => {
     const next = how((await vaultGet<PhoneSpace[]>(mine, NAME)) ?? [])
     await vaultPut(mine, NAME, next)

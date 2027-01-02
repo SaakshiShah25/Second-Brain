@@ -1,12 +1,13 @@
 """
 google_link.py - Google Calendar (to look at) and files the person picks from their Drive.
 
-Two separate permissions, each asked for only when it is switched on:
-  calendar   read events, change nothing. They are shown on Home and fill in who a meeting is with. Never stored, never sent to an AI or to
+Separate permissions, each asked for only when it is switched on:
+  calendar   read events, change nothing. They are shown on Home and in the calendar and fill in who a meeting is with. Never stored, never sent to an AI or to
              a connected app; kept in memory for a few minutes.
   drive      Google's narrow `drive.file`: only the files the person picks, one by one, in Google's own window. The file stays in Drive. We
              keep its name, kind and size, and fetch it when it is opened. (Picking a folder isn't offered: Google doesn't say that it opens
              what is inside.)
+  gmail, drive_search   to look through email and Drive from here (other_apps.py). Read only; nothing found is stored.
 
 Signing in ends on our own site, where the person is signed in, and only then is the code used. So nobody can be tricked into linking their
 Google to someone else's account. Set-up: PRODUCTION_SETUP.md, "Google and email".
@@ -19,7 +20,7 @@ import os
 import re
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 from urllib.parse import quote, urlencode
 
@@ -35,7 +36,9 @@ REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 EVENTS_URL = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 FILES_URL = "https://www.googleapis.com/drive/v3/files"
 SCOPES = {"calendar": "openid email https://www.googleapis.com/auth/calendar.events.readonly",
-          "drive": "https://www.googleapis.com/auth/drive.file"}          # must be asked for alone
+          "drive": "https://www.googleapis.com/auth/drive.file",          # must be asked for alone
+          "gmail": "openid email https://www.googleapis.com/auth/gmail.readonly",
+          "drive_search": "openid email https://www.googleapis.com/auth/drive.readonly"}
 STATE_TTL = 900
 CALENDAR_SECONDS = 300
 MAX_PICKED = 30
@@ -108,7 +111,7 @@ def finish(user_id: str, code: str, state: str, picked: str = "") -> dict:
     if not refresh:
         raise Trouble("Google didn't give lasting access. Remove MyConfía at myaccount.google.com/permissions and try again.")
     db.save_google_grant(user_id, feature, access_token=body["access_token"], refresh_token=refresh, expires_at=_until(body), email=_email_in(body.get("id_token")) or (old or {}).get("email"))
-    _events.pop(user_id, None)
+    forget_events(user_id)
     return {"feature": feature, "added": add_picked(user_id, picked) if feature == "drive" else 0}
 
 
@@ -138,7 +141,8 @@ def _access(user_id: str, feature: str) -> str:
 def status(user_id: str) -> dict:
     ready = db.google_supported()
     on = {g["feature"]: g.get("email") for g in db.get_google_grants(user_id)} if ready else {}
-    return {"ready": ready and configured(), "calendar": "calendar" in on, "drive": "drive" in on, "email": on.get("calendar")}
+    return {"ready": ready and configured(), "calendar": "calendar" in on, "drive": "drive" in on, "email": on.get("calendar"),
+            "gmail": "gmail" in on, "gmail_email": on.get("gmail"), "drive_search": "drive_search" in on, "drive_search_email": on.get("drive_search")}
 
 
 def status_ready() -> bool:
@@ -153,7 +157,7 @@ def disconnect(user_id: str, feature: str) -> None:
         except requests.RequestException:
             pass                # ours is forgotten either way
         db.delete_google_grant(user_id, feature)
-    _events.pop(user_id, None)
+    forget_events(user_id)
 
 
 def _get(user_id: str, feature: str, url: str, timeout: int = 20, **params) -> requests.Response:
@@ -212,6 +216,47 @@ def coming_up(user_id: str) -> list:
     if len(_events) > 2000:
         _events.clear()
     _events[user_id] = (time.time(), found)
+    return found
+
+
+_ranges: dict = {}         # (user, first day, last day, zone) -> (when, events)
+
+
+def forget_events(user_id: str) -> None:
+    _events.pop(user_id, None)
+    for key in [k for k in list(_ranges) if k[0] == user_id]:
+        _ranges.pop(key, None)
+
+
+def _whole_day(item: dict) -> Optional[dict]:
+    """A holiday, a trip: days without a time. Google gives the day after the last one as the end."""
+    first, after = ((item.get(k) or {}).get("date") for k in ("start", "end"))
+    if not first or item.get("status") == "cancelled" or any(a.get("self") and a.get("responseStatus") == "declined" for a in item.get("attendees") or []):
+        return None
+    last = max(date.fromisoformat(first), date.fromisoformat(after or first) - timedelta(days=1))
+    return {"id": int(hashlib.sha256(str(item["id"]).encode()).hexdigest()[:12], 16), "title": " ".join(str(item.get("summary") or "Busy").split())[:120],
+            "start": first, "end": last.isoformat(), "all_day": True, "place": " ".join(str(item.get("location") or "").split())[:80] or None, "with": []}
+
+
+def between(user_id: str, first: date, last: date, zone: Optional[str] = None) -> list:
+    """The events of some days, for the calendar page, by the clock of `zone`. Raises NotConnected or Trouble: here the person is looking, so it is said."""
+    key = (user_id, first, last, zone)
+    hit = _ranges.get(key)
+    if hit and time.time() - hit[0] < CALENDAR_SECONDS:
+        return hit[1]
+    day = lambda d: datetime(d.year, d.month, d.day, tzinfo=timezone.utc)          # noqa: E731
+    body = _get(user_id, "calendar", EVENTS_URL, timeout=8, timeMin=(day(first) - timedelta(days=1)).isoformat(), timeMax=(day(last) + timedelta(days=2)).isoformat(),
+                singleEvents="true", orderBy="startTime", maxResults=1000, **({"timeZone": zone} if zone else {})).json()
+    found = []
+    for item in body.get("items") or []:
+        if whole := _whole_day(item):
+            found.append(whole)
+        elif e := _event(item):
+            found.append({**e, "start": e["start"].isoformat(timespec="minutes"), "end": e["end"].isoformat(timespec="minutes"), "all_day": False})
+    found = [e for e in found if e["start"][:10] <= last.isoformat() and e["end"][:10] >= first.isoformat()]
+    if len(_ranges) > 2000:
+        _ranges.clear()
+    _ranges[key] = (time.time(), found)
     return found
 
 

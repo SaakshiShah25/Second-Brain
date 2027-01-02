@@ -30,6 +30,7 @@ import time
 import requests
 
 import access
+import names_hidden
 
 EMBED_URL = "https://api.cohere.com/v2/embed"
 MODEL_NAME = "embed-english-v3.0"
@@ -107,7 +108,7 @@ def _compute_embedding(text: str, input_type: str = "search_document"):
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
             json={
                 "model": MODEL_NAME,
-                "texts": [text],
+                "texts": [names_hidden.Hidden(plain=True).hide(text)],
                 "input_type": input_type,
                 "embedding_types": ["float"],
             },
@@ -126,13 +127,14 @@ RERANK_URL = "https://api.cohere.com/v2/rerank"
 RERANK_MODEL = "rerank-v3.5"
 
 
-def compute_embeddings(texts: list, input_type: str = "search_document") -> list:
+def compute_embeddings(texts: list, input_type: str = "search_document", user_id: str = None) -> list:
     """Batched compute_embedding() - Cohere takes up to 96 texts per call,
     so re-indexing a whole account (search_index.reindex_user) costs a
     handful of requests rather than one per note. Returns a list aligned
     with `texts`; entries are None where embedding failed."""
     api_key = os.environ.get("COHERE_API_KEY")
     out = [None] * len(texts)
+    hidden = names_hidden.Hidden(user_id, plain=True)
     if not api_key or access.ai_closed():      # private text: found by its words only
         return out
     for start in range(0, len(texts), 96):
@@ -142,7 +144,7 @@ def compute_embeddings(texts: list, input_type: str = "search_document") -> list
             resp = requests.post(
                 EMBED_URL,
                 headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-                json={"model": MODEL_NAME, "texts": batch, "input_type": input_type, "embedding_types": ["float"]},
+                json={"model": MODEL_NAME, "texts": hidden.hide(batch), "input_type": input_type, "embedding_types": ["float"]},
                 timeout=60,
             )
             resp.raise_for_status()
@@ -174,12 +176,13 @@ def rerank(query: str, documents: list, top_n: int) -> list:
         observability.record("limit", "cohere_rerank_daily_cap", detail={"cap": _rerank_day["count"]})
         return []  # daily cap reached (trial keys: 1,000 calls/month) - hybrid order is used instead
     _rerank_day["count"] += 1
+    hidden = names_hidden.Hidden(plain=True)
     started = time.time()
     try:
         resp = requests.post(
             RERANK_URL,
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json={"model": RERANK_MODEL, "query": query, "documents": documents, "top_n": top_n},
+            json={"model": RERANK_MODEL, "query": hidden.hide(query), "documents": hidden.hide(documents), "top_n": top_n},
             timeout=15,
         )
         resp.raise_for_status()

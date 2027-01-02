@@ -65,6 +65,8 @@ def _same(field: str, a, b) -> bool:
     if field.endswith("_time") or field in ("due_date", "remind_on"):
         n = 5 if field.endswith("_time") else 10
         return (str(a)[:n] if a else None) == (str(b)[:n] if b else None)
+    if field == "link":                    # a phone may say it as an address, the database keeps more about it
+        a, b = (x.get("url") if isinstance(x, dict) else x for x in (a, b))
     if field == "priority":
         return (a or "normal") == (b or "normal")
     return (a or None) == (b or None)
@@ -80,7 +82,7 @@ def _clash(now: dict, wanted: dict, before: dict):
 
 def add_task(user_id: str, op: dict) -> dict:
     body = TaskCreate(**op["fields"])
-    text = " ".join(body.description.split())
+    text = tasks._worded(body.description)[0]
 
     def make():
         with date_utils.written_on(written(op.get("written_on"))):

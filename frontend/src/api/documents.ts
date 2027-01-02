@@ -152,3 +152,11 @@ export function useLinkWhy() {
     onSuccess: () => refreshLinks(queryClient),
   })
 }
+
+export function useEditLink() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ taskId, ...fields }: { taskId: number; why?: string; tags?: string[]; space_id?: number | null }) => api.patch(`/api/links/${taskId}`, fields),
+    onSuccess: () => refreshLinks(queryClient),
+  })
+}

@@ -1,4 +1,5 @@
 import { reportReachable, reportUnreachable } from '../lib/connection'
+import { DROPPED, PlainError, plainDetail } from '../lib/plainWords'
 import { limitReached } from '../lib/upgrade'
 import { supabase } from '../lib/supabase'
 
@@ -7,7 +8,8 @@ const BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 export const INVITE_ONLY_EVENT = 'confia:invite-only'
 export const WAITLIST_EVENT = 'confia:waitlist'   // every free seat is taken (api/auth.py answers 403 "waitlist")
 
-export class ApiError extends Error {
+// Its message is always a sentence for the person (plainDetail), so a screen may show it as it is.
+export class ApiError extends PlainError {
   status: number
   // Reference code the backend logged this failure under (observability.py) -
   // already part of `message`, kept separately for anything that wants it.
@@ -17,7 +19,7 @@ export class ApiError extends Error {
     this.status = status
     this.errorId = errorId
   }
-  // So `String(error)` / template strings show the readable message alone.
+  // Printed anywhere, it is the readable message alone.
   toString() {
     return this.message
   }
@@ -84,6 +86,37 @@ async function authedSend(url: string, build: (token: string | null) => RequestI
   throw new ApiError(401, SESSION_OVER)
 }
 
+/** Reading an answer that stops half-way: the browser's own words for that ("network error") are not for a person. */
+async function whole<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read()
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    reportUnreachable()
+    throw new ApiError(0, DROPPED)
+  }
+}
+
+async function refuse(res: Response, path: string): Promise<never> {
+  let detail: unknown
+  let errorId: string | undefined
+  try {
+    const body = await res.json()
+    detail = body.detail
+    errorId = body.error_id
+  } catch {
+    // not our server's own answer: its status says enough
+  }
+  // The admin page is read by whoever runs the app: there the exact words help.
+  const message = path.startsWith('/api/admin') && typeof detail === 'string' ? detail : plainDetail(res.status, detail)
+  // An account that isn't on the invite list (api/auth.py) - RequireAuth
+  // swaps the whole app for a "not invited yet" screen.
+  if (res.status === 403 && detail === 'invite_only') window.dispatchEvent(new Event(INVITE_ONLY_EVENT))
+  if (res.status === 403 && detail === 'waitlist') window.dispatchEvent(new Event(WAITLIST_EVENT))
+  if (res.status === 402) limitReached(message)
+  throw new ApiError(res.status, message, errorId)
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const isFormData = options.body instanceof FormData
 
@@ -96,26 +129,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     },
   }))
 
-  if (!res.ok) {
-    let detail = res.statusText
-    let errorId: string | undefined
-    try {
-      const body = await res.json()
-      detail = typeof body.detail === 'string' ? body.detail : detail
-      errorId = body.error_id
-    } catch {
-      // response body wasn't JSON - fall back to statusText
-    }
-    // An account that isn't on the invite list (api/auth.py) - RequireAuth
-    // swaps the whole app for a "not invited yet" screen.
-    if (res.status === 403 && detail === 'invite_only') window.dispatchEvent(new Event(INVITE_ONLY_EVENT))
-    if (res.status === 403 && detail === 'waitlist') window.dispatchEvent(new Event(WAITLIST_EVENT))
-    if (res.status === 402) limitReached(detail)
-    throw new ApiError(res.status, detail, errorId)
-  }
-
+  if (!res.ok) await refuse(res, path)
   if (res.status === 204) return undefined as T
-  return res.json() as Promise<T>
+  return whole(() => res.json() as Promise<T>)
 }
 
 // Parses a Server-Sent Events stream (api/routers/chat.py's /api/chat/stream)
@@ -141,21 +157,7 @@ export async function postStream<T>(
     signal,
   }))
 
-  if (!res.ok || !res.body) {
-    let detail = res.statusText
-    let errorId: string | undefined
-    try {
-      const errBody = await res.json()
-      detail = typeof errBody.detail === 'string' ? errBody.detail : detail
-      errorId = errBody.error_id
-    } catch {
-      // response body wasn't JSON - fall back to statusText
-    }
-    if (res.status === 403 && detail === 'invite_only') window.dispatchEvent(new Event(INVITE_ONLY_EVENT))
-    if (res.status === 403 && detail === 'waitlist') window.dispatchEvent(new Event(WAITLIST_EVENT))
-    if (res.status === 402) limitReached(detail)
-    throw new ApiError(res.status, detail, errorId)
-  }
+  if (!res.ok || !res.body) return refuse(res, path)
 
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
@@ -164,7 +166,7 @@ export async function postStream<T>(
   let error: { detail: string; status_code: number; error_id?: string } | undefined
 
   while (true) {
-    const { done, value } = await reader.read()
+    const { done, value } = await whole(() => reader.read())
     if (done) break
     buffer += decoder.decode(value, { stream: true })
     const events = buffer.split('\n\n')
@@ -186,8 +188,8 @@ export async function postStream<T>(
   }
 
   if (error?.status_code === 402) limitReached(error.detail)
-  if (error) throw new ApiError(error.status_code, error.detail, error.error_id)
-  if (result === undefined) throw new ApiError(0, 'Stream ended with no result')
+  if (error) throw new ApiError(error.status_code, plainDetail(error.status_code, error.detail), error.error_id)
+  if (result === undefined) throw new ApiError(0, DROPPED)
   return result
 }
 
@@ -206,8 +208,8 @@ export async function fetchBlob(path: string, init: RequestInit = {}): Promise<B
       ...init.headers,
     },
   })
-  if (!res.ok) throw new ApiError(res.status, res.statusText)
-  return res.blob()
+  if (!res.ok) throw new ApiError(res.status, plainDetail(res.status, undefined))
+  return whole(() => res.blob())
 }
 
 export const api = {

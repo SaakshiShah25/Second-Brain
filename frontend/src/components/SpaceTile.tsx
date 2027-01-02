@@ -1,12 +1,14 @@
-import { FileText, ListChecks, Lock, NotebookText } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Lock, Plus } from 'lucide-react'
 import type { Initiative, Interaction, Task } from '../api/types'
-import { getInitiativeStyle, initiativeBadgeStyle } from '../lib/initiativeStyle'
+import { getInitiativeStyle } from '../lib/initiativeStyle'
 import { isOverdue, todayIso } from '../lib/items'
-import { tint } from '../lib/taskOptions'
+import { hue } from '../lib/kinds'
+import { SpaceIcon } from './IconTile'
 
-type Ini = Initiative | null
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-/** What a space's tile says about its to-dos (list entries are things to collect, not to-dos, so they're left out). */
+/** What a space says about its to-dos (list entries are things to collect, not to-dos, so they're left out). */
 export function spaceStats(items: Task[], now: Date = new Date()) {
   const today = todayIso()
   const open = items.filter((t) => t.status === 'open' && !t.list_id)
@@ -14,82 +16,75 @@ export function spaceStats(items: Task[], now: Date = new Date()) {
     pending: open.length,
     overdue: open.filter((t) => isOverdue(t, now)).length,
     dueToday: open.filter((t) => t.due_date === today && !isOverdue(t, now)).length,
-    urgent: open.filter((t) => t.priority === 'high').length,
   }
 }
 
-/** One space as a square tile: its name, and at a glance how many to-dos are pending, overdue, due today or urgent. */
-export default function SpaceTile({ initiative, notes, items, lists = 0, onOpen }: { initiative: Ini; notes: Interaction[]; items: Task[]; lists?: number; onOpen: () => void }) {
-  const style = getInitiativeStyle(initiative)
-  const name = initiative?.name ?? 'Others'
-  const s = spaceStats(items)
-  const flags = [
-    s.overdue > 0 && { label: 'Overdue', n: s.overdue, color: 'var(--sb-prio-high)' },
-    s.urgent > 0 && { label: 'Urgent', n: s.urgent, color: 'var(--sb-prio-normal)' },
-    s.dueToday > 0 && { label: 'Due today', n: s.dueToday, color: style?.color ?? 'var(--sb-accent)' },
-  ].filter(Boolean) as { label: string; n: number; color: string }[]
+/** "10 to-dos · 4 lists · 3 notes": what a space holds, each number with its name. */
+export function spaceCounts(notes: number, todos: number, lists: number): string {
+  return [todos && many(todos, 'to-do'), lists && many(lists, 'list'), notes && many(notes, 'note')].filter(Boolean).join(' · ') || 'Nothing here yet'
+}
 
-  const tag = (f: (typeof flags)[number]) => (
-    <span
-      key={f.label}
-      className="inline-flex items-center whitespace-nowrap rounded-full px-1.5 py-0.5 text-[0.6875rem] font-semibold lg:px-2 lg:text-[0.75rem]"
-      style={{ background: tint(f.color, 16), color: f.color }}
-    >
-      {f.n} {f.label.toLowerCase()}
-    </span>
-  )
-
+/** The tile every space is shown as: yours, one shared with you, one only on this phone. In the space's own colour, like the tiles on You. */
+export function TileFrame({ icon, color, name, mark, corner, main, sub, label, onOpen }: { icon: ReactNode; color: string; name: string; mark?: ReactNode; corner?: ReactNode; main: string; sub?: string; label?: string; onOpen: () => void }) {
   return (
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${name}: ${s.pending} pending, ${s.overdue} overdue, ${s.urgent} urgent, ${s.dueToday} due today${notes.length ? `, ${notes.length} notes` : ''}${lists ? `, ${lists} lists` : ''}`}
-      className="pressable relative flex h-full min-h-[10.5rem] w-full flex-col overflow-hidden rounded-3xl border border-border bg-bg-card p-3.5 text-left shadow-card"
-      style={style ? { backgroundImage: `linear-gradient(160deg, ${tint(style.color, 14)}, transparent 62%)` } : undefined}
+      aria-label={label}
+      className="pressable flex h-full min-h-[9.25rem] w-full flex-col rounded-2xl p-3.5 text-left"
+      style={{ background: `color-mix(in srgb, ${color} 14%, var(--sb-bg-card))` }}
     >
       <span className="flex w-full items-start justify-between gap-2">
-        <span
-          className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ${style ? '' : 'bg-bg-elevated text-text-muted'}`}
-          style={style ? initiativeBadgeStyle(style.color) : undefined}
-        >
-          {style ? <style.Icon size={18} strokeWidth={2.1} /> : <FileText size={18} strokeWidth={2.1} />}
-        </span>
-        {/* A laptop's tile is wide: the tags sit in its top corner, level with the icon, leaving the name and the count
-            room to breathe. */}
-        {flags.length > 0 && <span className="hidden min-w-0 flex-wrap justify-end gap-1.5 lg:flex">{flags.slice(0, 2).map(tag)}</span>}
+        {icon}
+        {corner}
       </span>
-      <span className="mt-2.5 line-clamp-2 text-[1.0625rem] font-semibold leading-tight tracking-tight">
+      <span className="mt-3 line-clamp-2 text-[1rem] leading-tight font-semibold tracking-[-0.01em]">
         {name}
-        {initiative?.privacy === 'private' && <Lock size={14} strokeWidth={2.4} aria-label="Private" className="ml-1.5 inline-block align-[-0.05em] text-text-muted" />}
+        {mark}
       </span>
-
-      <span className="mt-auto flex flex-col gap-1.5 pt-3">
-        {/* A phone's tile is too narrow for the corner: here, above the count. */}
-        {flags.length > 0 && <span className="flex flex-wrap gap-1 lg:hidden">{flags.slice(0, 2).map(tag)}</span>}
-        <span className="flex items-end justify-between gap-2">
-          <span className="leading-none">
-            <span className="text-[1.75rem] font-bold tracking-tight">{s.pending}</span>
-            <span className="ml-1 text-[0.8125rem] text-text-muted">pending</span>
-          </span>
-          {/* What else is inside, so a space that only holds lists (or notes) never looks empty. */}
-          {(notes.length > 0 || lists > 0) && (
-            <span className="flex items-center gap-2.5 pb-0.5 text-[0.75rem] text-text-faint">
-              {notes.length > 0 && (
-                <span className="flex items-center gap-1" title={`${notes.length} ${notes.length === 1 ? 'note' : 'notes'}`}>
-                  <NotebookText size={13} strokeWidth={2} />
-                  {notes.length}
-                </span>
-              )}
-              {lists > 0 && (
-                <span className="flex items-center gap-1" title={`${lists} ${lists === 1 ? 'list' : 'lists'}`}>
-                  <ListChecks size={13} strokeWidth={2} />
-                  {lists}
-                </span>
-              )}
-            </span>
-          )}
-        </span>
+      <span className="mt-auto pt-2.5">
+        <span className="block truncate text-[0.875rem] font-medium">{main}</span>
+        {sub && <span className="block truncate text-[0.8125rem] text-text-muted">{sub}</span>}
       </span>
     </button>
+  )
+}
+
+/** The last tile of a group: makes a new one. */
+export function NewTile({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="pressable flex h-full min-h-[9.25rem] w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border-strong p-3.5 text-center text-text-muted">
+      <Plus size={22} strokeWidth={2} />
+      <span className="text-[0.9375rem] font-medium">{label}</span>
+    </button>
+  )
+}
+export const TILES = 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:auto-rows-fr lg:gap-3 xl:grid-cols-4'
+
+/** One of your spaces: what it holds in words, and what is late or due today in the corner. */
+export default function SpaceTile({ initiative, notes, items, lists = 0, onOpen }: { initiative: Initiative | null; notes: Interaction[]; items: Task[]; lists?: number; onOpen: () => void }) {
+  const name = initiative?.name ?? 'Others'
+  const { pending, overdue, dueToday } = spaceStats(items)
+  // The first of these it has is the main line; the rest go under it.
+  const [main = 'Nothing here yet', ...rest] = [pending && many(pending, 'to-do'), lists && many(lists, 'list'), notes.length && many(notes.length, 'note')].filter(Boolean) as string[]
+  const tone = overdue ? 'var(--sb-danger)' : 'var(--sb-text)'
+  return (
+    <TileFrame
+      icon={<SpaceIcon space={initiative} />}
+      color={getInitiativeStyle(initiative)?.color ?? hue('grey')}
+      name={name}
+      mark={initiative?.privacy === 'private' && <Lock size={13} strokeWidth={2.4} aria-label="Private" className="ml-1.5 inline-block align-[-0.05em] text-text-muted" />}
+      corner={
+        (overdue > 0 || dueToday > 0) && (
+          <span className="rounded-full bg-bg-card px-2 py-1 text-[0.75rem] leading-none font-semibold whitespace-nowrap" style={{ color: tone }}>
+            {overdue ? `${overdue} overdue` : `${dueToday} today`}
+          </span>
+        )
+      }
+      main={main}
+      sub={rest.join(' · ')}
+      label={`${name}: ${spaceCounts(notes.length, pending, lists)}${overdue ? `, ${overdue} overdue` : dueToday ? `, ${dueToday} due today` : ''}`}
+      onOpen={onOpen}
+    />
   )
 }

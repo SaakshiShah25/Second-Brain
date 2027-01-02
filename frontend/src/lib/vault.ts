@@ -1,3 +1,4 @@
+import { PlainError } from './plainWords'
 // What the app keeps on this phone so it works with no internet: encrypted (AES-GCM) in IndexedDB, for each person who signed in here.
 // The key is made on the phone and can't be read out of the browser, not even by this app; it can only be used. That protects a copied
 // file or a backup of the phone. It does not protect an unlocked phone: that is what the phone's own lock and the app lock are for.
@@ -47,7 +48,7 @@ async function makeKey(user: string): Promise<CryptoKey> {
     () => fresh,
     async () => {
       const first = await run<CryptoKey | undefined>('keys', 'readonly', (s) => s.get(user))
-      if (!first) throw new Error('No key could be kept on this phone.')
+      if (!first) throw new PlainError('No key could be kept on this phone.')
       return first
     },
   )

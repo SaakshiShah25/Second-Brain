@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, Loader2 } from 'lucide-react'
-import { getPlan, PLAN_KEY, useStartPaying, type MyPlan, type Period, type PlanInfo } from '../api/billing'
+import { getPlan, PLAN_KEY, useStartPaying, useWantPlan, type MyPlan, type Period, type PlanInfo } from '../api/billing'
 import { shortDate } from '../lib/dates'
 import { isPhoneApp } from '../lib/phoneApp'
 import { openPaySheet } from '../lib/razorpay'
 import Button from './Button'
 import Segmented from './Segmented'
+import { sayError } from '../lib/plainWords'
 
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`
 const size = (mb: number) => (mb >= 1024 ? `${Math.round(mb / 1024)} GB` : `${mb} MB`)
@@ -18,6 +19,7 @@ const WAIT_SECONDS = 90
 export default function PlanPicker({ mine, onPaid }: { mine: MyPlan; onPaid?: () => void }) {
   const queryClient = useQueryClient()
   const start = useStartPaying()
+  const want = useWantPlan()
   const [period, setPeriod] = useState<Period>('year')
   const [phase, setPhase] = useState<'idle' | 'opening' | 'confirming' | 'slow'>('idle')
   const [problem, setProblem] = useState('')
@@ -52,7 +54,7 @@ export default function PlanPicker({ mine, onPaid }: { mine: MyPlan; onPaid?: ()
       setPhase('slow')
     } catch (e) {
       setPhase('idle')
-      setProblem(e instanceof Error && e.message !== 'blocked' && e.message !== 'missing' ? e.message : 'The payment sheet didn’t open. Check your connection, or a blocker in this browser, and try again. Nothing was charged.')
+      setProblem(sayError(e, 'The payment sheet didn’t open. Check your connection, or a blocker in this browser, and try again. Nothing was charged.'))
     }
   }
 
@@ -81,13 +83,22 @@ export default function PlanPicker({ mine, onPaid }: { mine: MyPlan; onPaid?: ()
           {phase === 'opening' ? 'Opening…' : same ? 'This is your plan' : `Pay ${rupees(period === 'year' ? plan.yearly : plan.monthly)} a ${period}`}
         </Button>
       ) : (
-        <p className="mt-4 rounded-2xl bg-bg-elevated p-3.5 text-center text-[0.875rem] text-text-muted">Paying opens soon.</p>
+        <>
+          {mine.can_ask && (
+            <Button variant="primary" size="lg" block className="mt-4" disabled={want.isPending || mine.wants === plan.name || mine.plan === plan.name} onClick={() => want.mutate(plan.name)}>
+              {mine.plan === plan.name ? 'This is your plan' : mine.wants === plan.name ? `You asked for ${plan.title}` : `Ask for ${plan.title}`}
+            </Button>
+          )}
+          <p className="mt-2.5 text-center text-[0.8125rem] leading-relaxed text-text-muted">
+            {mine.wants ? 'We have your request. When your plan is switched on, it shows here.' : 'Payments aren’t open yet, so nothing is charged. We’ll see your request and may switch the plan on for you.'}
+          </p>
+        </>
       )}
-      <p className="mt-2.5 text-center text-[0.8125rem] leading-relaxed text-text-faint">
+      {mine.can_pay && <p className="mt-2.5 text-center text-[0.8125rem] leading-relaxed text-text-faint">
         UPI or card, by Razorpay. Renews every {period} until you cancel, which takes two taps.
         {mine.payment && RANK[plan.name] < RANK[mine.plan] && ' Your current plan stays until its paid time ends.'}
         {mine.payment && RANK[plan.name] > RANK[mine.plan] && ' What is left of your current plan is turned into free days first.'}
-      </p>
+      </p>}
     </div>
   )
 }
@@ -102,9 +113,9 @@ function PlanCard({ plan, free, period, on, current, onClick }: { plan: PlanInfo
   return (
     <button type="button" role="radio" aria-checked={on} onClick={onClick} className={`pressable rounded-2xl border p-4 text-left ${on ? 'border-accent bg-accent-soft' : 'border-border-strong bg-bg-card'}`}>
       <span className="flex items-baseline gap-2">
-        <span className="text-[1.0625rem] font-semibold">{plan.title}</span>
+        <span className="text-[1.125rem] font-semibold">{plan.title}</span>
         {current && <span className="text-[0.75rem] font-medium text-accent">Your plan</span>}
-        <span className="ml-auto text-[1.0625rem] font-semibold tabular-nums">
+        <span className="ml-auto text-[1.125rem] font-semibold tabular-nums">
           {rupees(period === 'year' ? plan.yearly : plan.monthly)}
           <span className="text-[0.8125rem] font-normal text-text-muted"> a {period}</span>
         </span>

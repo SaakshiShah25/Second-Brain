@@ -8,6 +8,7 @@ import Sheet from '../components/Sheet'
 import { toast } from '../components/Toast'
 import { noteItems } from './noteSections'
 import { taskInitiativeId } from './taskOptions'
+import { sayError } from './plainWords'
 
 /** Moving an item to another space - the one place that does it (the Space row in an item's sheet and
  * dragging it onto a space both come here). After it moves, the note it came from may no longer sit with it:
@@ -21,13 +22,13 @@ export function useMoveItem() {
   const { data: taskData } = useTasks('all')
   const [ask, setAsk] = useState<{ note: Interaction; target: number | null; name: string; others: number } | null>(null)
 
-  async function move(task: Task, initiativeId: number | null) {
+  async function move(task: Task, initiativeId: number | null, called?: string | null) {
     if (initiativeId === taskInitiativeId(task)) return
-    const name = initiativeId === null ? 'Others' : (initiatives?.find((i) => i.id === initiativeId)?.name ?? 'that space')
+    const name = initiativeId === null ? 'Others' : (called ?? initiatives?.find((i) => i.id === initiativeId)?.name ?? 'that space')
     try {
       await updateFields.mutateAsync({ taskId: task.id, fields: { initiative_id: initiativeId } })
     } catch (e) {
-      toast(e instanceof Error && e.message ? e.message : "Couldn't move that - please try again.")
+      toast(sayError(e, "Couldn't move that - please try again."))
       return
     }
     toast(`Moved to ${name}`)

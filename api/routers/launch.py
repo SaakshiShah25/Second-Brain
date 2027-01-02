@@ -157,7 +157,7 @@ def try_it(request: Request, body: TryIn):
             FAST_MODEL_NAME, retries=0, reasoning_effort="low", temperature=0, max_tokens=TRY_TOKENS,
             response_format={"type": "json_object"},
             messages=[{"role": "system", "content": _TRY_PROMPT.format(today=f"{today.isoformat()} ({today:%A})")},
-                      {"role": "user", "content": f"<text>\n{text}\n</text>"}])
+                      {"role": "user", "content": text_utils.inside("text", text)}])
         raw = json.loads(text_utils.normalize_text(resp.choices[0].message.content))
     except Exception as e:  # noqa: BLE001 - a demo: any failure is just "try again"
         observability.error("landing try-it", e, alert_admin=False)

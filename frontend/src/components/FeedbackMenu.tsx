@@ -15,8 +15,8 @@ export default function FeedbackMenu({ onClose }: { onClose: () => void }) {
     <Sheet onClose={onClose} title="Send feedback">
       <div className="mt-3">
         <ListGroup>
-          <ListRow icon={Smile} iconColor="var(--sb-text-muted)" soft label="Rate MyConfía" detail="How is it working for you overall?" chevron onClick={() => setStep('rate')} />
-          <ListRow icon={Flag} iconColor="var(--sb-text-muted)" soft label="Report a problem" detail="Something is wrong, confusing or missing" chevron onClick={() => setStep('report')} />
+          <ListRow icon={Smile} label="Rate MyConfía" detail="How is it working for you overall?" chevron onClick={() => setStep('rate')} />
+          <ListRow icon={Flag} label="Report a problem" detail="Something is wrong, confusing or missing" chevron onClick={() => setStep('report')} />
         </ListGroup>
       </div>
     </Sheet>

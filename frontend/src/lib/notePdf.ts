@@ -12,7 +12,7 @@ const MARGIN = 56
 const WIDTH = PAGE.w - MARGIN * 2
 const INK = '#1c1917'
 const MUTED = '#78716c'
-const ACCENT = '#ea580c'
+const ACCENT = '#a84b28'
 
 const EMOJI = /[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu
 const clean = (s: string | null | undefined) => (s ?? '').replace(EMOJI, '').replace(/[ \t]{2,}/g, ' ').replace(/ *\n */g, '\n').trim()

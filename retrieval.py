@@ -81,6 +81,9 @@ Reference specific dates when relevant, especially if multiple notes are involve
 Each note may list "Tasks from this note" (to-dos with a status and due date) - draw on these
 directly if the user asks about tasks, to-dos, or what needs to happen next, and mention
 status/due dates when relevant.
+A person's details change. For anything that has one value at a time (where someone lives, where they work, their job, how many
+children) give ONLY the current one: what is listed as known about them, and between two notes the one with the newer date.
+Never give the older value, never say that two are saved, and don't mention that it changed - unless the question is about the past.
 If the notes don't actually contain an answer to the question, say so plainly instead of guessing.
 Write a natural, conversational answer (not a bulleted data dump) unless the user's question
 specifically calls for a list.
@@ -95,7 +98,7 @@ the person you're actually talking to right now."""
 
     for profile in about_people or []:
         blocks = f"--- Person ---\n{_format_person_block(profile)}\n\n{blocks}"
-    user_content = f"<records>\n{blocks}\n</records>\n\nUser's question: {user_query}"
+    user_content = text_utils.inside("records", blocks) + f"\n\nUser's question: {user_query}"
 
     response = llm_chain.complete(
         "answer", llm_chain.ANSWER,

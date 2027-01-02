@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { CornerDownLeft, FileText, Search } from 'lucide-react'
+import { CornerDownLeft, ExternalLink, Search } from 'lucide-react'
+import { SOURCE_NAME, SOURCES, useApps } from '../api/apps'
 import { useInitiatives } from '../api/initiatives'
 import { useLists } from '../api/lists'
 import { useNotes } from '../api/notes'
 import { useTasks } from '../api/tasks'
-import { getInitiativeStyle } from '../lib/initiativeStyle'
+import { useBackCloses } from '../lib/backCloses'
 import { notePoints } from '../lib/initiativeFilter'
 import { dueLabel } from '../lib/dates'
 import { matchesAll, rank, tokens } from '../lib/search'
 import { taskInitiativeId } from '../lib/taskOptions'
-import { useOpenSpace } from '../lib/useOpenSpace'
+import { placeOf, useOpenSpace } from '../lib/useOpenSpace'
+import { KindTile, SpaceIcon } from './IconTile'
 
 interface Hit {
   key: string
@@ -33,9 +35,11 @@ export default function SearchPalette({ onClose }: { onClose: () => void }) {
   const { data: lists = [] } = useLists()
   const { data: notes = [] } = useNotes()
   const { data: taskData } = useTasks('all')
+  const { data: apps } = useApps()
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState(0)
   const list = useRef<HTMLDivElement>(null)
+  useBackCloses(onClose)
 
   const words = tokens(query)
   const spaceName = (id: number | null | undefined) => (id ? (initiatives.find((i) => i.id === id)?.name ?? 'Others') : 'Others')
@@ -49,11 +53,10 @@ export default function SearchPalette({ onClose }: { onClose: () => void }) {
     .sort((a, b) => (words.length ? rank(words, b.name) - rank(words, a.name) : 0))
     .slice(0, words.length ? PER_GROUP : 12)
     .map((i) => {
-      const style = getInitiativeStyle(i)
       return {
         key: `s${i.id}`,
         group: words.length ? 'Spaces' : 'Jump to a space',
-        icon: style ? <style.Icon size={17} strokeWidth={2.1} style={{ color: style.color }} /> : null,
+        icon: <SpaceIcon space={i} size="xs" />,
         title: i.name,
         sub: '',
         open: go(() => openSpace(i.id)),
@@ -67,7 +70,7 @@ export default function SearchPalette({ onClose }: { onClose: () => void }) {
         .map((l) => ({
           key: `l${l.id}`,
           group: 'Lists',
-          icon: l.emoji ?? '📋',
+          icon: <KindTile kind="list" size="xs" />,
           title: l.name,
           sub: `in ${spaceName(l.initiative_id)}`,
           open: go(() => openSpace(l.initiative_id ?? null, 'lists')),
@@ -84,7 +87,7 @@ export default function SearchPalette({ onClose }: { onClose: () => void }) {
           icon: t.item_list?.emoji ?? <span className="h-4 w-4 rounded-full border-2 border-text-faint" />,
           title: t.description,
           sub: [spaceName(taskInitiativeId(t)), t.item_list?.name, t.due_date ? dueLabel(t.due_date, t.due_time) : '', t.status === 'done' ? 'Done' : ''].filter(Boolean).join(' · '),
-          open: go(() => navigate(`/today?open=${t.id}`)),
+          open: go(() => navigate(placeOf(t))),
         }))
   const noteHits: Hit[] = !words.length
     ? []
@@ -94,12 +97,22 @@ export default function SearchPalette({ onClose }: { onClose: () => void }) {
         .map((n) => ({
           key: `n${n.id}`,
           group: 'Notes',
-          icon: <FileText size={17} strokeWidth={2} className="text-text-muted" />,
+          icon: <KindTile kind="note" size="xs" />,
           title: notePoints(n.summary)[0] ?? n.raw_text,
           sub: spaceName(n.initiative_id),
-          open: go(() => navigate(`/notes?open=${n.id}`)),
+          open: go(() => navigate(`/note/${n.id}`)),
         }))
-  const hits = [...spaces, ...listHits, ...todos, ...noteHits]
+  const elsewhere: Hit[] = !words.length
+    ? []
+    : SOURCES.filter((s) => apps?.[s].on).map((s) => ({
+        key: `a${s}`,
+        group: 'Other apps',
+        icon: <ExternalLink size={16} strokeWidth={2} className="text-text-muted" />,
+        title: `Search ${SOURCE_NAME[s]} for “${query.trim()}”`,
+        sub: '',
+        open: go(() => navigate(`/apps?in=${s}&q=${encodeURIComponent(query.trim())}`)),
+      }))
+  const hits = [...spaces, ...listHits, ...todos, ...noteHits, ...elsewhere]
   const current = Math.min(picked, Math.max(0, hits.length - 1))
 
   useEffect(() => {
@@ -142,7 +155,7 @@ export default function SearchPalette({ onClose }: { onClose: () => void }) {
           {hits.length === 0 && <p className="px-3 py-8 text-center text-[0.9375rem] text-text-muted">{words.length ? `Nothing matches “${query}”.` : 'No spaces yet.'}</p>}
           {hits.map((h, i) => (
             <div key={h.key}>
-              {h.group !== hits[i - 1]?.group && <p className="px-3 pt-2 pb-1 text-[0.75rem] font-semibold uppercase tracking-wide text-text-faint">{h.group}</p>}
+              {h.group !== hits[i - 1]?.group && <p className="px-3 pt-2 pb-1 text-[0.875rem] font-semibold text-text-muted">{h.group}</p>}
               <button
                 type="button"
                 data-picked={i === current}

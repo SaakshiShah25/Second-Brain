@@ -135,7 +135,7 @@ function useLandingTheme() {
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
     document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => {
-      m.content = theme === 'dark' ? '#141210' : '#fdfbf7'
+      m.content = theme === 'dark' ? '#121213' : '#ffffff'
     })
   }, [theme])
   const toggle = () =>

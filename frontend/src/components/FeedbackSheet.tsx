@@ -35,7 +35,7 @@ const GOOD_REASONS: { tag: string; label: string }[] = [
 ]
 
 // "How is MyConfía working for you?" - four faces; a lower score also asks what got in the way (tap, no typing
-// needed), and there is an optional note. Opened from the rating card in the chat and from Settings.
+// needed), and there is an optional note, open from the start so it is seen. Opened from the rating card in the chat and from Settings.
 export default function FeedbackSheet({ initialRating, onClose }: { initialRating?: number; onClose: () => void }) {
   const [rating, setRating] = useState<number | null>(initialRating ?? null)
   const [tags, setTags] = useState<string[]>([])
@@ -126,21 +126,20 @@ export default function FeedbackSheet({ initialRating, onClose }: { initialRatin
         </div>
       )}
 
-      {rating !== null && (
-        <div className="mt-4">
+      <div className="mt-4">
           <Textarea
+            aria-label="Your feedback"
             rows={3}
             maxLength={1500}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
-            placeholder={tags.includes('other') || tags.includes('other_good') ? 'Tell us what (required)' : 'Tell us more (optional)'}
+            placeholder={tags.includes('other') || tags.includes('other_good') ? 'Tell us what (required)' : 'What should we improve, or keep? (optional)'}
           />
           <p className="mt-1.5 text-[0.75rem] text-text-faint">Please don’t include private details from your notes.</p>
-          <Button variant="primary" block className="mt-4" onClick={submit} disabled={send.isPending || needsWords}>
-            {send.isPending ? 'Sending…' : 'Send'}
+          <Button variant="primary" block className="mt-4" onClick={submit} disabled={send.isPending || rating === null || needsWords}>
+            {send.isPending ? 'Sending…' : rating === null ? 'Tap a face to send' : 'Send'}
           </Button>
-        </div>
-      )}
+      </div>
     </Sheet>
   )
 }

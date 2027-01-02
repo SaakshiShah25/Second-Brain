@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { useBackCloses } from '../lib/backCloses'
 
 interface SheetProps {
   children: ReactNode
@@ -26,6 +27,7 @@ export default function Sheet({ children, onClose, title, tall = false, drawer =
   const id = useRef(Symbol('sheet'))
   const closeRef = useRef(onClose)
   closeRef.current = onClose
+  useBackCloses(onClose)
   useEffect(() => {
     const mine = id.current
     openSheets.push(mine)

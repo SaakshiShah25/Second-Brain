@@ -16,7 +16,7 @@ function NotInvited({ email, onSignOut }: { email?: string; onSignOut: () => voi
       <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-soft text-accent">
         <Lock size={26} strokeWidth={2} />
       </span>
-      <h1 className="mb-2 text-xl font-semibold tracking-tight">You're not on the list yet</h1>
+      <h1 className="mb-2 text-[1.125rem] font-semibold tracking-tight">You're not on the list yet</h1>
       <p className="mb-6 max-w-xs text-[0.9375rem] leading-relaxed text-text-muted">
         MyConfía is invite-only for now{email ? ` and ${email} hasn't been invited` : ''}. Ask the person who shared it
         with you to add your email.
@@ -35,7 +35,7 @@ function OnTheWaitlist({ email, onSignOut }: { email?: string; onSignOut: () => 
       <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-soft text-accent">
         <Hourglass size={26} strokeWidth={2} />
       </span>
-      <h1 className="mb-2 text-xl font-semibold tracking-tight">All the free seats are taken</h1>
+      <h1 className="mb-2 text-[1.125rem] font-semibold tracking-tight">All the free seats are taken</h1>
       <p className="mb-6 max-w-xs text-[0.9375rem] leading-relaxed text-text-muted">
         Thank you for trying MyConfía. {email ? `${email} is` : 'You are'} on the waitlist, and we will email you as soon as a seat opens. Nothing more to do.
       </p>
@@ -84,7 +84,8 @@ export default function RequireAuth() {
     if (location.pathname === '/' && !isInstalledApp()) return <LandingPage />
     // Coming back from signing in: "Connect to Claude" needs the person to land on the approval page again.
     if (location.pathname === '/join') keepInvite(location.hash)
-    if (location.pathname === '/connect-claude') {
+    // So does a link in an email from the app (daily_brief.py): a to-do, My today, the switch that turns the email off.
+    if (location.pathname === '/connect-claude' || new URLSearchParams(location.search).get('from') === 'email') {
       try {
         sessionStorage.setItem('confia.returnTo', location.pathname + location.search)
       } catch {

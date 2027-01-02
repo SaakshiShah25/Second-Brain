@@ -6,43 +6,39 @@ import {
   useReorderInitiatives,
   useUpdateInitiative,
 } from '../api/initiatives'
-import { getInitiativeStyle, PICKABLE_INITIATIVE_COLORS } from '../lib/initiativeStyle'
+import { colorForNewInitiative, OFFERED_COLORS } from '../lib/initiativeStyle'
+import { spaceHue } from '../lib/kinds'
 import Button from './Button'
 import DeleteSpaceDialog from './DeleteSpaceDialog'
 import { Input } from './fields'
+import { sayError } from '../lib/plainWords'
+import { SpaceIcon } from './IconTile'
 
-// A row of selectable color dots, shared by the create form and the
-// rename form below - "Auto" (null) reverts to the icon/color the name
-// itself derives (see getInitiativeStyle), for anyone who picked a color
-// and changed their mind rather than making them guess which swatch
-// matches the default.
-export function ColorPicker({ value, onChange }: { value: string | null; onChange: (color: string | null) => void }) {
+// One row of colours in the same soft tones the icons are drawn in. `auto` is what the space gets if nothing is picked, shown as chosen,
+// so there is no separate "automatic" button to understand.
+export function ColorPicker({ value, auto = null, onChange }: { value: string | null; auto?: string | null; onChange: (color: string) => void }) {
+  const chosen = value ?? auto
+  const offered = chosen && !OFFERED_COLORS.some((c) => c.color === chosen) ? [{ color: chosen, name: 'Its own' }, ...OFFERED_COLORS] : OFFERED_COLORS
   return (
-    <div className="flex flex-wrap items-center gap-2.5 py-1">
-      <button
-        type="button"
-        onClick={() => onChange(null)}
-        title="Auto (based on name)"
-        className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold ${
-          value === null ? 'border-accent text-accent' : 'border-border-strong text-text-faint'
-        }`}
-      >
-        A
-      </button>
-      {PICKABLE_INITIATIVE_COLORS.map((c) => (
+    <div role="radiogroup" aria-label="Colour" className="flex max-w-sm justify-between">
+      {offered.map((c) => (
         <button
-          key={c}
+          key={c.color}
           type="button"
-          onClick={() => onChange(c)}
-          title={c}
-          className="h-8 w-8 flex-shrink-0 rounded-full transition-transform"
-          style={{
-            backgroundColor: c,
-            outline: value === c ? `2px solid ${c}` : 'none',
-            outlineOffset: 2,
-            transform: value === c ? 'scale(1.05)' : undefined,
-          }}
-        />
+          role="radio"
+          aria-checked={chosen === c.color}
+          aria-label={c.name}
+          title={c.name}
+          onClick={() => onChange(c.color)}
+          className="pressable flex h-11 w-9 items-center justify-center"
+        >
+          <span
+            className={`flex h-6 w-6 items-center justify-center rounded-full text-bg-card ${chosen === c.color ? 'ring-2 ring-text-muted ring-offset-[3px] ring-offset-bg-card' : ''}`}
+            style={{ background: spaceHue(c.color) }}
+          >
+            {chosen === c.color && <Check size={13} strokeWidth={3} />}
+          </span>
+        </button>
       ))}
     </div>
   )
@@ -95,7 +91,6 @@ export default function InitiativesManager() {
 
       <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card empty:hidden">
         {initiatives?.map((i, index) => {
-          const catStyle = getInitiativeStyle(i)
           return (
             <div key={i.id} className="px-4 py-2.5">
               {renamingId === i.id ? (
@@ -119,14 +114,7 @@ export default function InitiativesManager() {
                 </div>
               ) : (
                 <div className="flex min-h-10 items-center gap-3">
-                  {catStyle && (
-                    <span
-                      className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg"
-                      style={{ backgroundColor: `${catStyle.color}1a`, color: catStyle.color }}
-                    >
-                      <catStyle.Icon size={14} strokeWidth={1.8} />
-                    </span>
-                  )}
+                  <SpaceIcon space={i} size="sm" />
                   <button
                     type="button"
                     onClick={() => startRename(i.id, i.name, i.color)}
@@ -193,11 +181,11 @@ export default function InitiativesManager() {
             <Plus size={20} strokeWidth={2} />
           </Button>
         </div>
-        {newName.trim() && <ColorPicker value={newColor} onChange={setNewColor} />}
+        {newName.trim() && <ColorPicker value={newColor} auto={colorForNewInitiative(newName.trim(), initiatives ?? [])} onChange={setNewColor} />}
       </form>
       {createInitiative.isError && (
         <p className="mt-2 text-xs text-danger">
-          {createInitiative.error instanceof Error ? createInitiative.error.message : 'Could not add that.'}
+          {sayError(createInitiative.error, 'Could not add that.')}
         </p>
       )}
 

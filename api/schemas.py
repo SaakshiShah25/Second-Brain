@@ -57,6 +57,10 @@ class ChatRequest(BaseModel):
     # model call that decides note-or-question; an obvious question (matched by rules) is told to go to Home instead.
     # Commands to the app ("create a list...") are still carried out.
     save_only: bool = False
+    # The date on the phone (YYYY-MM-DD). The server's clock is UTC, so without it "today" is a day off for part of every day.
+    today: Optional[str] = Field(None, max_length=10)
+    # Made by the app for each message, so it can ask what became of it when the connection dropped (sent.py).
+    id: Optional[str] = Field(None, pattern=r"^[0-9a-f-]{16,40}$")
 
 
 class InteractionUpdate(BaseModel):
@@ -68,6 +72,8 @@ class InteractionUpdate(BaseModel):
     decisions: Optional[list[str]] = None
     concerns: Optional[list[str]] = None
     initiative_id: Optional[int] = None
+    draft: bool = False              # saved while still being written: kept as it is, nothing reads it yet
+    was: Optional[str] = None        # the wording before the first of those saves, so what is remembered can follow the whole edit
 
 
 class NoteCreate(BaseModel):
@@ -75,12 +81,16 @@ class NoteCreate(BaseModel):
     initiative_id: Optional[int] = None
 
 
+class TaskOrder(BaseModel):
+    ids: list[int]
+
+
 class TaskStatusUpdate(BaseModel):
     status: Optional[str] = None  # "open" | "done"
     owner: Optional[str] = None  # "me" | "them"
     # Edits to the task itself. A field sent as null clears it (e.g. remove the time);
     # a field left out is untouched - so these are read with exclude_unset.
-    description: Optional[str] = Field(None, max_length=500)
+    description: Optional[str] = Field(None, max_length=3000)  # room for a pasted link, which is taken out of it (at most 500 are kept)
     due_date: Optional[str] = Field(None, max_length=10)   # YYYY-MM-DD
     due_time: Optional[str] = Field(None, max_length=8)    # HH:MM
     # Options the user sets on a task (needs scripts/migration_38_task_options.sql).
@@ -93,12 +103,13 @@ class TaskStatusUpdate(BaseModel):
     # Lists and repeats (needs scripts/migration_40_lists.sql).
     list_id: Optional[int] = None                          # null = the main Tasks list
     repeat: Optional[str] = Field(None, max_length=20)     # daily | weekdays | weekly | monthly | yearly | hours:N
-    detail: Optional[str] = Field(None, max_length=1000)
+    detail: Optional[str] = Field(None, max_length=3000)
+    link: Optional[str] = Field(None, max_length=2000)     # the address that goes with it; null takes it off
 
 
 class TaskCreate(BaseModel):
     """An item typed straight into a list (the quick-add box), no capture involved."""
-    description: str = Field(..., max_length=500)
+    description: str = Field(..., max_length=3000)         # a link pasted in it is taken out (at most 500 are kept)
     list_id: Optional[int] = None
     due_date: Optional[str] = Field(None, max_length=10)
     due_time: Optional[str] = Field(None, max_length=8)

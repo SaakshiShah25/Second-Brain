@@ -32,6 +32,7 @@ import access
 import agent
 import boards
 import commands
+import date_utils
 import db
 import documents
 import intent
@@ -42,6 +43,7 @@ import moderation
 import people
 import privacy
 import quick_answers
+import sent
 import text_utils
 from timing import step
 from api.auth import get_current_user_id
@@ -132,8 +134,9 @@ def _document_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
 
 
 def _link_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
-    """A pasted link, with or without a few words, goes on its list (links.save)."""
-    if body.as_note or not links.is_link_message(body.text) or not db.links_supported():
+    """A pasted link, with or without a few words, goes on its list (links.save). One that comes with something to do is a to-do, and
+    keeps its link there (links.attach)."""
+    if body.as_note or not links.is_link_message(body.text) or links.is_todo(body.text) or not db.links_supported():
         return None
     try:
         done = links.save(user_id, body.text, body.initiative_id or body.space_id)
@@ -183,6 +186,14 @@ def _private_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
                 found = privacy.look_up(user_id, space_id, body.text)
                 return {"intent": "ask", "status": "answered", "answer": found["answer"], "sources": [], "private": True}
         return {"intent": "capture", **capture_router.save_by_rules(user_id, body.text, space_id), "private": True}
+
+
+def _first_look(user_id: str, body: ChatRequest) -> tuple:
+    """(what gate.look found, the command in the message, where rules alone send it). One small call answers "is it safe?", "a note or a
+    question?" and, for a small note, what is in it."""
+    cmd = None if body.as_note else commands.parse(body.text)
+    route = _route_without_model(body, user_id)
+    return capture_router.first_look(user_id, body.text, note=route == "capture" and not cmd, question=route in ("ask", "question_here")), cmd, route
 
 
 def _smalltalk_reply(text: str) -> dict:
@@ -290,7 +301,7 @@ def _run_command(user_id: str, cmd: dict, picked_space_id) -> dict:
         where = f" in **{space['name']}**" if space else ""
         reply["answer"] = f"Created **{made.get('emoji') or ''} {made['name']}**{where}. Say “add … to my {made['name'].lower()}” to fill it."
         if space and not db.list_space_supported():
-            reply["answer"] += " (To remember which space it lives in, run `scripts/migration_43_list_space.sql`.)"
+            reply["answer"] += " (It isn't tied to one space.)"
     reply.update(changed=["lists"], space_id=(space["id"] if space else made.get("initiative_id")), list_name=made["name"])
     return reply
 
@@ -319,8 +330,22 @@ async def _handle_command(user_id: str, body: ChatRequest, request: Request, cmd
     return result
 
 
+def _own_spaces(user_id: str, body: ChatRequest) -> None:
+    """The space a message names must be this person's. Refused, not ignored: a Private space deleted meanwhile would otherwise send its
+    message to the AI."""
+    for space_id in {body.initiative_id, body.space_id} - {None}:
+        if not db.get_initiative(user_id, space_id):
+            raise HTTPException(404, "That space no longer exists. Pick another one and send it again.")
+
+
 @router.post("")
 async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_current_user_id)):
+    await run_in_threadpool(_own_spaces, user_id, body)
+    with date_utils.their_day(body.today):
+        return await _chat(body, request, user_id)
+
+
+async def _chat(body: ChatRequest, request: Request, user_id: str) -> dict:
     t_start = time.perf_counter()
     # A greeting is not a note ("Hi ssup" used to be saved under Others): answered at once, nothing saved, no model called.
     if not body.as_note and (hello := intent.smalltalk_reply(body.text)):
@@ -328,20 +353,19 @@ async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_c
     if quick := await run_in_threadpool(_without_ai, user_id, body):
         return quick
     await run_in_threadpool(capture_router.stop_if_used_up, user_id, body.text)
-    with step("moderation"):
-        moderation_result = await run_in_threadpool(moderation.check, body.text)
-    if not moderation_result["safe"]:
-        return _blocked_reply(moderation_result)
+    with step("first_look"):
+        look, cmd, route = await run_in_threadpool(_first_look, user_id, body)
+    if not look.verdict["safe"]:
+        return _blocked_reply(look.verdict)
 
     # "Create a reading list in Personal" is an instruction to the app: do it, instead of logging it as a to-do.
-    cmd = None if body.as_note else commands.parse(body.text)
     if cmd:
         result = await _handle_command(user_id, body, request, cmd)
         if not result.get("fallthrough"):
             return result
 
     with step("intent_classify"):
-        detected = await run_in_threadpool(_route_without_model, body, user_id) or await run_in_threadpool(intent.classify, body.text)
+        detected = route or look.kind or await run_in_threadpool(intent.classify, body.text)
 
     if detected == "question_here":
         return _question_here_reply()
@@ -357,13 +381,16 @@ async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_c
 
     if detected == "capture":
         # Calls the core function directly, not the capture_text ROUTE -
-        # we already ran moderation.check() above for this exact text;
+        # the first look above already checked this exact text;
         # going through the route would run it again for no benefit. See
         # _capture_text_core's own docstring for why this can't just be a
         # bool kwarg on the route function instead.
         with step("capture_total"):
-            result = await capture_router._capture_text_core(user_id, body.text, body.geo_lat, body.geo_lng, request,
-                                                             initiative_id=body.initiative_id or body.space_id)
+            try:
+                result = await capture_router._capture_text_core(user_id, body.text, body.geo_lat, body.geo_lng, request,
+                                                                 initiative_id=body.initiative_id or body.space_id, look=look)
+            except capture_router.Unsafe as e:
+                return _blocked_reply(e.verdict)
         print(f"[timing] chat_total: {time.perf_counter() - t_start:.2f}s")
         return {"intent": "capture", **result}
 
@@ -430,12 +457,11 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
             return
         await push_stage("moderating")
         await run_in_threadpool(capture_router.stop_if_used_up, user_id, body.text)
-        moderation_result = await run_in_threadpool(moderation.check, body.text)
-        if not moderation_result["safe"]:
-            await queue.put(("result", _blocked_reply(moderation_result)))
+        look, cmd, route = await run_in_threadpool(_first_look, user_id, body)
+        if not look.verdict["safe"]:
+            await queue.put(("result", _blocked_reply(look.verdict)))
             return
 
-        cmd = None if body.as_note else commands.parse(body.text)
         if cmd:
             await push_stage("saving")
             result = await _handle_command(user_id, body, request, cmd, on_stage=push_stage)
@@ -443,7 +469,7 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
                 await queue.put(("result", result))
                 return
 
-        detected = await run_in_threadpool(_route_without_model, body, user_id)
+        detected = route or look.kind
         if detected is None:
             await push_stage("classifying")
             detected = await run_in_threadpool(intent.classify, body.text)
@@ -464,7 +490,7 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
 
             result = await capture_router._capture_text_core(
                 user_id, body.text, body.geo_lat, body.geo_lng, request, on_stage=on_stage,
-                initiative_id=body.initiative_id or body.space_id,
+                initiative_id=body.initiative_id or body.space_id, look=look,
             )
             await queue.put(("result", {"intent": "capture", **result}))
             return
@@ -478,6 +504,8 @@ async def _run_chat_pipeline(body: ChatRequest, request: Request, user_id: str, 
 
         result = await run_in_threadpool(_answer_question, user_id, body, on_stage)
         await queue.put(("result", {"intent": "ask", **result}))
+    except capture_router.Unsafe as e:
+        await queue.put(("result", _blocked_reply(e.verdict)))
     except HTTPException as e:
         if e.status_code >= 500 and e.status_code != 503:
             await queue.put(("error", _failure(stage["name"], e, str(e.detail), e.status_code)))
@@ -518,12 +546,51 @@ def _failure(stage_name: str, exc, message, status: int) -> dict:
     }
 
 
+class _Kept(asyncio.Queue):
+    """The answer is also kept under the message's id, for a phone that lost its connection before it came."""
+
+    def __init__(self, entry: dict):
+        super().__init__()
+        self.entry = entry
+
+    def put_nowait(self, item):
+        if item[0] in ("result", "error"):
+            self.entry["reply"] = item
+        super().put_nowait(item)
+
+
+class _Carried:
+    """The request of a message that is finished even if the phone is gone meanwhile (it asks later); only Stop ends it."""
+
+    def __init__(self, request: Request):
+        self._request = request
+
+    def __getattr__(self, name):
+        return getattr(self._request, name)
+
+    async def is_disconnected(self) -> bool:
+        return False
+
+
+QUIET_SECONDS = 10     # a line with nothing on it for long is cut by phone networks: a mark every few seconds keeps it open
+
+
 async def _chat_stream_body(body: ChatRequest, request: Request, user_id: str):
-    queue: asyncio.Queue = asyncio.Queue()
-    task = asyncio.create_task(_run_chat_pipeline(body, request, user_id, queue))
+    entry = sent.begin(user_id, body.id) if body.id else None
+    queue: asyncio.Queue = _Kept(entry) if entry else asyncio.Queue()
+    with date_utils.their_day(body.today):       # the task keeps it
+        task = asyncio.create_task(_run_chat_pipeline(body, _Carried(request) if entry else request, user_id, queue))
+    if entry:
+        entry["task"] = task
+    waiting = None
     try:
         while True:
-            kind, payload = await queue.get()
+            waiting = waiting or asyncio.ensure_future(queue.get())
+            done, _ = await asyncio.wait({waiting}, timeout=QUIET_SECONDS)
+            if not done:
+                yield ": still working\n\n"
+                continue
+            (kind, payload), waiting = waiting.result(), None
             yield _sse(kind, payload)
             if kind in ("result", "error"):
                 break
@@ -531,9 +598,25 @@ async def _chat_stream_body(body: ChatRequest, request: Request, user_id: str):
         # The client navigating away or hitting Stop closes the response
         # stream from fastapi's side - without this, the background task
         # above would keep running (and keep spending Groq/Gemini tokens)
-        # for a request nobody's listening to anymore.
-        if not task.done():
+        # for a request nobody's listening to anymore. With an id, the phone will ask for the answer:
+        # a dropped connection must not lose a note, so it is finished, and Stop says so itself (stop below).
+        if waiting:
+            waiting.cancel()
+        if not entry and not task.done():
             task.cancel()
+
+
+@router.get("/sent/{message_id}")
+async def what_became_of_it(message_id: str, user_id: str = Depends(get_current_user_id)):
+    """For a phone whose connection dropped: the answer to a message it sent, waited for a little while it is being worked on.
+    "unknown": it never got here, or that was too long ago to remember."""
+    return await sent.reply(user_id, message_id, wait=20) or {"state": "unknown"}
+
+
+@router.post("/sent/{message_id}/stop")
+async def stop_it(message_id: str, user_id: str = Depends(get_current_user_id)):
+    sent.stop(user_id, message_id)
+    return {"ok": True}
 
 
 @router.post("/stream")
@@ -546,6 +629,7 @@ async def chat_stream(body: ChatRequest, request: Request, user_id: str = Depend
     spinner for however long extraction happens to take. Ends with exactly
     one `result` event (the same JSON body chat() would have returned) or
     one `error` event. chat() itself stays as-is for any other caller."""
+    await run_in_threadpool(_own_spaces, user_id, body)
     return StreamingResponse(
         _chat_stream_body(body, request, user_id),
         media_type="text/event-stream",

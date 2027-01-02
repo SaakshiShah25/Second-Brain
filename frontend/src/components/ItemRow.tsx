@@ -1,13 +1,14 @@
 import { useState } from 'react'
-import { Bell, Check, Repeat as RepeatIcon, Trash2, TriangleAlert } from 'lucide-react'
+import { Bell, Check, Flag, Repeat as RepeatIcon, Trash2, TriangleAlert } from 'lucide-react'
 import type { Task } from '../api/types'
 import { datedLabel, dueLabel, isoLocal, midSentence, timeLabel } from '../lib/dates'
 import { isOverdue, repeatLabel } from '../lib/items'
-import { bellLabel, reminderComing } from '../lib/dueReminder'
+import { bellLabel, reminderComing, reminderShort } from '../lib/dueReminder'
 import { PRIORITIES, priorityOf } from '../lib/taskOptions'
 import { remindedOnly, timeSlot, timeToday } from '../lib/timeline'
 import ConfirmDialog from './ConfirmDialog'
 import { linkFacts } from './LinkCard'
+import LinkChip from './LinkChip'
 import SwipeToRemove from './SwipeToRemove'
 import DueReminderSheet from './DueReminderSheet'
 
@@ -66,32 +67,44 @@ export default function ItemRow({
       : dueLabel(task.due_date, task.due_time)
     : ''
   const facts = [
+    done ? (
+      <span key="done" className="flex-shrink-0 font-medium whitespace-nowrap text-success">
+        Completed
+      </span>
+    ) : null,
+    priority === 'high' && !done ? (
+      <span key="p" className="flex flex-shrink-0 items-center gap-1 whitespace-nowrap font-medium" style={{ color: priorityColor }}>
+        <Flag size={12} strokeWidth={2.4} fill="currentColor" />
+        High
+      </span>
+    ) : null,
     reminderToday && !done ? (
       <span key="why" className="flex-shrink-0 whitespace-nowrap font-medium text-accent">
         {ringing ? 'Reminds you' : 'Reminded you'} today, {timeLabel(reminderToday)}
       </span>
     ) : null,
     // Always says "Due", so it can't be mistaken for the reminder.
-    when && !timeline ? (
+    when && !timeline && !done ? (
       <span key="d" className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap ${overdue ? 'font-medium text-danger' : ''}`}>
         {overdue && <TriangleAlert size={12} strokeWidth={2.2} />}
         Due {midSentence(when)}
       </span>
     ) : null,
+    // The bell at the end of the row says that one is coming; this says when, unless it simply rings at the due time.
+    !timeline && !done && reminderShort(task) ? (
+      <span key="m" className="flex-shrink-0 whitespace-nowrap">
+        Reminds you {reminderShort(task)}
+      </span>
+    ) : null,
     task.assignee_name ? (
       <span key="w" className="flex-shrink-0 whitespace-nowrap">
-        For {task.assignee_name}
+        Owner: {task.assignee_name}
       </span>
     ) : null,
     task.repeat ? (
       <span key="r" className="flex flex-shrink-0 items-center gap-1 whitespace-nowrap">
         <RepeatIcon size={12} strokeWidth={2.2} />
         {repeatLabel(task.repeat)}
-      </span>
-    ) : null,
-    task.link && linkFacts(task.link) ? (
-      <span key="k" className="min-w-0 truncate">
-        {linkFacts(task.link)}
       </span>
     ) : null,
     showList && list ? (
@@ -137,17 +150,21 @@ export default function ItemRow({
           {(done || heard) && <Check size={13} strokeWidth={3} />}
         </span>
       </button>
-      <button type="button" onClick={() => onOpen(task)} className="pressable min-w-0 flex-1 text-left">
+      <div className="min-w-0 flex-1">
+      <button type="button" onClick={() => onOpen(task)} className="pressable block w-full text-left">
         <span className={`line-clamp-2 text-[0.9375rem] leading-snug ${done ? 'text-text-faint line-through' : ''}`}>
           {task.description}
         </span>
         {task.detail && !done && <span className="mt-0.5 line-clamp-1 block text-[0.8125rem] text-text-muted">{task.detail}</span>}
         {facts.length > 0 && (
-          <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-text-muted">
-            {facts.flatMap((f, i) => (i === 0 ? [f] : [<span key={`s${i}`} className="text-text-faint">·</span>, f]))}
+          <span className={`mt-1 flex min-w-0 flex-wrap items-center gap-y-0.5 text-[0.8125rem] text-text-muted ${timeline ? 'gap-x-1.5' : 'gap-x-2.5'}`}>
+            {/* Elsewhere than on Today the line can wrap, and a dot would be left hanging at its end: there the gap alone separates. */}
+            {facts.flatMap((f, i) => (i === 0 || !timeline ? [f] : [<span key={`s${i}`} className="text-text-faint">·</span>, f]))}
           </span>
         )}
       </button>
+      {task.link && !done && <LinkChip url={task.link.url} label={linkFacts(task.link)} className="mt-1.5" />}
+      </div>
       {timeline && (
         // A fixed width, so every row's time starts and ends on the same lines.
         <button type="button" onClick={() => onOpen(task)} tabIndex={-1} className="w-[5.75rem] flex-shrink-0 text-right leading-tight">
@@ -168,7 +185,7 @@ export default function ItemRow({
         </button>
       )}
       {done && timeline && <span aria-hidden="true" className="w-[1.125rem] flex-shrink-0" />}
-      {!done && (
+      {!done && ringing && (
         <button
           type="button"
           onClick={() => setReminding(true)}
@@ -176,7 +193,7 @@ export default function ItemRow({
           onTouchStart={(e) => e.stopPropagation()}
           aria-label={ringing ? `${bellLabel(task)}. Change reminder` : 'Remind me'}
           data-tip={bellLabel(task)}
-          // Always shown, so every row ends the same way: grey when nothing is set, filled orange when a reminder is coming.
+          // Only where a reminder is coming; setting one is in the to-do itself.
           className={`tip tip-left pressable -m-2 flex-shrink-0 p-2 ${ringing ? 'text-accent' : 'text-text-faint lg:hover:text-accent'}`}
         >
           <span className="flex h-[1.3125rem] items-center">
@@ -190,7 +207,7 @@ export default function ItemRow({
           type="button"
           onClick={() => setConfirmRemove(true)}
           aria-label={`Delete ${task.description}`}
-          className="pressable -m-2 hidden flex-shrink-0 p-2 text-text-faint hover:text-danger lg:block"
+          className="pressable -m-2 hidden flex-shrink-0 p-2 text-text-faint opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-danger lg:block"
         >
           <span className="flex h-[1.3125rem] items-center">
             <Trash2 size={17} strokeWidth={1.9} />

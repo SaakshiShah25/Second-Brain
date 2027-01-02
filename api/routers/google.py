@@ -4,9 +4,11 @@ api/routers/google.py - Settings > Connected apps: Google Calendar, files from D
 """
 
 import json
-from typing import Literal
+import re
+from datetime import date
+from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
@@ -18,7 +20,7 @@ from api.auth import get_current_user_id
 
 router = APIRouter()
 inbound = APIRouter()
-Feature = Literal["calendar", "drive"]
+Feature = Literal["calendar", "drive", "gmail", "drive_search"]
 
 
 class Back(BaseModel):
@@ -41,6 +43,8 @@ def status(user_id: str = Depends(get_current_user_id)):
 @router.post("/{feature}/start")
 def start(feature: Feature, user_id: str = Depends(get_current_user_id)):
     _ready()
+    if feature in ("gmail", "drive_search") and not db.next_version_supported():
+        raise HTTPException(503, "This isn't set up on this server yet.")
     return {"url": google_link.start(user_id, feature)}
 
 
@@ -60,6 +64,24 @@ def disconnect(feature: Feature, user_id: str = Depends(get_current_user_id)):
     if db.google_supported():
         google_link.disconnect(user_id, feature)
     return {"ok": True}
+
+
+@router.get("/calendar")
+def calendar(first: date = Query(alias="from"), last: date = Query(alias="to"), zone: Optional[str] = Query(None, max_length=60),
+             user_id: str = Depends(get_current_user_id)):
+    """The person's own Google events for the calendar page. Shown to them only; nothing is stored."""
+    if not 0 <= (last - first).days <= 62:
+        raise HTTPException(400, "Ask for two months at most.")
+    if zone and not re.fullmatch(r"[A-Za-z0-9_+\-]+(/[A-Za-z0-9_+\-]+){0,2}", zone):
+        zone = None
+    if not google_link.status_ready():
+        return {"ready": False, "connected": False, "events": [], "trouble": None}
+    try:
+        return {"ready": True, "connected": True, "events": google_link.between(user_id, first, last, zone), "trouble": None}
+    except google_link.NotConnected:
+        return {"ready": True, "connected": False, "events": [], "trouble": None}
+    except google_link.Trouble as e:
+        return {"ready": True, "connected": True, "events": [], "trouble": str(e)}
 
 
 # ---- the address for forwarded mail

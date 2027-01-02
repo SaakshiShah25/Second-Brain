@@ -20,7 +20,7 @@ export default function UpgradeGate() {
   const [message, setMessage] = useState<string | null>(null)
   const [keeping, setKeeping] = useState(false)
   const queryClient = useQueryClient()
-  const on = !!mine?.on
+  const on = !!mine && (mine.on || mine.can_ask)
 
   useEffect(() => {
     onLimit(on ? setMessage : null)
@@ -43,6 +43,7 @@ export default function UpgradeGate() {
   if (!message || !mine) return null
   const full = /storage/i.test(message)
   const minutes = /meeting time/i.test(message)
+  const today = /today/i.test(message)
   const close = () => {
     forgetWaiting()
     setMessage(null)
@@ -64,7 +65,7 @@ export default function UpgradeGate() {
     }
   }
   return (
-    <Sheet onClose={close} title={full ? 'Your storage is full' : minutes ? 'You’ve used this month’s meeting time' : 'You’ve used this month’s AI'} tall>
+    <Sheet onClose={close} title={full ? 'Your storage is full' : minutes ? 'You’ve used this month’s meeting time' : today ? 'That’s today’s AI used up' : 'You’ve used this month’s AI'} tall>
       <p className="mb-4 text-[0.9375rem] leading-relaxed text-text-muted">{message}</p>
       <PlanPicker
         mine={mine}
@@ -80,7 +81,7 @@ export default function UpgradeGate() {
         </Button>
       )}
       <Button variant="ghost" block className="mt-2" onClick={close}>
-        {isPhoneApp() || full ? 'Close' : `Wait until ${shortDate(mine.ai.resets)}`}
+        {isPhoneApp() || full ? 'Close' : today ? 'Wait until tomorrow' : `Wait until ${shortDate(mine.ai.resets)}`}
       </Button>
     </Sheet>
   )

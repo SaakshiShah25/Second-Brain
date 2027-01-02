@@ -7,6 +7,7 @@ import Button from './Button'
 import Segmented from './Segmented'
 import Sheet from './Sheet'
 import { Input, Textarea } from './fields'
+import { sayError } from '../lib/plainWords'
 
 type Kind = 'todo' | 'list' | 'note'
 
@@ -21,7 +22,7 @@ const TITLE: Record<Kind, string> = { todo: 'Add a to-do', list: 'New list', not
 // A + that adds by hand, without the chat. With `kind` it adds only that: a note (the Notes part of a space), or a
 // new empty list (the Lists part) - to-dos and a list's entries have their own + beside them. Without `kind` the
 // sheet lets you pick. Everything lands in this space.
-export default function AddToSpace({ spaceId, spaceName, kind: fixedKind }: { spaceId: number | null; spaceName: string; kind?: Kind }) {
+export default function AddToSpace({ spaceId, spaceName, kind: fixedKind, quiet = false }: { spaceId: number | null; spaceName: string; kind?: Kind; quiet?: boolean }) {
   const [open, setOpen] = useState(false)
   const [pickedKind, setKind] = useState<Kind>('todo')
   const kind = fixedKind ?? pickedKind
@@ -48,7 +49,7 @@ export default function AddToSpace({ spaceId, spaceName, kind: fixedKind }: { sp
       else await createList.mutateAsync({ name: clean, initiative_id: spaceId })
       close()
     } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : "Couldn't add that - please try again.")
+      setError(sayError(e, "Couldn't add that - please try again."))
     }
   }
 
@@ -58,7 +59,7 @@ export default function AddToSpace({ spaceId, spaceName, kind: fixedKind }: { sp
         type="button"
         onClick={() => setOpen(true)}
         aria-label={fixedKind ? `${TITLE[fixedKind]} in ${spaceName}` : `Add to ${spaceName}`}
-        className="pressable flex h-9 w-9 items-center justify-center rounded-full bg-accent text-accent-contrast lg:h-8 lg:w-8"
+        className={`pressable flex h-9 w-9 items-center justify-center rounded-full text-accent ${quiet ? '' : 'bg-accent-soft'}`}
       >
         <Plus size={19} strokeWidth={2.4} />
       </button>

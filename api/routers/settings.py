@@ -9,7 +9,7 @@ get_user_preference()/update_user_preference() and schema.sql section 18.
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 import billing
@@ -22,6 +22,7 @@ import meetings
 import people
 import push_notify
 from api.auth import get_current_user_id
+from api.rate_limit import limiter
 from api.schemas import EmailPrefUpdate, UserPreferenceUpdate
 
 router = APIRouter()
@@ -44,7 +45,7 @@ def _with_server(user_id: str, prefs: dict) -> dict:
 
 @router.put("/email")
 def update_email(body: EmailPrefUpdate, user_id: str = Depends(get_current_user_id)):
-    if not email_reminders.ready():
+    if not db.email_reminders_supported():
         raise HTTPException(503, "Emails aren't set up on this server yet.")
     fields = {}
     if body.morning_on is not None:
@@ -52,7 +53,7 @@ def update_email(body: EmailPrefUpdate, user_id: str = Depends(get_current_user_
     if body.morning_time is not None:
         valid = date_utils.to_valid_time(body.morning_time)
         if not valid:
-            raise HTTPException(400, "morning_time must look like 07:30")
+            raise HTTPException(400, "Write the time like 07:30.")
         fields["morning_time"] = valid[:5]
     if body.timezone is not None:
         if not push_notify.valid_timezone(body.timezone):
@@ -61,6 +62,22 @@ def update_email(body: EmailPrefUpdate, user_id: str = Depends(get_current_user_
     if fields:
         db.set_email_pref(user_id, **fields)
     return email_reminders.public(user_id)
+
+
+@router.post("/email/test")
+@limiter.limit("5/hour")
+def send_brief_now(request: Request, user_id: str = Depends(get_current_user_id)):
+    """Today's brief, now, to the person's own confirmed address."""
+    if not email_reminders.ready():
+        raise HTTPException(503, "This copy of the app can't send emails.")
+    try:
+        sent = email_reminders.send_now(user_id)
+    except Exception as e:  # noqa: BLE001
+        print(f"[warn] a brief asked for now couldn't be sent: {type(e).__name__}")
+        raise HTTPException(502, "The email couldn't be sent just now. Please try again later.") from e
+    if not sent:
+        raise HTTPException(409, "Confirm your email address first, then try again.")
+    return {"ok": True}
 
 
 @router.patch("")
@@ -115,6 +132,9 @@ def export_data(user_id: str = Depends(get_current_user_id)):
         "documents": [documents.public(d) for d in db.get_documents(user_id)] if db.documents_supported() else [],
         "meetings": [{**meetings.public(user_id, m), "transcript": "\n\n".join(p["text"] or "" for p in db.get_meeting_pieces(user_id, m["id"]))}
                      for m in db.get_meetings(user_id)] if db.meetings_supported() else [],
+        "chats": [{**{k: c.get(k) for k in ("title", "space_id", "updated_at")}, "messages": (db.get_conversation(user_id, c["id"]) or {}).get("messages")} for c in db.get_conversations(user_id)] if db.next_version_supported() else [],
+        "my_context": db.get_my_context(user_id) if db.next_version_supported() else {},
+        "names_hidden_from_ai": [{"value": r["value"], "stand_in": r["alias"]} for r in db.get_name_aliases(user_id)] if db.next_version_supported() else [],
         "settings": {k: v for k, v in db.get_user_preference(user_id).items() if k not in drop},
     }
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")

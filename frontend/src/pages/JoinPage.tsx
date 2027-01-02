@@ -5,6 +5,7 @@ import { lookAtInvite, useJoin, type Invitation } from '../api/sharing'
 import { useAuth } from '../auth/AuthContext'
 import Button from '../components/Button'
 import { forgetInvite } from '../lib/pendingInvite'
+import { sayError } from '../lib/plainWords'
 
 // Where an invite link lands. The secret is after the "#", so it never reaches a server's logs.
 export default function JoinPage() {
@@ -18,14 +19,14 @@ export default function JoinPage() {
   useEffect(() => {
     forgetInvite()
     if (!token) return setError('This link is not complete. Ask for it again.')
-    lookAtInvite(token).then(setAbout, (e) => setError(e?.status === 404 ? 'This link has been used, cancelled, or is more than a week old. Ask for a new one.' : e instanceof Error ? e.message : 'That didn’t work. Try again.'))
+    lookAtInvite(token).then(setAbout, (e) => setError(e?.status === 404 ? 'This link has been used or cancelled. Ask for a new one.' : sayError(e, 'That didn’t work. Try again.')))
   }, [token])
 
   const box = 'mx-auto mt-10 w-full max-w-md rounded-3xl border border-border bg-bg-card p-6 shadow-card'
   if (error)
     return (
       <div className={box}>
-        <h1 className="font-display text-2xl font-semibold tracking-tight">Can’t open this invite</h1>
+        <h1 className="font-display text-[1.375rem] font-semibold tracking-tight">Can’t open this invite</h1>
         <p className="mt-2 mb-5 text-[0.9375rem] leading-relaxed text-text-muted">{error}</p>
         <Button size="lg" block onClick={() => navigate('/', { replace: true })}>Go to Home</Button>
       </div>
@@ -35,7 +36,7 @@ export default function JoinPage() {
   return (
     <div className={box}>
       <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent"><Users size={24} strokeWidth={2} /></span>
-      <h1 className="font-display text-2xl font-semibold tracking-tight">{about.yours ? `“${about.space}” is your own space` : about.inside ? `You’re already in “${about.space}”` : `Join “${about.space}”?`}</h1>
+      <h1 className="font-display text-[1.375rem] font-semibold tracking-tight">{about.yours ? `“${about.space}” is your own space` : about.inside ? `You’re already in “${about.space}”` : `Join “${about.space}”?`}</h1>
       {!already && (
         <>
           <p className="mt-2 text-[0.9375rem] leading-relaxed text-text-muted">
@@ -57,7 +58,7 @@ export default function JoinPage() {
         onClick={() =>
           about.yours
             ? navigate('/notes', { replace: true })
-            : join.mutate(token, { onSuccess: ({ space_id }) => navigate(`/shared/${space_id}`, { replace: true }), onError: (e) => setError(e instanceof Error ? e.message : 'That didn’t work.') })
+            : join.mutate(token, { onSuccess: ({ space_id }) => navigate(`/shared/${space_id}`, { replace: true }), onError: (e) => setError(sayError(e, 'That didn’t work.')) })
         }
       >
         {join.isPending ? 'Joining…' : already ? 'Open it' : 'Join'}

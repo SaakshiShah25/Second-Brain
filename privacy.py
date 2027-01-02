@@ -81,14 +81,14 @@ def space_for(user_id: str, text: str, chosen: Optional[int]) -> Optional[int]:
 _CUE = re.compile(r"(?i)^\s*(?:please\s+)?(?:remind me to|remember to|don'?t forget to|i (?:need|have) to|need to|have to|must|to-?do\s*[:\-])\s+")
 _DAY = (r"today|tonight|tomorrow|(?:this|next)\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next week|"
         r"end of (?:the )?(?:week|month)|in \d{1,3} (?:days?|weeks?|months?)|\d{4}-\d\d-\d\d")
-_WHEN = re.compile(rf"(?i)\b(?:by|on|before|due)?\s*\b({_DAY})\b")
+WHEN = re.compile(rf"(?i)\b(?:by|on|before|due)?\s*\b({_DAY})\b")
 _CLOCK = re.compile(r"(?i)\b(?:at|by|before)?\s*\b((?:[01]?\d|2[0-3]):[0-5]\d\s*(?:am|pm)?|(?:1[0-2]|0?[1-9])\s*(?:am|pm))(?!\w)")
 _EVERY = re.compile(r"(?i)\b(every day|daily|every week|weekly|every month|monthly|every year|yearly|every weekday)\b")
 _REPEAT = {"day": "daily", "daily": "daily", "week": "weekly", "weekly": "weekly", "month": "monthly", "monthly": "monthly", "year": "yearly", "yearly": "yearly",
            "weekday": "weekdays"}
 
 
-def _todo(line: str, today: date) -> Optional[dict]:
+def todo(line: str, today: date) -> Optional[dict]:
     """A line that is plainly something to do, with its day, time and repeat; None for anything else."""
     cue = _CUE.match(line)
     said = line[cue.end():] if cue else line
@@ -100,7 +100,7 @@ def _todo(line: str, today: date) -> Optional[dict]:
         repeat, left = _REPEAT[m[1].lower().split()[-1]], left[:m.start()] + " " + left[m.end():]
     if m := _CLOCK.search(left):
         time_, left = date_utils.to_valid_time(m[1]), left[:m.start()] + " " + left[m.end():]
-    if m := _WHEN.search(left):
+    if m := WHEN.search(left):
         due, left = date_utils.resolve_relative_phrase(m[1], today), left[:m.start()] + " " + left[m.end():]
     elif m := date_utils.CALENDAR_DATE.search(left):
         due = next(iter(date_utils.calendar_dates(m[0], today)), None)
@@ -122,8 +122,8 @@ def read(text: str, list_names: list, today: Optional[date] = None) -> dict:
             continue
         if added := extraction.quick_extract(line, list_names):
             todos += added["follow_ups"]
-        elif todo := _todo(line, today):
-            todos.append(todo)
+        elif found := todo(line, today):
+            todos.append(found)
         else:
             rest.append(line.strip())
     return {"keep_note": bool(rest), "initiative": None, "suggested_initiative": None, "date_mentioned": None, "location": None, "summary": "\n".join(rest)[:600],

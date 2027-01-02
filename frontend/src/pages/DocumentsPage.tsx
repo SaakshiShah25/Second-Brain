@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { Check, ChevronDown, ChevronRight, FilePlus2, Lock, Plus, Search, Trash2, X } from 'lucide-react'
 import { useAddBundle, useBundles, useDeleteBundle, useDocuments, useSearchDocuments, type BundleState, type DocumentItem } from '../api/documents'
 import Button from '../components/Button'
@@ -14,20 +13,22 @@ import PageHeader from '../components/PageHeader'
 import Sheet from '../components/Sheet'
 import { daysUntil, DOCUMENT_CATEGORIES, EXPIRING_SOON_DAYS } from '../lib/documentCategories'
 import { docName } from '../lib/documentShare'
+import { useKept } from '../lib/useTrail'
+import { useAsked } from '../lib/useAsked'
 
 // Everything kept: ask for files by name, see what is about to expire, and what a visa or a loan still needs.
 export default function DocumentsPage() {
   const { data, isLoading, isError, refetch } = useDocuments()
   const { data: checklists } = useBundles()
-  const [params, setParams] = useSearchParams()
+  const [openId, setOpenId] = useAsked()
   const search = useSearchDocuments()
   const [words, setWords] = useState('')
-  const [category, setCategory] = useState<string | null>(null)
+  const [category, setCategory] = useKept<string | null>('category', null)
   const [uploading, setUploading] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const all = data?.documents ?? []
-  const opened = all.find((d) => d.id === Number(params.get('open')))
-  const open = (id: number | null) => setParams(id ? { open: String(id) } : {}, { replace: true })
+  const opened = all.find((d) => d.id === Number(openId))
+  const open = (id: number | null) => setOpenId(id ? String(id) : null)
   const kinds = DOCUMENT_CATEGORIES.filter((c) => all.some((d) => d.category === c.name))
   const soon = all.filter((d) => (daysUntil(d.expiry_date) ?? 999) <= EXPIRING_SOON_DAYS).sort((a, b) => a.expiry_date!.localeCompare(b.expiry_date!))
   const shown = all.filter((d) => !category || d.category === category)
@@ -35,7 +36,7 @@ export default function DocumentsPage() {
   return (
     <div>
       <PageHeader
-        title="Documents"
+        title="My documents"
         backTo="/you"
         subtitle={all.length > 0 ? <span className="inline-flex items-center gap-1"><Lock size={13} strokeWidth={2} /> {all.length} file{all.length === 1 ? '' : 's'}, encrypted</span> : undefined}
         actions={data?.ready && (
@@ -70,7 +71,7 @@ export default function DocumentsPage() {
           )}
           {soon.length > 0 && !search.data && (
             <section className="mb-6">
-              <h2 className="mb-2 px-1 text-[0.9375rem] font-medium text-text-muted">Needs renewing</h2>
+              <h2 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">Needs renewing</h2>
               <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
                 {soon.map((d) => (
                   <button key={d.id} type="button" onClick={() => open(d.id)} className="pressable flex w-full items-center gap-3 px-4 py-3 text-left">
@@ -86,7 +87,7 @@ export default function DocumentsPage() {
       {data?.ready && (all.length > 0 || (checklists?.bundles.length ?? 0) > 0) && !search.data && (
         <section className="mb-6">
           <div className="mb-2 flex items-center justify-between px-1">
-            <h2 className="text-[0.9375rem] font-medium text-text-muted">Checklists</h2>
+            <h2 className="text-[0.875rem] font-semibold text-text-muted">Checklists</h2>
             <button type="button" onClick={() => setChoosing(true)} className="pressable py-1 text-[0.8125rem] font-semibold text-accent">New checklist</button>
           </div>
           {checklists?.bundles.length ? (

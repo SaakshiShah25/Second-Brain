@@ -65,6 +65,7 @@ PEOPLE = {
         ("birthday", "4 July", 300, None), ("lives_in", "Baroda", 300, None)]),
     "vikram": ("Vikram Shah", "Brother", "Pilot", "", [], [
         ("role", "Pilot", 200, None), ("family", "His wife is Kavita", 200, None), ("anniversary", "14 February", 200, None)]),
+    "neha": ("Neha Rao", "Manager", "", "", [], [("likes", "Badminton", 80, None)]),
     "sharma": ("Dr Sharma", "Dentist", "Dentist", "", [], [("role", "Dentist", 70, None)]),
 }
 
@@ -102,6 +103,15 @@ NOTES = {
              "From Deep Work by Cal Newport: do the hardest thing first, before checking any messages."),
     "car": (100, "Home", [], ["Car insurance is with HDFC Ergo and ends on 18 May", "Policy number ends in 4471"],
             "Car insurance renewed with HDFC Ergo, valid till 18 May. Policy number ends in 4471."),
+    "kickoff": (3, "Work", [], ["Kickoff call with Lumen Textiles at noon", "They want 300 seats instead of 200", "They asked for a Hindi version of the app", "Their office is in Surat",
+                                "Billing contact is Farida", "They pay within 45 days", "Security questionnaire has 60 questions", "They use Tally for accounts", "Training happens on Saturdays",
+                                "Their season peak is Diwali", "They want reports by email at 7 am", "Demo data must use sarees, not shoes", "Support should be on WhatsApp",
+                                "Next call is after the Pongal holiday", "Pilot runs for 90 days in the Adajan branch"],
+                "Kickoff call with Lumen Textiles, a long one. Honestly the lift in their building was broken so I climbed seven floors."),
+    "tap": (40, "Home", [], ["Plumber fixed the kitchen tap for 650 rupees"], "Plumber fixed the kitchen tap, 650 rupees."),
+    "ac": (65, "Home", [], ["AC repair cost 3,100 rupees"], "AC repair was 3100 rupees."),
+    "release": (16, "Work", ["neha"], ["Neha is worried that the release has no testing time", "She wants a plan by the end of the month"],
+                "One on one with Neha Rao. She is worried that the release has no testing time and wants a plan by the end of the month."),
     "plain_1": (22, "Work", [], ["Weekly review: two bugs closed, one design pending"], "Weekly review. Closed two bugs, one design is pending."),
     "plain_2": (33, "Learning", [], ["Watched a talk on database indexes"], "Watched a talk about database indexes. Good examples."),
     "plain_3": (5, "Personal", [], ["Evening walk by the sea, felt calm"], "Went for an evening walk by the sea. Felt calm."),
@@ -112,6 +122,7 @@ TASKS = {
     "deck": ("Send Priya the pricing deck", 2, None, "pricing", ["priya_s"], False),
     "contract": ("Send Rohan the contract", -3, None, "rohan_lunch", ["rohan"], False),
     "supplier": ("Call a second packaging supplier in Vapi", 6, None, "vendor", [], False),
+    "bank": ("Call the bank about the locker", 0, None, None, [], False),
     "gst": ("File the GST return", 4, None, None, [], False),
     "bulb": ("Change the balcony bulb", None, None, None, [], False),
     "passport": ("Renew passport", 40, None, None, [], False),

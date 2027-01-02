@@ -29,9 +29,10 @@ import entitlements
 import gemini_client
 import kinship
 import llm_budget
+import text_utils
 import people
 import wording
-from date_utils import calendar_dates, to_valid_date
+from date_utils import calendar_dates, to_valid_date, users_today
 from llm_client import FAST_MODEL_NAME
 
 BUCKET = "documents"
@@ -54,7 +55,8 @@ TYPES = {
     "visa": ("Visa", "Travel", r"visa", 30),
     "birth": ("Birth certificate", "Identity", r"birth certificate", 0),
     "marriage": ("Marriage certificate", "Identity", r"marriage certificate", 0),
-    "degree": ("Degree certificate", "Education", r"degree(?: certificate)?|mark ?sheets?|transcripts?", 0),
+    "degree": ("Degree certificate", "Education", r"degree(?: certificate)?|provisional certificate", 0),
+    "marksheet": ("Marksheet", "Education", r"mark ?s?(?:sheets?|lists?)|marks ?cards?|grade ?(?:sheets?|cards?)|report cards?|score ?cards?|transcripts?", 0),
     "bank": ("Bank statement", "Finance", r"bank statements?|account statements?", 0),
     "salary": ("Salary slip", "HR & Hiring", r"(?:salary|pay) ?slips?", 0),
     "itr": ("Income tax return", "Tax", r"itr|income tax returns?|tax returns?", 0),
@@ -210,6 +212,40 @@ class _Whose:
         return None
 
 
+_LEADING = re.compile(r"^(?:(?:this|that|it|here|is|are|the|a|an|my|mine|our|me|mera|meri|mere|apna|apni|ka|ki|ke|of|for)\b|[\W_])+", re.I)
+_TRAILING = re.compile(r"(?:\b(?:of|for|the|my|and|is|ka|ki|ke)\b|[^\w)])+$", re.I)
+
+
+def _own_words(text: str, kind: Optional[str], owner_words: str) -> str:
+    """ "my sem2 marksheet" -> "Sem 2 marksheet": the document named the way the person named it, so that two of a kind can be told apart.
+    "" when they said nothing more than what kind it is ("mom's passport")."""
+    text = " ".join((text or "").split())
+    if _expiry_said(text):                         # "passport, valid till 4 March 2031": the date is kept as a date
+        text = re.sub(r"\s*\b(?:which |that |it |is |will be )*(?:expir\w*|valid\w*|till|until|ends?|renew\w*)\b.*$", "", text, flags=re.I)
+    for w in owner_words.split():
+        text = re.sub(rf"(?<!\w){re.escape(w)}(?:['’]?s)?(?!\w)", " ", text, count=1, flags=re.I)
+    said = type_in(text)[1]
+    if not [w for w in re.findall(r"\w+", (text.replace(said, " ", 1) if said else text).lower()) if w not in _EXTRA and w not in wording.SMALL and w != "is"]:
+        return ""
+    text = _masked(_TRAILING.sub("", _LEADING.sub("", _apart(" ".join(text.split())))))[:60].strip()
+    if kind and not said:                          # the file's name said what kind it is
+        text = f"{text} {TYPES[kind][0][:1].lower()}{TYPES[kind][0][1:]}" if TYPES[kind][0][1:2].islower() else f"{text} {TYPES[kind][0]}"
+    return text[:1].upper() + text[1:]
+
+
+_NUMBERED = r"\b(sem|semester|year|class|std|term|part|page|form) ?-?(\d{1,2})\b"
+
+
+def _apart(text: str) -> str:
+    """ "sem2" -> "sem 2", to read."""
+    return re.sub(_NUMBERED, r"\1 \2", text or "", flags=re.I)
+
+
+def _joined(text: str) -> str:
+    """ "Semester 2", "sem 2", "sem2" -> "sem2", to compare: a lone digit is no word (wording.words)."""
+    return re.sub(_NUMBERED, lambda m: ("sem" if m.group(1).lower() == "semester" else m.group(1)) + m.group(2), text or "", flags=re.I)
+
+
 def _expiry_said(words: str) -> Optional[str]:
     if not re.search(r"expir|valid|till|until|ends?|renew", words or "", re.I):
         return None
@@ -225,7 +261,7 @@ def by_rules(file_name: str, words: str, whose: _Whose, mime_type: str = "") -> 
         kind, _said = type_in(stem)
     owner = whose.find(words) or (whose.find(stem) if kind else None)
     if kind:
-        title, category = TYPES[kind][0], TYPES[kind][1]
+        title, category = _own_words(words, kind, (whose.find(words) or {}).get("words", "")) or TYPES[kind][0], TYPES[kind][1]
     else:
         title = " ".join((words or "").split())[:60] or (stem if stem and not re.match(r"(?i)(?:img|image|scan|photo|whatsapp|screenshot|dsc)\b", stem) else "")
         title = title[:1].upper() + title[1:] if title else ("Photo" if mime_type.startswith("image/") else "Document")
@@ -285,7 +321,7 @@ def _by_ai(data: bytes, mime_type: str, file_name: str, words: str) -> Optional[
         if text:
             resp = llm_budget.chat(FAST_MODEL_NAME, reasoning_effort="low", temperature=0, response_format={"type": "json_object"},
                                    messages=[{"role": "system", "content": _PROMPT},
-                                             {"role": "user", "content": f"{about}\n<document>\n{text[:6000]}\n</document>"}])
+                                             {"role": "user", "content": about + "\n" + text_utils.inside("document", text[:6000])}])
             raw = resp.choices[0].message.content
         elif mime_type in _SEEN_BY_GEMINI and reads_pictures():
             resp = requests.post(gemini_client.GEMINI_URL, headers={"x-goog-api-key": os.environ["DOCUMENT_AI_KEY"]}, timeout=60, json={
@@ -493,7 +529,7 @@ _EXTRA = {"card", "cards", "copy", "copies", "document", "documents", "doc", "do
 
 
 def _words_of(doc: dict) -> set:
-    return set(wording.words(" ".join([doc["title"], doc.get("owner") or "", " ".join(doc.get("tags") or []), TYPES[doc["doc_type"]][0] if doc.get("doc_type") in TYPES else ""])))
+    return set(wording.words(_joined(" ".join([doc["title"], doc.get("owner") or "", " ".join(doc.get("tags") or []), TYPES[doc["doc_type"]][0] if doc.get("doc_type") in TYPES else ""]))))
 
 
 def _belongs(doc: dict, who: Optional[dict]) -> bool:
@@ -505,7 +541,7 @@ def _belongs(doc: dict, who: Optional[dict]) -> bool:
 
 
 def _read_request(text: str, whose: _Whose, docs: list) -> Optional[list]:
-    """[{"type", "who", "words", "label"}], or None when the sentence says anything else: "renew my passport" is a to-do."""
+    """[{"type", "who", "words", "label"}] (label: what they called it), or None when the sentence says anything else: "renew my passport" is a to-do."""
     body = _ASKS.sub("", text.strip().rstrip("?.! ")) or text
     parts = [p.strip() for p in re.split(r"\s*(?:,|&|\+|\band\b|\baur\b|\bऔर\b|\bplus\b)\s*", body, flags=re.I) if p and p.strip()]
     if not parts or len(parts) > 12:
@@ -518,12 +554,12 @@ def _read_request(text: str, whose: _Whose, docs: list) -> Optional[list]:
         who = whose.find(rest)
         for w in (who or {}).get("words", "").split():
             rest = re.sub(rf"(?<!\w){re.escape(w)}(?:['’]?s)?(?!\w)", " ", rest, flags=re.I)
-        left = [w for w in wording.words(rest) if w not in _EXTRA]
+        left = [w for w in wording.words(_joined(rest)) if w not in _EXTRA]
         if any(w not in known_words for w in left):
             return None
         if not kind and not left and not who:
             continue
-        items.append({"type": kind, "who": who, "words": left})
+        items.append({"type": kind, "who": who, "words": left, "label": _own_words(part, kind, (who or {}).get("words", "")) if kind and left else ""})
     # "mom and dad's passport", "my passport and PAN": what one half leaves out comes from the other
     for i in range(len(items) - 2, -1, -1):
         if not items[i]["type"] and not items[i]["words"]:
@@ -536,7 +572,7 @@ def _read_request(text: str, whose: _Whose, docs: list) -> Optional[list]:
 
 
 def _label(item: dict) -> str:
-    what = TYPES[item["type"]][0] if item["type"] else " ".join(item["words"]).capitalize()
+    what = item.get("label") or TYPES[item["type"]][0] if item["type"] else " ".join(item["words"]).capitalize()
     owner = (item["who"] or {}).get("owner")
     return what if owner in (None, "Me") else f"{owner}'s {what}"
 
@@ -594,7 +630,7 @@ def request(user_id: str, text: str, sure: bool = False) -> Optional[dict]:
         return None
     if not sure and not type_in(text)[0] and not re.search(r"\b(?:documents?|docs|papers|files?|checklist|copy|scan)\b", text, re.I):
         return None
-    docs, today = db.get_documents(user_id), date.today()
+    docs, today = db.get_documents(user_id), users_today()
     if bundle := bundle_in(text, db.get_bundles(user_id)):
         done = checklist(*bundle, docs, today)
         missing = [g["label"] for g in done["groups"] if g["state"] == "missing"]
@@ -633,7 +669,7 @@ def answer_expiry(user_id: str, question: str) -> Optional[dict]:
     items = _read_request(rest, _Whose(user_id), docs := db.get_documents(user_id))
     if not items or len(items) != 1:
         return None
-    group = _group(items[0], docs, date.today())
+    group = _group(items[0], docs, users_today())
     doc = next((d for d in docs if d["id"] == group["best"]), None)
     if not doc:
         return None
@@ -641,7 +677,7 @@ def answer_expiry(user_id: str, question: str) -> Optional[dict]:
         return {"answer": f"I have **{named(doc)}**, but no expiry date for it. Open it and add the date to be reminded in time.", "sources": [], "why": None,
                 "documents": {"groups": [group]}}
     day = date.fromisoformat(doc["expiry_date"][:10])
-    away = (day - date.today()).days
+    away = (day - users_today()).days
     when = f"{day.day} {day.strftime('%B %Y')}"
     near = f" That's in {away} days." if 0 < away <= 90 else " That's today." if away == 0 else ""
     return {"answer": f"**{named(doc)}** {'expired on' if away < 0 else 'is valid until'} **{when}**.{near}", "sources": [], "why": None, "documents": {"groups": [group]}}

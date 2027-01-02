@@ -4,6 +4,7 @@ import {
   DragOverlay,
   MouseSensor,
   TouchSensor,
+  closestCenter,
   pointerWithin,
   rectIntersection,
   useDraggable,
@@ -13,11 +14,14 @@ import {
   type CollisionDetection,
   type DragEndEvent,
 } from '@dnd-kit/core'
+import { useSortable } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import { useInitiatives } from '../api/initiatives'
 import ConfirmDialog from './ConfirmDialog'
 import type { Initiative, Task } from '../api/types'
 import { getInitiativeStyle } from '../lib/initiativeStyle'
-import { taskInitiativeId } from '../lib/taskOptions'
+import { buzz, dragOn } from '../lib/order'
+import { taskInitiativeId, tint } from '../lib/taskOptions'
 import { useMoveItem } from '../lib/useMoveItem'
 
 // Wraps an open item so it can be picked up (a press-and-hold on a phone, a drag with the mouse) and dropped on
@@ -31,21 +35,41 @@ export function Draggable({ task, flash = false, children }: { task: Task; flash
   )
 }
 
-// The space under the finger (or mouse) wins; if the pointer is over none, whichever the dragged card overlaps most.
+// The same, for a row that can also be put higher or lower among the ones beside it (`group`: they share a heading or a list).
+export function Sortable({ task, group, flash = false, children }: { task: Task; group: string; flash?: boolean; children: ReactNode }) {
+  const { listeners, setNodeRef, isDragging, transform, transition } = useSortable({ id: task.id, data: { group }, disabled: task.status !== 'open' })
+  return (
+    <div
+      ref={setNodeRef}
+      {...dragOn(listeners)}
+      data-task-id={task.id}
+      style={{ transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.35 : 1, touchAction: 'manipulation' }}
+      className={`bg-bg-card outline-none select-none [-webkit-touch-callout:none] ${flash ? 'row-flash' : ''}`}
+    >
+      {children}
+    </div>
+  )
+}
+
+// A space under the finger (or mouse) wins; then the row it is nearest to, among its own; else the space it overlaps most.
 const collide: CollisionDetection = (args) => {
-  const under = pointerWithin(args)
-  return under.length > 0 ? under : rectIntersection(args)
+  const group = args.active.data.current?.group
+  const spaces = { ...args, droppableContainers: args.droppableContainers.filter((c) => String(c.id).startsWith('space:')) }
+  const under = pointerWithin(spaces)
+  if (under.length > 0) return under
+  if (group === undefined) return rectIntersection(spaces)
+  return closestCenter({ ...args, droppableContainers: args.droppableContainers.filter((c) => c.data.current?.group === group) })
 }
 
 // While an item is being dragged: every space as a place to drop it (also the ones that hold nothing yet).
-function DropTray({ initiatives, currentId }: { initiatives: Initiative[]; currentId: number | null }) {
+function DropTray({ initiatives, currentId, small }: { initiatives: Initiative[]; currentId: number | null; small: boolean }) {
   return (
     <div className="pointer-events-none fixed inset-x-0 z-40 px-4" style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 5rem)' }}>
-      <div className="pointer-events-auto mx-auto max-w-[480px] rounded-2xl border border-border-strong bg-bg-card p-3 shadow-card" style={{ animation: 'fade-in 0.15s ease-out' }}>
-        <p className="mb-2 text-[0.75rem] font-medium uppercase tracking-wide text-text-faint">Drop on a space</p>
-        <div className="flex flex-wrap gap-2">
+      <div className={`pointer-events-auto mx-auto max-w-[480px] rounded-2xl border border-border-strong bg-bg-card shadow-float ${small ? 'p-2' : 'p-3'}`} style={{ animation: 'fade-in 0.15s ease-out' }}>
+        {!small && <p className="mb-2 text-[0.875rem] font-semibold text-text-muted">Drop on a space</p>}
+        <div className={`flex flex-wrap ${small ? 'gap-1.5' : 'gap-2'}`}>
           {[...initiatives.map((i) => ({ id: i.id, name: i.name, initiative: i as Initiative | null })), { id: 0, name: 'Others', initiative: null }].map((c) => (
-            <DropChip key={c.id} id={c.id} name={c.name} initiative={c.initiative} current={(currentId ?? 0) === c.id} />
+            <DropChip key={c.id} id={c.id} name={c.name} initiative={c.initiative} current={(currentId ?? 0) === c.id} small={small} />
           ))}
         </div>
       </div>
@@ -53,18 +77,18 @@ function DropTray({ initiatives, currentId }: { initiatives: Initiative[]; curre
   )
 }
 
-function DropChip({ id, name, initiative, current }: { id: number; name: string; initiative: Initiative | null; current: boolean }) {
+function DropChip({ id, name, initiative, current, small }: { small: boolean; id: number; name: string; initiative: Initiative | null; current: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: `space:${id}` })
   const style = getInitiativeStyle(initiative)
   const color = style?.color ?? '#78716c'
   return (
     <span
       ref={setNodeRef}
-      className="flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-[0.9375rem] font-medium leading-none transition-transform"
+      className={`flex items-center gap-1.5 rounded-full border font-medium leading-none transition-transform ${small ? 'h-8 px-2.5 text-[0.8125rem]' : 'h-10 px-3.5 text-[0.9375rem]'}`}
       style={{
-        color: isOver ? '#fff' : color,
-        backgroundColor: isOver ? color : current ? `${color}1f` : undefined,
-        borderColor: isOver ? color : `${color}66`,
+        color: isOver ? 'var(--sb-bg-card)' : color,
+        backgroundColor: isOver ? color : current ? tint(color, 12) : undefined,
+        borderColor: isOver ? color : tint(color, 40),
         transform: isOver ? 'scale(1.06)' : undefined,
       }}
     >
@@ -76,7 +100,8 @@ function DropChip({ id, name, initiative, current }: { id: number; name: string;
 
 // Drag-an-item-onto-a-space for everything inside it: the drop tray appears while dragging, the item moves when
 // released on a space, and the "move its note too?" question follows (useMoveItem).
-export default function DragToSpace({ tasks, children }: { tasks: Task[]; children: ReactNode }) {
+// `onOrder`: a <Sortable> row was let go over another of its group.
+export default function DragToSpace({ tasks, onOrder, children }: { tasks: Task[]; onOrder?: (moved: Task, over: number) => void; children: ReactNode }) {
   const { data: initiatives } = useInitiatives()
   const { move, prompt } = useMoveItem()
   const [draggingId, setDraggingId] = useState<number | null>(null)
@@ -93,6 +118,7 @@ export default function DragToSpace({ tasks, children }: { tasks: Task[]; childr
     setDraggingId(null)
     const task = tasks.find((t) => t.id === e.active.id)
     const target = String(e.over?.id ?? '')
+    if (task && typeof e.over?.id === 'number' && e.over.id !== task.id) return onOrder?.(task, e.over.id)
     if (!task || !/^space:\d+$/.test(target)) return
     const id = Number(target.split(':')[1])
     const spaceId = id === 0 ? null : id
@@ -100,7 +126,10 @@ export default function DragToSpace({ tasks, children }: { tasks: Task[]; childr
   }
 
   return (
-    <DndContext sensors={sensors} collisionDetection={collide} onDragStart={(e) => setDraggingId(Number(e.active.id))} onDragEnd={onDragEnd} onDragCancel={() => setDraggingId(null)}>
+    <DndContext sensors={sensors} collisionDetection={collide} onDragStart={(e) => {
+        buzz()
+        setDraggingId(Number(e.active.id))
+      }} onDragEnd={onDragEnd} onDragCancel={() => setDraggingId(null)}>
       {children}
       {prompt}
       {dropped && (
@@ -116,7 +145,7 @@ export default function DragToSpace({ tasks, children }: { tasks: Task[]; childr
           }}
         />
       )}
-      {dragging && <DropTray initiatives={initiatives ?? []} currentId={taskInitiativeId(dragging)} />}
+      {dragging && <DropTray initiatives={initiatives ?? []} currentId={taskInitiativeId(dragging)} small={!!onOrder} />}
       <DragOverlay dropAnimation={null}>
         {dragging && <div className="rounded-2xl border border-border-strong bg-bg-card px-4 py-3 text-[0.9375rem] shadow-card">{dragging.description}</div>}
       </DragOverlay>

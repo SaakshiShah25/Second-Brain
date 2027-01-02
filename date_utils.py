@@ -32,6 +32,30 @@ def written_on(day: date):
         _written.reset(token)
 
 
+# The date where the person is. The server's clock is UTC: at 1 in the morning in India it still has yesterday.
+_there: contextvars.ContextVar = contextvars.ContextVar("users_today", default=None)
+
+
+@contextmanager
+def their_day(said):
+    """While a message is handled, "today" is the date on the phone it came from. Nothing sent, or a date no place on earth has
+    just now: the server's."""
+    day = to_valid_date(said) if said else None
+    if not day or abs((date.fromisoformat(day) - date.today()).days) > 1:
+        yield
+        return
+    there, written = _there.set(date.fromisoformat(day)), _written.set(date.fromisoformat(day))
+    try:
+        yield
+    finally:
+        _there.reset(there)
+        _written.reset(written)
+
+
+def users_today() -> date:
+    return _there.get() or date.today()
+
+
 def day_written() -> date:
     """The day the words being read were written: today, unless they waited on a phone."""
     return _written.get() or date.today()

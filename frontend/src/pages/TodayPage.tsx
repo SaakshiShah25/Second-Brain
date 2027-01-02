@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useNavigate, useNavigationType } from 'react-router-dom'
 import { ArrowUpDown, Check, CheckCircle2, ChevronDown, Search, X } from 'lucide-react'
 import { useInitiatives } from '../api/initiatives'
 import { useDeleteItem, useTasks, useUpdateTaskStatus } from '../api/tasks'
@@ -7,22 +8,27 @@ import Button from '../components/Button'
 import Chip, { ChipRow } from '../components/Chip'
 import DragToSpace, { Draggable } from '../components/DragToSpace'
 import InitiativeBar from '../components/InitiativeBar'
+import Celebrate from '../components/Celebrate'
+import { useSeenOpen } from '../lib/useSeenOpen'
 import ItemRow from '../components/ItemRow'
 import ItemSheet from '../components/ItemSheet'
 import PageHeader from '../components/PageHeader'
 import GivenToYou from '../components/sharing/GivenToYou'
+import TodayIs from '../components/TodayIs'
 import TodayComposer from '../components/TodayComposer'
 import Sheet from '../components/Sheet'
 import { useConnection } from '../lib/connection'
 import { matchesAll, rank, tokens } from '../lib/search'
 import { isoLocal } from '../lib/dates'
-import { matchesInitiative, setInitiativeFilter, useInitiativeFilter } from '../lib/initiativeFilter'
+import { matchesInitiative, setTodayFilter, useInitiativeFilter } from '../lib/initiativeFilter'
 import { byDue, isOverdue, openCountsByInitiative, todayIso } from '../lib/items'
 import { PRIORITY_RANK, priorityOf, taskInitiativeId } from '../lib/taskOptions'
 import { useOpenItem } from '../lib/useOpenItem'
 import { STAT_ICONS, SpaceFilter, StatCards, TodaySide, type StatKey } from '../components/TodayOverview'
 import { useIsDesktop } from '../lib/useIsDesktop'
 import { byTimeToday } from '../lib/timeline'
+import { isSavedLink } from '../lib/taskLink'
+import { placeOf } from '../lib/useOpenSpace'
 
 const UPCOMING_DAYS = 7
 type View = 'today' | 'upcoming' | 'anytime' | 'all'
@@ -55,14 +61,16 @@ function Section({ title, tasks, tone, ...rowProps }: {
 }) {
   const flash = useContext(FlashContext)
   if (tasks.length === 0) return null
+  const left = tasks.filter((t) => t.status === 'open').length
   return (
     <section className="mb-5" aria-label={title}>
       <h3
-        className={`mb-2 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide ${tone === 'danger' ? 'text-danger' : 'text-text-faint'}`}
+        className={`mb-2 px-1 text-[0.875rem] font-semibold ${tone === 'danger' ? 'text-danger' : 'text-text-muted'}`}
       >
         {title}
-        <span className="font-medium normal-case tracking-normal opacity-80"> · {tasks.length}</span>
+        <span className="font-medium normal-case tracking-normal opacity-80"> · {left || 'done'}</span>
       </h3>
+      <Celebrate items={tasks.map((t) => ({ id: t.id, done: t.status === 'done' }))} />
       <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
         {tasks.map((t) => (
           <Draggable key={t.id} task={t} flash={flash.has(t.id)}>
@@ -96,15 +104,19 @@ export default function TodayPage() {
   const offline = connection.offline || connection.unreachable
   const updateStatus = useUpdateTaskStatus()
   const deleteItem = useDeleteItem()
-  // To-dos you just ticked stay where they were, struck through, until you swipe them away (or leave the page).
-  const [justDone, setJustDone] = useState<Set<number>>(new Set())
-  // The tab you were on survives leaving and coming back (it used to snap back to Today).
+  // Opening the page shows every to-do from every space. Going back to it (from a note, say) or reloading keeps the tab and
+  // the space you had chosen.
+  const comingBack = useNavigationType() === 'POP'
+  useLayoutEffect(() => {
+    if (!comingBack) setTodayFilter(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const [view, setView] = useState<View>(() => {
     try {
-      const saved = sessionStorage.getItem('confia.todayView')
-      return saved === 'upcoming' || saved === 'anytime' || saved === 'all' ? saved : 'today'
+      const saved = comingBack ? sessionStorage.getItem('confia.todayView') : null
+      return saved === 'today' || saved === 'upcoming' || saved === 'anytime' ? saved : 'all'
     } catch {
-      return 'today'
+      return 'all'
     }
   })
   useEffect(() => {
@@ -145,7 +157,6 @@ export default function TodayPage() {
   }, [])
   const everything = data?.tasks ?? []
   const { data: initiatives } = useInitiatives()
-  // Phone search: finds a to-do by its words, its notes, its list or its space - across every space and every date.
   // Just-added to-dos glow for a moment; "Show" takes you to them (the All view always lists every open to-do).
   const [flashIds, setFlashIds] = useState<Set<number>>(new Set())
   useEffect(() => {
@@ -156,24 +167,25 @@ export default function TodayPage() {
   function showAdded(ids: number[]) {
     const first = everything.find((t) => ids.includes(t.id))
     setPicked(null)
-    setSearchOpen(false)
     setQuery('')
     setView('all')
     // A space chosen below that doesn't hold it would hide it.
-    if (first && !matchesInitiative(initiativeFilter, taskInitiativeId(first))) setInitiativeFilter(null, 'today')
+    if (first && !matchesInitiative(initiativeFilter, taskInitiativeId(first))) setTodayFilter(null)
     setFlashIds(new Set(ids))
     window.setTimeout(() => document.querySelector(`[data-task-id="${ids[0]}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 150)
   }
-  const [searchOpen, setSearchOpen] = useState(false)
+  // To-dos you just ticked stay where they were, struck through, until you swipe them away (or leave the page).
+  const justDone = useSeenOpen(everything.map((t) => ({ id: t.id, open: t.status === 'open' })))
+  // The search box finds a to-do by its words, its notes, its list or its space - across every space and every date.
   const [query, setQuery] = useState('')
   const words = tokens(query)
   const spaceName = (id: number | null) => (id ? initiatives?.find((i) => i.id === id)?.name : 'Others')
   const results = words.length
     ? everything
         .filter((t) => matchesAll(words, [t.description, t.detail, t.item_list?.name, spaceName(taskInitiativeId(t))]))
-        .sort((a, b) => (a.status === b.status ? 0 : a.status === 'open' ? -1 : 1) || rank(words, b.description) - rank(words, a.description))
+        .sort((a, b) => Number(a.status === 'done' && !justDone.has(a.id)) - Number(b.status === 'done' && !justDone.has(b.id)) || rank(words, b.description) - rank(words, a.description))
     : []
-  const searching = searchOpen && words.length > 0
+  const searching = words.length > 0
   const [initiativeFilter] = useInitiativeFilter('today')
   // Picking a space shows everything pending in it (the All tab). Left on Today it could look as if the space has nothing
   // to do, when it only has nothing due today.
@@ -184,7 +196,25 @@ export default function TodayPage() {
   }, [initiativeFilter])
   const all = everything.filter((t) => matchesInitiative(initiativeFilter, taskInitiativeId(t)))
   // An item opened from a link (a chat reply, an answer's source) opens whatever view it is in.
-  const sheet = useOpenItem(everything)
+  // Closing it then shows where it is among the others: scrolled to, and glowing for a moment.
+  const sheet = useOpenItem(everything, (task, arrived) => {
+    if (arrived) return land(task)
+    // Opened here: the page hasn't moved, unless what was changed in the sheet took the to-do out of sight.
+    window.setTimeout(() => {
+      const row = document.querySelector(`[data-task-id="${task.id}"]`)?.getBoundingClientRect()
+      if (row && (row.bottom < 60 || row.top > window.innerHeight - 160)) land(task)
+    }, 150)
+  })
+  function land(task: Task) {
+    if (task.status === 'done' && !justDone.has(task.id)) setShowDone(true)
+    showAdded([task.id])
+  }
+  // A list entry or a saved link isn't on this page: it is shown where it lives.
+  const navigate = useNavigate()
+  const elsewhere = sheet.arrived && sheet.active && (sheet.active.list_id || isSavedLink(sheet.active)) ? placeOf(sheet.active) : null
+  useEffect(() => {
+    if (elsewhere) navigate(elsewhere, { replace: true })
+  }, [elsewhere, navigate])
 
   const today = todayIso()
   const horizon = (() => {
@@ -193,7 +223,7 @@ export default function TodayPage() {
     return isoLocal(d)
   })()
   const stillOpen = all.filter((t) => t.status === 'open' || (t.status === 'done' && justDone.has(t.id)))
-  // Given to someone else in a shared space: theirs to do, so it is only in the All view (marked "For Rohan").
+  // Given to someone else in a shared space: theirs to do, so it is only in the All view (marked "Owner: Rohan").
   const open = stillOpen.filter((t) => !t.assignee)
   // A yearly birthday or anniversary on a list stays on its list until it is close - months ahead it is only noise here.
   const farKeyDate = (t: Task) => t.repeat === 'yearly' && !!t.list_id && !!t.due_date && t.due_date > horizon
@@ -245,7 +275,6 @@ export default function TodayPage() {
   const rowProps = {
     onToggle: (t: Task) => {
       const finishing = t.status !== 'done'
-      if (!t.repeat) setJustDone((prev) => new Set(finishing ? prev.add(t.id) : [...prev].filter((id) => id !== t.id)))
       updateStatus.mutate({ taskId: t.id, status: finishing ? 'done' : 'open', repeats: !!t.repeat })
     },
     onOpen: sheet.open,
@@ -258,7 +287,7 @@ export default function TodayPage() {
         type="button"
         onClick={() => setShowDone((v) => !v)}
         aria-expanded={showDone}
-        className="pressable mb-2 flex items-center gap-1.5 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint"
+        className="pressable mb-2 flex items-center gap-1.5 px-1 text-[0.875rem] font-semibold text-text-muted"
       >
         Completed <span className="font-medium normal-case tracking-normal">· {done.length}</span>
         <ChevronDown size={15} strokeWidth={2.2} className={showDone ? 'rotate-180' : ''} />
@@ -266,13 +295,14 @@ export default function TodayPage() {
       {showDone && (
         <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
           {done.map((t) => (
-            <ItemRow key={t.id} task={t} compactDate {...rowProps} />
+            <div key={t.id} data-task-id={t.id} className={flashIds.has(t.id) ? 'row-flash' : undefined}>
+              <ItemRow task={t} compactDate {...rowProps} />
+            </div>
           ))}
         </div>
       )}
     </section>
   )
-  const subtitle = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
   // The numbers count what is still open. A to-do you have just ticked stays in its row (struck through) until you leave, but it is
   // no longer waiting for you - so it drops out of every count here at once (the tabs and the summary cards).
   const waiting = (list: Task[]) => list.filter((t) => t.status === 'open').length
@@ -293,7 +323,7 @@ export default function TodayPage() {
     <FlashContext.Provider value={flashIds}>
     <DragToSpace tasks={everything}>
     <div className="flex flex-1 flex-col">
-      <PageHeader backTo="/" backLabel="Home" title="To-dos" subtitle={subtitle} />
+      <PageHeader backTo="/" backLabel="Home" title="My to-dos" subtitle={<TodayIs />} />
 
       {desktop && data && (
         <StatCards
@@ -311,31 +341,26 @@ export default function TodayPage() {
       {/* A laptop: the to-dos, with what was added lately beside them. */}
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="min-w-0">
-      {searchOpen && !desktop && (
-        <div className="mb-4 flex min-h-11 items-center rounded-2xl border border-border-strong bg-bg-card focus-within:border-accent">
-          <Search size={17} strokeWidth={2} className="ml-3.5 flex-shrink-0 text-text-faint" />
-          <input
-            autoFocus
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search your to-dos"
-            aria-label="Search your to-dos"
-            className="min-w-0 flex-1 appearance-none bg-transparent px-3 py-2.5 text-base text-text placeholder:text-text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              setSearchOpen(false)
-              setQuery('')
-            }}
-            className="pressable mr-1 flex h-9 flex-shrink-0 items-center rounded-full px-3 text-[0.875rem] font-medium text-link"
-          >
-            Cancel
+      {/* Always there, above the list it searches: every to-do of every space and date, done ones too. */}
+      <div className="mb-4 flex h-12 items-center rounded-2xl border border-border-strong bg-bg-card focus-within:border-accent focus-within:ring-1 focus-within:ring-accent">
+        <Search size={19} strokeWidth={2.3} className="ml-4 flex-shrink-0 text-accent" />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+          enterKeyHint="search"
+          placeholder="Search all your to-dos"
+          aria-label="Search all your to-dos"
+          className="h-full min-w-0 flex-1 appearance-none bg-transparent px-3 text-base text-text placeholder:text-text-muted focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+        />
+        {query && (
+          <button type="button" onClick={() => setQuery('')} aria-label="Clear the search" className="pressable mr-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-text-muted">
+            <X size={18} strokeWidth={2.2} />
           </button>
-        </div>
-      )}
-      {searchOpen && !desktop && searching && (
+        )}
+      </div>
+      {searching && data && (
         <div>
           <Section title="Results" tasks={results} {...rowProps} />
           {results.length === 0 && (
@@ -343,7 +368,7 @@ export default function TodayPage() {
           )}
         </div>
       )}
-      <ChipRow className={`mb-4 !gap-1.5 ${searchOpen && !desktop ? 'hidden' : ''}`}>
+      <ChipRow className={`mb-4 !gap-1.5 ${searching ? 'hidden' : ''}`}>
         {VIEWS.map((v) => (
           <Chip
             key={v.id}
@@ -361,24 +386,12 @@ export default function TodayPage() {
         ))}
       </ChipRow>
 
-      {(view === 'today' || view === 'all') && !only && !searchOpen && <GivenToYou />}
-      <div className={`-mt-2 mb-3 flex items-center justify-end gap-2 ${searchOpen && !desktop ? 'hidden' : ''}`}>
+      {(view === 'today' || view === 'all') && !only && !searching && <GivenToYou />}
+      <div className={`-mt-2 mb-3 flex items-center justify-end gap-2 ${searching ? 'hidden' : ''}`}>
         {desktop && (
           <div className="mr-auto">
             <SpaceFilter tasks={everything} />
           </div>
-        )}
-        {!desktop && (
-          // Beside the list it searches, in the row's empty left side - not up with the profile button.
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            aria-label="Search your to-dos"
-            className="pressable -ml-2.5 mr-auto flex h-9 items-center gap-2 rounded-full px-3 text-[1rem] font-semibold leading-none text-text"
-          >
-            <Search size={18} strokeWidth={2.2} />
-            Search
-          </button>
         )}
         <button
           type="button"
@@ -488,7 +501,7 @@ export default function TodayPage() {
       {desktop && data && <TodaySide tasks={everything} onOpenTask={sheet.open} />}
       </div>
 
-      {sheet.active && <ItemSheet task={sheet.active} onClose={sheet.close} />}
+      {sheet.active && !elsewhere && <ItemSheet task={sheet.active} onClose={sheet.close} />}
 
       {/* The space chips are the phone's way to narrow the page; a laptop has the "Show" menu instead. */}
       <InitiativeBar counts={openCountsByInitiative(everything)} scope="today" hideChips={desktop} tight search={<TodayComposer onAdded={(ids) => setFlashIds(new Set(ids))} onShow={showAdded} />} />

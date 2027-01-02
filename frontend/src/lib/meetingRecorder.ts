@@ -4,6 +4,7 @@ import { supabase } from './supabase'
 import { isoLocal } from './dates'
 import { deletePiece, forgetMeeting, piecesOf, savedMeetings, saveMeeting, savePiece, type MeetingInfo, type Piece } from './meetingStore'
 import { playRecordEnd, playRecordStart, readyRecordSounds } from './recordSound'
+import { sayError } from './plainWords'
 
 // Records a meeting in pieces of a minute, wherever in the app the person goes. Each piece is a whole little recording of its
 // own; the next one starts before the last one stops, so nothing falls in between. Pieces are kept on the phone
@@ -239,7 +240,7 @@ async function send(meeting: MeetingInfo): Promise<void> {
         if (status === 402) {
           // Out of meeting time. What was written down so far still becomes a page.
           await forgetPieces(meeting.clientId)
-          set({ problem: e instanceof Error ? e.message : null })
+          set({ problem: sayError(e, 'This month’s meeting time is used up.') })
           if (!meeting.over) {
             sending = false
             return void stopMeeting()

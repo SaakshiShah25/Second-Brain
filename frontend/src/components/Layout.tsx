@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { FileText, Home, Keyboard, LayoutGrid, Mic, Search, Settings as SettingsIcon, UserRound, type LucideIcon } from 'lucide-react'
+import { CalendarCheck, CalendarDays, Home, Keyboard, LayoutGrid, Mic, Search, Settings as SettingsIcon, UserRound, type LucideIcon } from 'lucide-react'
 import ConfiaLogo from './ConfiaLogo'
 import Toaster from './Toast'
+import FeedbackMoment from './FeedbackMoment'
 import UpgradeGate from './UpgradeGate'
 import MeetingBar from './meetings/MeetingBar'
 import ConnectionBanner from './ConnectionBanner'
@@ -12,38 +13,37 @@ import NotificationPrompt from './NotificationPrompt'
 import AlarmOverlay from './AlarmOverlay'
 import Sheet from './Sheet'
 import { useInitiatives } from '../api/initiatives'
-import { getInitiativeStyle, initiativeBadgeStyle } from '../lib/initiativeStyle'
-import { setInitiativeFilter, useInitiativeFilter } from '../lib/initiativeFilter'
+import { useInitiativeFilter } from '../lib/initiativeFilter'
 import { useOpenSpace } from '../lib/useOpenSpace'
 import SearchPalette from './SearchPalette'
 import { useAuth } from '../auth/AuthContext'
 import { useTasks } from '../api/tasks'
 import { openCountsByInitiative } from '../lib/items'
-import { openOnToday } from '../lib/timeline'
 import { savedName } from '../lib/displayName'
 import { isDesktopNow, useIsDesktop } from '../lib/useIsDesktop'
+import { useTrail } from '../lib/useTrail'
+import { SpaceIcon } from './IconTile'
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.userAgent)
 const SEARCH_KEYS = IS_MAC ? '⌘ K' : 'Ctrl K'
 
 // Pages that use a laptop's width; the rest (the chat, Settings, Help) stay a readable column.
-const WIDE = [/^\/today$/, /^\/notes$/, /^\/admin$/]
+const WIDE = [/^\/today$/, /^\/notes$/, /^\/links$/, /^\/calendar$/, /^\/my-today$/, /^\/admin$/]
 
-// Three places only: new features arrive as cards or inside these, never as a tab. `also`: the pages that belong to a tab.
-// Each tab has its own hue (index.css --sb-fun-*), shown when it's the
-// active tab - full class strings so Tailwind can see them.
-const tabs: { to: string; label: string; icon: LucideIcon; end: boolean; also: RegExp; pill: string; text: string }[] = [
-  { to: '/', label: 'Home', icon: Home, end: true, also: /^\/today/, pill: 'bg-fun-orange/15 text-fun-orange', text: 'text-fun-orange' },
-  { to: '/notes', label: 'Spaces', icon: LayoutGrid, end: false, also: /^\/spaces\//, pill: 'bg-fun-sky/15 text-fun-sky', text: 'text-fun-sky' },
-  { to: '/you', label: 'You', icon: UserRound, end: false, also: /^\/(people|settings|help|meetings|documents)/, pill: 'bg-fun-teal/15 text-fun-teal', text: 'text-fun-teal' },
+// Four places only: new features arrive as cards or inside these, never as a tab. `also`: the pages that belong to a tab.
+const tabs: { to: string; label: string; icon: LucideIcon; end: boolean; also: RegExp }[] = [
+  { to: '/', label: 'Home', icon: Home, end: true, also: /^\/(my-today|today|rediscover)/ },
+  { to: '/calendar', label: 'Calendar', icon: CalendarDays, end: false, also: /^\/calendar/ },
+  { to: '/notes', label: 'Spaces', icon: LayoutGrid, end: false, also: /^\/(spaces\/|links|note\/)/ },
+  { to: '/you', label: 'You', icon: UserRound, end: false, also: /^\/(people|settings|help|meetings|documents|apps)/ },
 ]
 
 // Screens pushed on top of a tab (Settings) hide the tab bar, like a
 // native navigation stack - they have their own back button instead
 // (PageHeader's backTo).
-const TABLESS = [/^\/settings$/, /^\/admin$/, /^\/spaces\//]
+const TABLESS = [/^\/settings/, /^\/admin$/, /^\/note\//]
 // Where a round mic floats above the tab bar: the screens without a box of their own.
-const FLOATING_MIC = [/^\/you(?!\/plan)/, /^\/people$/, /^\/notes$/]
+const FLOATING_MIC = [/^\/you$/]
 
 // While the on-screen keyboard is up, the tab bar would ride on top of
 // it and eat a chunk of the little space left - native apps hide it, so
@@ -123,11 +123,13 @@ function useHoverLabels() {
 }
 
 // Keyboard shortcuts for a laptop (ignored while typing in a field, and on a phone-sized window):
-//   g then h / s / y / t / p   go to Home / Spaces / You / all to-dos / People      / or n   jump to the add / search box      ?   this list
+//   g then h / m / c / s / y / t / p   go to Home / My today / Calendar / Spaces / You / all to-dos / People      / or n   jump to the add / search box      ?   this list
 const SHORTCUTS: { keys: string; does: string }[] = [
   { keys: SEARCH_KEYS, does: 'Search everything' },
   { keys: 'g  then  t', does: 'Go to all to-dos' },
   { keys: 'g  then  h', does: 'Go to Home' },
+  { keys: 'g  then  m', does: 'Go to My today' },
+  { keys: 'g  then  c', does: 'Go to Calendar' },
   { keys: 'g  then  s', does: 'Go to Spaces' },
   { keys: 'g  then  y', does: 'Go to You' },
   { keys: 'g  then  p', does: 'Go to People' },
@@ -150,7 +152,7 @@ function useShortcuts(onHelp: () => void) {
       if (waitingForSecondKey) {
         waitingForSecondKey = false
         window.clearTimeout(timer)
-        const to = { t: '/today', h: '/', s: '/notes', y: '/you', p: '/people' }[e.key.toLowerCase()]
+        const to = { t: '/today', h: '/', m: '/my-today', c: '/calendar', s: '/notes', y: '/you', p: '/people' }[e.key.toLowerCase()]
         if (to) {
           e.preventDefault()
           navigate(to)
@@ -185,12 +187,12 @@ function SidebarSpaces() {
   const openSpace = useOpenSpace()
   const { pathname } = useLocation()
   const { data: taskData } = useTasks('all')
-  const counts = openCountsByInitiative(taskData?.tasks ?? [])
+  const counts = openCountsByInitiative((taskData?.tasks ?? []).filter((t) => !t.list_id))
   if (!initiatives || initiatives.length === 0) return null
-  const rows = [...initiatives.map((i) => ({ id: i.id as number | null, name: i.name, style: getInitiativeStyle(i), key: i.id })), { id: null, name: 'Others', style: null, key: -1 }]
+  const rows = [...initiatives.map((i) => ({ id: i.id as number | null, name: i.name, space: i as typeof i | null, key: i.id })), { id: null, name: 'Others', space: null, key: -1 }]
   return (
     // Each row lines up with the menu above it: its icon sits under the menu's icons, its name under the menu's names,
-    // and its count under Today's badge. Every row has an icon tile (Others too), so no name floats on its own.
+    // and its count beside it. Every row has an icon tile (Others too), so no name floats on its own.
     <div className="mt-0.5 mb-1 flex flex-col gap-px">
       {rows.map((r) => {
         const active = pathname.startsWith('/notes') && filter === (r.id === null ? -1 : r.id)
@@ -205,27 +207,14 @@ function SidebarSpaces() {
               active ? 'bg-bg-hover font-semibold text-text' : 'text-text-muted hover:bg-bg-hover hover:text-text'
             }`}
           >
-            <span
-              className={`flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-[0.45rem] ${r.style ? '' : 'bg-bg-elevated text-text-muted'}`}
-              style={r.style ? initiativeBadgeStyle(r.style.color) : undefined}
-            >
-              {r.style ? <r.style.Icon size={14} strokeWidth={2.2} /> : <FileText size={14} strokeWidth={2.2} />}
-            </span>
+            <SpaceIcon space={r.space} size="xs" />
             <span className="min-w-0 flex-1 truncate">{r.name}</span>
-            {!!count && <span className="min-w-6 flex-shrink-0 text-center text-[0.75rem] tabular-nums text-text-faint">{count}</span>}
+            {!!count && <span className="flex-shrink-0 text-[0.75rem] font-normal tabular-nums text-text-muted">{count} {count === 1 ? 'to-do' : 'to-dos'}</span>}
           </button>
         )
       })}
     </div>
   )
-}
-
-// Beside "Home" in the sidebar: how many to-dos need you today (the same count the to-do page shows).
-function TodayBadge() {
-  const { data } = useTasks('all')
-  const n = openOnToday(data?.tasks ?? [])
-  if (!n) return null
-  return <span className="ml-auto min-w-6 rounded-full bg-bg-elevated px-1.5 py-0.5 text-center text-[0.75rem] font-semibold tabular-nums text-text-muted">{n}</span>
 }
 
 export default function Layout() {
@@ -244,6 +233,7 @@ export default function Layout() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [])
+  useTrail(user?.id)
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const [help, setHelp] = useState(false)
@@ -251,8 +241,8 @@ export default function Layout() {
   // Every time the app opens it starts on Home with Spaces showing all its tiles - never wherever it was left. Only a
   // bare tab address is sent Home; a link that opens something specific (a notification, ?open=<id>) is left alone.
   useEffect(() => {
-    setInitiativeFilter(null, 'spaces')
-    if ((pathname === '/today' || pathname === '/notes' || pathname === '/you') && !search) navigate('/', { replace: true })
+    const bare = !search || (pathname === '/notes' && !/[?&](open|at)=/.test(search))
+    if ((pathname === '/today' || pathname === '/notes' || pathname === '/calendar' || pathname === '/my-today' || pathname === '/you') && bare) navigate('/', { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   // If task reminders are on, tell the server this device's current time zone each time the app opens.
@@ -260,9 +250,7 @@ export default function Layout() {
     syncReminders()
   }, [])
   const keyboardOpen = useKeyboardOpen()
-  const [space] = useInitiativeFilter()
-  // A space has its own "Ask or add" box with a mic.
-  const showMic = !keyboardOpen && FLOATING_MIC.some((re) => re.test(pathname)) && !(pathname === '/notes' && space !== null)
+  const showMic = !keyboardOpen && FLOATING_MIC.some((re) => re.test(pathname))
   const showTabs = !TABLESS.some((re) => re.test(pathname)) && !keyboardOpen
 
   return (
@@ -280,7 +268,7 @@ export default function Layout() {
       <aside className="hidden w-60 flex-shrink-0 flex-col border-r border-border px-3 py-5 lg:flex">
         <div className="mb-5 flex items-center gap-2.5 px-3">
           <ConfiaLogo size={30} className="text-accent" />
-          <span className="font-display text-xl font-semibold tracking-tight">MyConfía</span>
+          <span className="font-display text-[1.125rem] font-semibold tracking-tight">MyConfía</span>
         </div>
         <button
           type="button"
@@ -289,7 +277,7 @@ export default function Layout() {
         >
           <Search size={16} strokeWidth={2} />
           <span className="flex-1">Search</span>
-          <kbd className="rounded-md border border-border px-1.5 text-[0.6875rem]">{SEARCH_KEYS}</kbd>
+          <kbd className="rounded-md border border-border px-1.5 text-[0.75rem]">{SEARCH_KEYS}</kbd>
         </button>
         {/* Scrolls on its own when there are many spaces, so Settings never drops off the screen. */}
         <nav className="no-scrollbar flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" aria-label="Main">
@@ -299,15 +287,18 @@ export default function Layout() {
                 to={tab.to}
                 end={tab.end}
                 data-tour-nav={tab.to}
-                onClick={() => tab.to === '/notes' && setInitiativeFilter(null, 'spaces')}
                 className={({ isActive }) =>
-                  `pressable flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] ${isActive || tab.also.test(pathname) ? 'bg-accent-soft font-semibold text-accent' : 'text-text-muted hover:bg-bg-hover'}`
+                  `pressable flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] ${isActive || (tab.also.test(pathname) && pathname !== '/my-today') ? 'bg-accent-soft font-semibold text-accent' : 'text-text-muted hover:bg-bg-hover'}`
                 }
               >
                 <tab.icon size={20} strokeWidth={1.9} />
                 {tab.label}
-                {tab.to === '/' && <TodayBadge />}
               </NavLink>
+              {tab.to === '/' && (
+                <NavLink to="/my-today" className={({ isActive }) => `pressable mt-1 flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] ${isActive ? 'bg-accent-soft font-semibold text-accent' : 'text-text-muted hover:bg-bg-hover'}`}>
+                  <CalendarCheck size={20} strokeWidth={1.9} /> My today
+                </NavLink>
+              )}
               {tab.to === '/notes' && <SidebarSpaces />}
             </div>
           ))}
@@ -338,7 +329,7 @@ export default function Layout() {
         <OutboxStrip />
         <MeetingBar />
         <main id="app-scroll" className="flex-1 overflow-y-auto overscroll-contain">
-          <div className={`mx-auto flex min-h-full w-full flex-col px-4 pt-2 pb-6 lg:pt-6 ${WIDE.some((re) => re.test(pathname)) ? 'lg:max-w-7xl lg:px-8' : 'lg:max-w-3xl'}`}>
+          <div className={`mx-auto flex min-h-full w-full flex-col px-4 pt-2 lg:pt-6 ${showMic ? 'pb-24' : 'pb-6'} ${WIDE.some((re) => re.test(pathname)) ? 'lg:max-w-7xl lg:px-8' : 'lg:max-w-3xl'}`}>
             <Outlet />
           </div>
         </main>
@@ -348,13 +339,14 @@ export default function Layout() {
             type="button"
             onClick={() => navigate('/?mic=1')}
             aria-label="Talk"
-            className={`pressable absolute right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-accent-contrast shadow-card lg:right-8 lg:bottom-8 ${pathname === '/notes' ? 'bottom-40' : 'bottom-24'}`}
+            className={`pressable absolute right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-accent text-accent-contrast shadow-card lg:right-8 lg:bottom-8 bottom-20`}
           >
             <Mic size={24} strokeWidth={2.1} />
           </button>
         )}
         {searching && desktop && <SearchPalette onClose={() => setSearching(false)} />}
         <Toaster />
+        <FeedbackMoment />
         <UpgradeGate />
         <NotificationPrompt />
         <AlarmOverlay />
@@ -382,7 +374,6 @@ export default function Layout() {
                   // Read by Tour.tsx to spotlight this exact tab while it's
                   // describing this section.
                   data-tour-nav={tab.to}
-                  onClick={() => tab.to === '/notes' && setInitiativeFilter(null, 'spaces')}
                   className="pressable flex flex-1 flex-col items-center justify-center gap-1"
                 >
                   {({ isActive: exact }) => {
@@ -391,12 +382,12 @@ export default function Layout() {
                     <>
                       <span
                         className={`flex h-8 w-12 items-center justify-center rounded-full transition-colors ${
-                          isActive ? tab.pill : 'text-text-muted'
+                          isActive ? 'bg-accent-soft text-accent' : 'text-text-muted'
                         }`}
                       >
                         <tab.icon size={21} strokeWidth={isActive ? 2.2 : 1.8} />
                       </span>
-                      <span className={`text-[0.6875rem] font-medium ${isActive ? `font-semibold ${tab.text}` : 'text-text-muted'}`}>
+                      <span className={`text-[0.75rem] font-medium ${isActive ? 'font-semibold text-accent' : 'text-text-muted'}`}>
                         {tab.label}
                       </span>
                     </>

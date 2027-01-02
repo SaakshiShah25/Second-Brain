@@ -9,6 +9,7 @@ import { isoLocal } from './dates'
 import { isOffline } from './connection'
 import { nextBatch, settle, type Answer, type Op, type OpKind } from './outboxRules'
 import { alone, vaultGet, vaultPut, vaultWorks } from './vault'
+import { PlainError } from './plainWords'
 
 const NAME = 'outbox'
 const READY = 'confia.offline-ready' // this server takes such changes (it said so in /api/settings)
@@ -28,7 +29,7 @@ function show(next: Op[]) {
 /** Changes the queue: read again, changed and written while no other tab may, and shown only once it is safely kept. */
 async function change(how: (now: Op[]) => Op[]): Promise<void> {
   const mine = user
-  if (!mine) throw new Error('Nobody is signed in.')
+  if (!mine) throw new PlainError('Nobody is signed in.')
   await alone('confia-outbox', async () => {
     const gone = ops.filter((o) => o.state === 'sent') // these are only shown, not kept
     const next = how([...gone, ...((await vaultGet<Op[]>(mine, NAME)) ?? [])])
@@ -129,7 +130,7 @@ export async function addNow(kind: 'add_task' | 'add_note', label: string, field
 /** Changes something at once, or keeps the change. `before`: what those fields were when the person changed them. */
 export async function editNow(kind: 'edit_task' | 'edit_note', id: number, label: string, fields: Record<string, unknown>, before: Record<string, unknown>, direct: (id: number) => Promise<unknown>) {
   const at = whereIs(id)
-  if (!at) throw new Error('That was just saved. Open it again to change it.')
+  if (!at) throw new PlainError('That was just saved. Open it again to change it.')
   const added = 'target_op' in at ? ops.find((o) => o.id === at.target_op) : undefined
   const later = () => queue(makeOp(kind, added?.label ?? label, fields, { before, ...at }))
   if (!canQueue()) return direct(id)

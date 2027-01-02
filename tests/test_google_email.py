@@ -289,3 +289,51 @@ def test_the_webhook_refuses_what_is_not_signed(on):
     assert client.post("/api/inbound/webhook", content=body).status_code == 401
     assert client.post("/api/inbound/webhook", content=body, headers=_signed(body)).json() == {"done": "ignored"}
     assert client.get("/api/google").status_code in (401, 403)          # everything else needs a sign-in
+
+
+# ---- the calendar page
+
+EVENTS = {"items": [
+    {"id": "a", "summary": "Review", "start": {"dateTime": "2027-01-04T11:00:00+05:30"}, "end": {"dateTime": "2027-01-04T11:45:00+05:30"}, "attendees": [{"displayName": "Priya"}, {"self": True}]},
+    {"id": "b", "summary": "Goa", "start": {"date": "2027-01-09"}, "end": {"date": "2027-01-12"}},
+    {"id": "c", "summary": "Off", "status": "cancelled", "start": {"date": "2027-01-09"}, "end": {"date": "2027-01-10"}},
+    {"id": "d", "summary": "Said no", "start": {"date": "2027-01-09"}, "end": {"date": "2027-01-10"}, "attendees": [{"self": True, "responseStatus": "declined"}]},
+    {"id": "e", "summary": "Outside", "start": {"date": "2027-02-01"}, "end": {"date": "2027-02-02"}}]}
+
+
+def test_the_calendar_page_gets_whole_days_and_times_by_the_persons_clock(on, monkeypatch):
+    from datetime import date
+    asked = []
+    _google(monkeypatch, get=lambda url, **k: asked.append(k["params"]) or _answer(EVENTS))
+    _connect("calendar")
+    got = google_link.between(U, date(2027, 1, 1), date(2027, 1, 31), "Asia/Kolkata")
+    assert [(e["title"], e["start"], e["end"], e["all_day"]) for e in got] == [("Review", "2027-01-04T11:00", "2027-01-04T11:45", False), ("Goa", "2027-01-09", "2027-01-11", True)]
+    assert got[0]["with"] == ["Priya"] and asked[0]["timeZone"] == "Asia/Kolkata"
+    google_link.between(U, date(2027, 1, 1), date(2027, 1, 31), "Asia/Kolkata")
+    assert len(asked) == 1                                      # asked once, then remembered for a few minutes
+    google_link.disconnect(U, "calendar")
+    with pytest.raises(google_link.NotConnected):
+        google_link.between(U, date(2027, 1, 1), date(2027, 1, 31), "Asia/Kolkata")
+
+
+def test_the_calendar_route_says_what_is_wrong_and_never_fails(on, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api.auth import get_current_user_id
+    from api.main import app
+    app.dependency_overrides[get_current_user_id] = lambda: U
+    try:
+        c = TestClient(app)
+        ask = lambda q="from=2027-01-01&to=2027-01-31&zone=Asia/Kolkata": c.get(f"/api/google/calendar?{q}")  # noqa: E731
+        _google(monkeypatch)
+        assert ask().json() == {"ready": True, "connected": False, "events": [], "trouble": None}
+        _connect("calendar")
+        assert ask().json()["connected"] is True
+        google_link.forget_events(U)
+        monkeypatch.setattr(google_link.requests, "get", lambda url, **k: _answer({}, 500))
+        assert ask().json()["connected"] and ask().json()["trouble"]
+        assert ask("from=2027-01-01&to=2028-01-01").status_code == 400 and ask("from=x&to=y").status_code == 422
+        monkeypatch.delenv("GOOGLE_CLIENT_ID")
+        assert ask().json()["ready"] is False
+    finally:
+        app.dependency_overrides.clear()

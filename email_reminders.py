@@ -1,5 +1,5 @@
 """
-email_reminders.py - reminders by email, for those who asked: "also by email" on a to-do's reminder, and a morning email.
+email_reminders.py - reminders by email, for those who asked: "also by email" on a to-do's reminder, and the daily brief (daily_brief.py).
 
 Runs in the same minute-by-minute job as the notifications (push_notify.py, POST /api/push/send-due) and rings at the same moments, but
 stands on its own: it needs no device with notifications on. Emails go only to the account's own confirmed address, and only for
@@ -9,16 +9,19 @@ computers in plain text: it only says that there is something.
 Each reminder is claimed in the database before it is sent (task.emailed_key, email_pref.morning_sent), so two runs at the same time
 can't send it twice; a claim is given back when sending fails, and tried again after RETRY.
 
-Needs RESEND_API_KEY, RESEND_FROM_EMAIL (on a domain verified at Resend) and scripts/migration_66_email_reminders.sql. Without them the
-app doesn't offer it.
+The choice of a daily brief can be made anywhere migration 66 has run (localhost shares its database with the live app, which sends it).
+
+Sending needs RESEND_API_KEY, RESEND_FROM_EMAIL (on a domain verified at Resend) and scripts/migration_66_email_reminders.sql. Without them
+"also by email" isn't offered.
 """
 
 import html
 import os
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import Callable, Optional
 
+import daily_brief
 import date_utils
 import db
 import email_client
@@ -28,7 +31,6 @@ import sharing
 MOST_A_DAY = 20             # reminder emails to one person; the rest of that day's come as notifications only
 MOST_IN_ONE = 15            # to-dos named in one email
 RETRY = 600                 # seconds before something that couldn't be sent is tried again
-SOON_DAYS = 3
 _failed: dict = {}          # what couldn't be sent -> when it may be tried again
 
 
@@ -146,24 +148,6 @@ def send_reminders(now_utc: Optional[datetime] = None, sender: Optional[Callable
     return sent
 
 
-def morning_parts(user_id: str, today: str) -> list:
-    """[(heading, [lines])]: overdue, today, the next three days. Empty when there is nothing with a date."""
-    closed = db.get_private_spaces(user_id)
-    tasks = [t for t in db.get_all_tasks_with_context(user_id, status="open") if t.get("due_date") and not t.get("assignee")]
-    for t in tasks:
-        if "initiative_id" not in t:
-            t["initiative_id"] = ((t.get("interaction") or {}).get("initiative") or {}).get("id")
-    tasks.sort(key=lambda t: (t["due_date"], str(t.get("due_time") or "99"), t["id"]))
-    until = (date.fromisoformat(today) + timedelta(days=SOON_DAYS)).isoformat()
-    near = [t for t in tasks if t["due_date"] <= until]
-    shown = [t for t in near if not _hidden(t, closed)]
-    parts = [("Overdue", [t for t in shown if t["due_date"] < today]), ("Today", [t for t in shown if t["due_date"] == today]),
-             ("In the next few days", [t for t in shown if t["due_date"] > today])]
-    out = [(heading, _some(rows)) for heading, rows in parts if rows]
-    hidden = len([t for t in near if _hidden(t, closed)])
-    return out + ([("In a Private space", [f"{hidden} with a date. Open the app to see {'it' if hidden == 1 else 'them'}."])] if hidden else [])
-
-
 def send_mornings(now_utc: Optional[datetime] = None, sender: Optional[Callable] = None) -> int:
     sender = sender or email_client.send_email
     sent = 0
@@ -177,12 +161,10 @@ def send_mornings(now_utc: Optional[datetime] = None, sender: Optional[Callable]
             continue
         try:
             to = db.get_confirmed_email(user_id)
-            parts = morning_parts(user_id, today) if to else []
-            if not parts:
-                continue                                # nothing with a date: no email that day
-            name = db.get_first_name(user_id)
-            text, page = _write(f"Good morning{f', {name}' if name else ''}. This is your day:", parts, "You switched on the morning email in MyConfía. Switch it off in Settings.")
-            sender(to, f"Your day · {local.strftime('%a %-d %b')}", text, page)
+            brief = daily_brief.collect(user_id, today) if to else None
+            if not brief or brief.empty:
+                continue                                # nothing to say: no email that day
+            sender(to, *daily_brief.write(brief, db.get_first_name(user_id), local, _site()))
             sent += 1
         except Exception as e:                          # noqa: BLE001
             db.release_morning(user_id, pref.get("morning_sent"))
@@ -190,13 +172,24 @@ def send_mornings(now_utc: Optional[datetime] = None, sender: Optional[Callable]
     return sent
 
 
+def send_now(user_id: str, sender: Optional[Callable] = None) -> bool:
+    """Today's brief, now, to see what it looks like: also on a day with nothing in it. False when the address isn't confirmed."""
+    to = db.get_confirmed_email(user_id)
+    if not to:
+        return False
+    local = push_notify._local_now((db.get_email_pref(user_id) or {}).get("timezone") or "UTC")
+    brief = daily_brief.collect(user_id, local.date().isoformat())
+    (sender or email_client.send_email)(to, *daily_brief.write(brief, db.get_first_name(user_id), local, _site()))
+    return True
+
+
 def send_due(now_utc: Optional[datetime] = None, sender: Optional[Callable] = None) -> dict:
     return {"reminder_emails": send_reminders(now_utc, sender), "morning_emails": send_mornings(now_utc, sender)}
 
 
 def public(user_id: str) -> Optional[dict]:
-    """For the app: None when this server can't send them."""
-    if not ready():
+    """For the app: None without migration 66. `sends`: whether this server can send emails; if not, only the choice is kept."""
+    if not db.email_reminders_supported():
         return None
     pref = db.get_email_pref(user_id) or {}
-    return {"morning_on": pref.get("morning_on", False), "morning_time": str(pref.get("morning_time") or "08:00")[:5], "timezone": pref.get("timezone")}
+    return {"morning_on": pref.get("morning_on", False), "morning_time": str(pref.get("morning_time") or "08:00")[:5], "timezone": pref.get("timezone"), "sends": ready()}

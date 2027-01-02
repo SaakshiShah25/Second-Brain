@@ -56,6 +56,16 @@ export function datedLabel(iso: string | null | undefined): string {
   return `${d.toLocaleDateString('en-GB', { weekday: 'short' })}, ${exact}`
 }
 
+/** The whole day, to read: "Monday, 28 December" (with the year when it isn't this one). Takes a plain date or a moment, which is
+ * shown as the day it was here. */
+export function dayAndDate(when: string | null | undefined): string {
+  const d = !when ? null : when.length > 10 ? new Date(when) : parseLocal(when)
+  if (!d || Number.isNaN(d.getTime())) return ''
+  const sameYear = d.getFullYear() === new Date().getFullYear()
+  const day = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }) })
+  return `${d.toLocaleDateString('en-GB', { weekday: 'long' })}, ${day}`
+}
+
 /** A day label in the middle of a sentence: "Due today, 27 Nov", not "Due Today". Weekdays keep their capital. */
 export function midSentence(label: string): string {
   return label.replace(/^(Today|Yesterday|Tomorrow)\b/, (word) => word.toLowerCase())

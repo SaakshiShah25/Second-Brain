@@ -41,7 +41,7 @@ import voice
 from llm_client import get_client as get_llm_client
 from api.auth import get_current_user_id
 from api.rate_limit import limiter, token_subject
-from api.routers import admin, ask, billing, boards, capture, chat, connections, documents, feedback, google, initiatives, launch, lists, mcp, mcp_oauth, meetings, notes, people, push, settings, sharing, sync, tasks, whatsapp
+from api.routers import admin, ask, billing, boards, capture, chat, connections, context, conversations, documents, feedback, google, initiatives, launch, lists, mcp, mcp_oauth, meetings, names, notes, other_apps, people, push, settings, sharing, sync, tasks, whatsapp
 
 # Error tracking (Sentry, free Developer plan) - only when SENTRY_DSN is
 # set. Notes are private, so nothing personal is sent: no request bodies,
@@ -112,13 +112,13 @@ async def _missing_schema_handler(request, exc: APIError):
         error_id = observability.error(f"database (missing table/column): {area}", exc, status=503)
         return JSONResponse(
             status_code=503,
-            content={"detail": f"Part of {area} needs a database update that hasn't been applied yet. "
+            content={"detail": f"Something in {area} isn't ready yet. "
                                f"We've been alerted (reference {error_id}).", "error_id": error_id},
         )
     error_id = observability.error(f"database: {area}", exc)
     return JSONResponse(
         status_code=500,
-        content={"detail": f"The database had a problem with {area}. We've been alerted (reference {error_id}).",
+        content={"detail": f"Something went wrong on our side with {area}. We've been alerted (reference {error_id}).",
                  "error_id": error_id},
     )
 
@@ -239,6 +239,7 @@ app.add_middleware(
 app.include_router(tasks.router, prefix="/api/tasks", tags=["tasks"])
 app.include_router(lists.router, prefix="/api/lists", tags=["lists"])
 app.include_router(capture.router, prefix="/api/capture", tags=["capture"])
+app.include_router(conversations.router, prefix="/api/conversations", tags=["chat"])
 app.include_router(ask.router, prefix="/api/ask", tags=["ask"])
 app.include_router(chat.router, prefix="/api/chat", tags=["chat"])
 app.include_router(settings.router, prefix="/api/settings", tags=["settings"])
@@ -262,6 +263,9 @@ app.include_router(connections.router, prefix="/api/connections", tags=["connect
 app.include_router(sharing.router, prefix="/api/sharing", tags=["sharing"])
 app.include_router(sync.router, prefix="/api/sync", tags=["sync"])
 app.include_router(sharing.shared, prefix="/api/shared", tags=["sharing"])
+app.include_router(names.router, prefix="/api/names", tags=["settings"])
+app.include_router(context.router, prefix="/api/context", tags=["settings"])
+app.include_router(other_apps.router, prefix="/api/apps", tags=["apps"])
 app.include_router(google.router, prefix="/api/google", tags=["google"])
 app.include_router(google.inbound, prefix="/api/inbound", tags=["google"])
 app.include_router(mcp.router, prefix="/mcp", tags=["mcp"])

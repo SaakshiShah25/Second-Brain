@@ -22,9 +22,12 @@ import db
 import observability
 import entitlements
 import extraction
+import gate
 import google_maps
+import links
 import llm_budget
 import moderation
+import note_reader
 import people
 import privacy
 import search_index
@@ -34,15 +37,42 @@ from timing import step
 from api.auth import get_current_user_id
 
 from api.schemas import CaptureRequest
-from date_utils import day_written, first_occurrence, normalize_repeat, resolve_relative_phrase, to_valid_time
+from date_utils import day_written, first_occurrence, normalize_repeat, resolve_relative_phrase, to_valid_time, users_today
 
 router = APIRouter()
 
 TRACK_WHO_OWES = False
+MOST_POINTS = 20     # in one note: a long one is kept whole, not cut to its first few points
 
 
-def _reject_if_unsafe(text: str) -> None:
-    """Raises a 400 if `text` fails moderation.py's check - shared by
+def first_look(user_id: str, text: str, note: bool = False, question: bool = False) -> gate.Look:
+    """gate.look with what it needs to know about the account. `note`: it is certain that this is something to save;
+    `question`: that it is a question."""
+    if not gate.enabled():
+        return gate.look(text, note=note, question=question)
+    account = _names_for_ai(user_id)
+    try:
+        known = db.get_people(user_id) if db.people_supported() else []
+    except Exception as e:  # noqa: BLE001 - people are an extra
+        observability.error("people: before reading a note", e)
+        known = []
+    seen = gate.look(text, [i["name"] for i in account[0]], known, account[1], note, question)
+    return seen._replace(account=account)
+
+
+class Unsafe(HTTPException):
+    """A note found unsafe while it was read (note_reader.Unsafe). chat.py answers it like one the first look refused."""
+
+    def __init__(self, verdict: dict):
+        super().__init__(503 if verdict.get("unavailable") else 400, moderation.UNAVAILABLE_MESSAGE if verdict.get("unavailable") else _UNSAFE_NOTE)
+        self.verdict = verdict
+
+
+_UNSAFE_NOTE = "This content can't be logged - it looks unsafe or attempts to manipulate the assistant."
+
+
+def _reject_if_unsafe(result: dict) -> None:
+    """Raises a 400 if `result` (gate.Look.verdict) says no - shared by
     every entry point that can turn free-form text into a stored note.
     api/routers/chat.py already moderates the text before it reaches
     _capture_text_core, but capture_text/capture_voice are ALSO their own
@@ -52,11 +82,8 @@ def _reject_if_unsafe(text: str) -> None:
     "trusted" retrieved context in a future answer (see agent.py), so
     letting unsafe or prompt-injection content into storage at all is a
     bigger, longer-lived risk than one unmoderated live response."""
-    result = moderation.check(text)
     if not result["safe"]:
-        if result.get("unavailable"):  # the check couldn't run: nothing is saved, try again
-            raise HTTPException(503, moderation.UNAVAILABLE_MESSAGE)
-        raise HTTPException(400, "This content can't be logged - it looks unsafe or attempts to manipulate the assistant.")
+        raise Unsafe(result)           # "unavailable": the check couldn't run; nothing is saved, try again
 
 
 def stop_if_used_up(user_id: str, text: str) -> None:
@@ -224,10 +251,10 @@ def _task_options(item: dict, due_date, due_time, is_list_entry: bool):
         return priority, before, None, None
     remind_on = resolve_relative_phrase(item.get("remind_on")) if item.get("remind_on") else None
     remind_time = to_valid_time(item.get("remind_time"))
-    if remind_on and remind_on < date.today().isoformat():
+    if remind_on and remind_on < users_today().isoformat():
         remind_on = None  # a day that's already gone can't be reminded
     if remind_time and not remind_on:
-        remind_on = due_date or date.today().isoformat()  # "remind me at 4pm" with no day: that task's day (or today)
+        remind_on = due_date or users_today().isoformat()  # "remind me at 4pm" with no day: that task's day (or today)
     if remind_on and due_date:
         if remind_on > due_date or (remind_on == due_date and due_time and remind_time and remind_time >= due_time):
             remind_on = remind_time = None
@@ -260,7 +287,7 @@ def _finish_capture_storage(user_id: str, raw_text: str, extracted: dict, intera
     # Every fact is shown once: a point that merely restates a decision, concern or task is dropped
     # (the extraction prompt asks for this too; this keeps it true even if the model repeats itself).
     summary = text_utils.dedupe_points(
-        text_utils.as_bullets(extracted.get("summary", "") or ""), decisions + concerns + task_texts
+        text_utils.as_bullets(extracted.get("summary", "") or "", MOST_POINTS), decisions + concerns + task_texts
     )
     section = text_utils.clean_section(extracted.get("section"))
 
@@ -292,7 +319,9 @@ def _finish_capture_storage(user_id: str, raw_text: str, extracted: dict, intera
     lists = lists or _ListResolver(user_id)
     item_spaces = []
     for item in items:
-        task_desc, raw_due_date, owner = item["description"], item.get("due_date"), item["owner"]
+        task_desc, detail, url = links.lift(item["description"], item["detail"]) if db.links_supported() else (item["description"], item["detail"], None)
+        raw_due_date, owner = item.get("due_date"), item["owner"]
+        url = url or item.get("link_url")
         repeat = normalize_repeat(item.get("repeat"))
         due_date = resolve_relative_phrase(raw_due_date)
         due_time = to_valid_time(item.get("due_time"))
@@ -308,9 +337,10 @@ def _finish_capture_storage(user_id: str, raw_text: str, extracted: dict, intera
         item_space = initiative_id if initiative_id is not None else lists.home_space(item_list)
         item_spaces.append(item_space)
         priority, remind_before, remind_on, remind_time = _task_options(item, due_date, due_time, bool(list_id))
+        link = links.for_item(url, bool(list_id))
         task_id = db.create_task(user_id, interaction_id, task_desc, due_date=due_date, owner=owner,
                                  due_time=due_time, initiative_id=item_space, list_id=list_id,
-                                 repeat=repeat, detail=item["detail"], priority=priority,
+                                 repeat=repeat, detail=detail, priority=priority, link=link,
                                  remind_before=remind_before, remind_on=remind_on, remind_time=remind_time)
         task_ids.append(task_id)
         tasks_created.append({
@@ -407,6 +437,9 @@ def _process_extracted(user_id: str, raw_text: str, extracted: dict,
     if forced:
         groups = [extraction.collapse_groups(raw_text, groups)]
 
+    if db.links_supported():
+        links.attach(raw_text, groups)
+
     # Opt-in device location (see ChatInput.tsx) - geo_address is only ever populated if a GOOGLE_MAPS_API_KEY
     # is configured; maps_url always works (no key needed). Looked up once, shared by every note.
     geo_address = maps_url = None
@@ -500,10 +533,10 @@ def _record_outcome(user_id: str, saved: bool, status: Optional[int] = None, whe
 
 async def _capture_text_core(user_id: str, raw_text: str, geo_lat: Optional[float], geo_lng: Optional[float],
                               request: Request, on_stage: Optional[Callable[[str], Awaitable[None]]] = None,
-                              initiative_id: Optional[int] = None) -> dict:
+                              initiative_id: Optional[int] = None, look: Optional[gate.Look] = None) -> dict:
     """Saves a captured note and records how it ended (saved / failed and why); see _capture_text_attempt."""
     try:
-        result = await _capture_text_attempt(user_id, raw_text, geo_lat, geo_lng, request, on_stage, initiative_id)
+        result = await _capture_text_attempt(user_id, raw_text, geo_lat, geo_lng, request, on_stage, initiative_id, look)
     except HTTPException as e:
         _record_outcome(user_id, False, e.status_code)
         raise
@@ -516,7 +549,7 @@ async def _capture_text_core(user_id: str, raw_text: str, geo_lat: Optional[floa
 
 async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[float], geo_lng: Optional[float],
                                  request: Request, on_stage: Optional[Callable[[str], Awaitable[None]]] = None,
-                                 initiative_id: Optional[int] = None) -> dict:
+                                 initiative_id: Optional[int] = None, look: Optional[gate.Look] = None) -> dict:
     """The actual capture-text logic, factored out of capture_text() below
     so api/routers/chat.py can call it directly after ITS OWN moderation
     check without triggering a second one here - moderation.py is one
@@ -538,9 +571,12 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
     a slow capture, while entitlement-check/get_initiatives/
     db-writes are consistently sub-second - not worth
     distinguishing to the user. The plain (non-streaming) capture_text route
-    below never passes on_stage, so this is a no-op for every other caller."""
+    below never passes on_stage, so this is a no-op for every other caller.
+
+    `look` is what the first look at the whole message found (first_look), when there was one: a small simple
+    note is then saved without another model."""
     with step("get_initiatives"):
-        initiatives, list_names = await run_in_threadpool(_names_for_ai, user_id)
+        initiatives, list_names = look.account if look and look.account else await run_in_threadpool(_names_for_ai, user_id)
     initiative_names = [i["name"] for i in initiatives]
     # "@Work ..." - the space is already known, so the model is not asked to pick one (a shorter prompt).
     forced = next((i["name"] for i in initiatives if initiative_id is not None and i["id"] == initiative_id), None)
@@ -553,6 +589,12 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
             extracted = extraction.quick_extract(raw_text, list_names)
             if not extracted:
                 await run_in_threadpool(_enforce, user_id, "interactions_logged")
+            if not extracted and gate.new_flow():
+                extracted, found_people = await run_in_threadpool(
+                    note_reader.read, user_id, raw_text, None if forced else initiative_names, list_names, forced, look)
+            elif not extracted:
+                if look and look.doubt:          # NVIDIA was switched off since the first look: that way of reading doesn't settle it
+                    _reject_if_unsafe(await run_in_threadpool(moderation.check, raw_text))
                 # Who is involved is read at the same time (a small model, only when someone might be), so it
                 # adds no waiting; it never raises.
                 extracted, found_people = await asyncio.gather(
@@ -561,6 +603,8 @@ async def _capture_text_attempt(user_id: str, raw_text: str, geo_lat: Optional[f
                     run_in_threadpool(people.find, user_id, raw_text))
     except HTTPException:
         raise
+    except note_reader.Unsafe as e:
+        raise Unsafe(e.verdict)
     except RateLimitError:
         raise HTTPException(429, llm_budget.BUSY_MESSAGE)
     except Exception as e:
@@ -588,8 +632,9 @@ async def capture_text(body: CaptureRequest, request: Request, user_id: str = De
     if space_id := await run_in_threadpool(privacy.space_for, user_id, body.raw_text, None):
         return await run_in_threadpool(save_by_rules, user_id, body.raw_text, space_id)
     await run_in_threadpool(stop_if_used_up, user_id, body.raw_text)
-    await run_in_threadpool(_reject_if_unsafe, body.raw_text)
-    return await _capture_text_core(user_id, body.raw_text, body.geo_lat, body.geo_lng, request)
+    look = await run_in_threadpool(first_look, user_id, body.raw_text, True)
+    _reject_if_unsafe(look.verdict)
+    return await _capture_text_core(user_id, body.raw_text, body.geo_lat, body.geo_lng, request, look=look)
 
 
 @router.post("/voice")
@@ -612,21 +657,30 @@ async def capture_voice(
     # own mic flow goes through the separate /api/transcribe -> /api/chat
     # path instead - see ChatPage.tsx) - moderation has never run on
     # anything reaching this route, so there's no double-check to avoid.
-    _reject_if_unsafe(text)
+    look = first_look(user_id, text, True)
+    _reject_if_unsafe(look.verdict)
 
     # A voice note is ALSO a note - metered separately from the
     # transcription cap above (extraction is a distinct LLM call/cost
     # from Whisper), same as a typed capture would be.
     _enforce(user_id, "interactions_logged")
     try:
-        initiatives, list_names = _names_for_ai(user_id)
+        initiatives, list_names = look.account or _names_for_ai(user_id)
         initiative_names = [i["name"] for i in initiatives]
         try:
             extracted = extraction.quick_extract(text, list_names)
             found_people = []
-            if not extracted:
+            if not extracted and gate.new_flow():
+                extracted, found_people = note_reader.read(user_id, text, initiative_names, list_names, look=look)
+            elif not extracted:
                 extracted = extraction.extract_info(text, None, initiative_names, list_names)
+                if look.doubt:
+                    _reject_if_unsafe(moderation.check(text))
                 found_people = people.find(user_id, text)
+        except HTTPException:
+            raise
+        except note_reader.Unsafe as e:
+            raise Unsafe(e.verdict)
         except RateLimitError:
             raise HTTPException(429, llm_budget.BUSY_MESSAGE)
         except Exception as e:

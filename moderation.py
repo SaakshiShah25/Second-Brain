@@ -51,6 +51,7 @@ import time
 from groq import RateLimitError
 
 import llm_chain
+import text_utils
 from llm_client import FAST_MODEL_NAME
 
 MODEL_NAME = "openai/gpt-oss-safeguard-20b"
@@ -146,12 +147,16 @@ When in doubt, it is NOT a violation - only flag a clear match to one of the fiv
 Return ONLY JSON: {"violation": 0 or 1, "category": one of the five names above or null, "rationale": "one short sentence"}"""
 
 
-def _local_screen(text: str):
+def local_screen(text: str):
+    """The free look for blatant attempts to override the instructions: a not-safe result, or None."""
     for pattern in _INJECTION_PATTERNS:
         if pattern.search(text):
             return {"safe": False, "category": "prompt_injection",
                     "rationale": "Looks like an attempt to override the assistant's instructions."}
     return None
+
+
+_local_screen = local_screen      # the old name
 
 
 def _retry_after(err: Exception) -> float:
@@ -212,7 +217,7 @@ def _classify_with(rung, text: str):
         rung,
         [
             {"role": "system", "content": _POLICY},
-            {"role": "user", "content": f"<user_input>\n{text}\n</user_input>"},
+            {"role": "user", "content": text_utils.inside("user_input", text)},
         ],
         temperature=0,
         json_mode=True,
@@ -243,7 +248,7 @@ def check(text: str) -> dict:
     if not text or not text.strip():
         return {"safe": True}
 
-    local = _local_screen(text)
+    local = local_screen(text)
     if local:
         return local
 

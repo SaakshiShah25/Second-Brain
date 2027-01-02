@@ -66,7 +66,8 @@ class _Query:
         return self
 
     def contains(self, k, values):
-        self.filters.append(lambda r: set(values) <= set(r.get(k) or []))
+        want = set(",".join(values).split(","))                 # as the real client does it: it takes text only
+        self.filters.append(lambda r: want <= {str(x) for x in r.get(k) or []})
         return self
 
     def gte(self, k, v):

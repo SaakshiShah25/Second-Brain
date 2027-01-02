@@ -1,14 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Plus, Smartphone } from 'lucide-react'
+import { Smartphone } from 'lucide-react'
 import { addPhoneSpace, phoneSpacesWork, usePhoneSpaces } from '../../lib/phoneSpaces'
 import { matchesAll } from '../../lib/search'
 import Button from '../Button'
 import Sheet from '../Sheet'
 import { Input, Label } from '../fields'
 import BackupSheet from './BackupSheet'
-
-const COUNT = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+import { sayError } from '../../lib/plainWords'
+import { hue } from '../../lib/kinds'
+import IconTile from '../IconTile'
+import { NewTile, spaceCounts, TileFrame, TILES } from '../SpaceTile'
 
 /** Under the other spaces: those that exist only on this phone. */
 export default function OnThisPhone() {
@@ -19,27 +21,23 @@ export default function OnThisPhone() {
   return (
     <section className="mt-6" aria-label="Only on this phone">
       <div className="mb-2 flex items-center justify-between gap-3 px-1">
-        <h2 className="text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint">Only on this phone</h2>
+        <h2 className="text-[0.875rem] font-semibold text-text-muted">Only on this phone</h2>
         {status === 'open' && <button type="button" onClick={() => setSheet('backup')} className="pressable text-[0.8125rem] font-medium text-accent">Backup</button>}
       </div>
       {status === 'broken' && <p className="px-1 text-[0.875rem] text-text-muted">The spaces kept on this phone couldn’t be opened. Nothing was changed. Close the app and open it again.</p>}
       {status === 'open' && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-4">
-          {spaces.map((s) => {
-            const open = s.items.filter((i) => i.kind === 'todo' && !i.done).length
-            const notes = s.items.filter((i) => i.kind === 'note').length
-            return (
-              <button key={s.id} type="button" onClick={() => navigate(`/phone-spaces/${s.id}`)} className="pressable flex min-h-[7rem] flex-col rounded-3xl border border-border bg-bg-card p-3.5 text-left shadow-card">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-bg-elevated text-text-muted"><Smartphone size={18} strokeWidth={2.1} /></span>
-                <span className="mt-2.5 line-clamp-2 text-[1.0625rem] font-semibold leading-tight tracking-tight">{s.name}</span>
-                <span className="mt-auto pt-2 text-[0.8125rem] text-text-muted">{open || notes ? [open && COUNT(open, 'to-do', 'to-dos'), notes && COUNT(notes, 'note', 'notes')].filter(Boolean).join(' · ') : 'Empty'}</span>
-              </button>
-            )
-          })}
-          <button type="button" onClick={() => setSheet('new')} className="pressable flex min-h-[7rem] flex-col items-center justify-center gap-1.5 rounded-3xl border-2 border-dashed border-border-strong p-3.5 text-center text-text-muted">
-            <Plus size={22} strokeWidth={2} />
-            <span className="text-[0.875rem] font-semibold">New space only here</span>
-          </button>
+        <div className={TILES}>
+          {spaces.map((s) => (
+            <TileFrame
+              key={s.id}
+              icon={<IconTile icon={Smartphone} color={hue('grey')} />}
+              color={hue('grey')}
+              name={s.name}
+              main={spaceCounts(s.items.filter((i) => i.kind === 'note').length, s.items.filter((i) => i.kind === 'todo' && !i.done).length, 0)}
+              onOpen={() => navigate(`/phone-spaces/${s.id}`)}
+            />
+          ))}
+          <NewTile label="New space only here" onClick={() => setSheet('new')} />
         </div>
       )}
       {sheet === 'new' && <NewPhoneSpace onClose={() => setSheet(null)} />}
@@ -58,7 +56,7 @@ function NewPhoneSpace({ onClose }: { onClose: () => void }) {
     try {
       navigate(`/phone-spaces/${await addPhoneSpace(name.trim())}`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'It couldn’t be kept on this phone.')
+      setError(sayError(err, 'It couldn’t be kept on this phone.'))
     }
   }
   return (
@@ -90,7 +88,7 @@ export function PhoneHits({ words }: { words: string[] }) {
   if (!hits.length) return null
   return (
     <section className="mb-5">
-      <h3 className="mb-2 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint">Only on this phone</h3>
+      <h3 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">Only on this phone</h3>
       <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
         {hits.map(({ s, i }) => (
           <button key={i.id} type="button" onClick={() => navigate(`/phone-spaces/${s.id}?open=${i.id}`)} className="pressable block w-full px-4 py-3 text-left">

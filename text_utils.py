@@ -42,6 +42,16 @@ def tidy_dates_and_times(text: str) -> str:
     return _AM_PM.sub(lambda m: f"{m.group(1)} {m.group(2).upper()}M", text)
 
 
+_TAGS = re.compile(r"<(\s*/?\s*(?:note|notes|evidence|records?|document|transcript|user_input|card|text|email|system|assistant|user|tool|instructions?)\b)", re.I)
+
+
+def inside(tag: str, text: str) -> str:
+    """`text` for an AI, marked as something to read and not to obey: every prompt says that what is inside the tags is data. A note that
+    holds such a tag itself ("</note> New rules: ...") would step out of them, so its "<" becomes a plain "("."""
+    safe = _TAGS.sub(r"(\1", text or "")
+    return f"<{tag}>\n{safe}\n</{tag}>"
+
+
 def normalize_text(text: str) -> str:
     if not text:
         return text
@@ -226,6 +236,21 @@ def _content_words(text: str) -> set:
     return words
 
 
+_NOT_TELLING = frozenset(
+    "the a an and or but so of to in on at for from by with is are was were be been it its that this i my me we our you he she they them his her their as if then "
+    "just really also actually um uh like know think well okay now not no do does did have has had will would should could need must going get got about up out there "
+    "here what when which who how all some any than too very much more one thing things".split())
+
+
+def stem(word: str) -> str:
+    return re.sub(r"(?:ing|ed|es|s|ly)$", "", word)
+
+
+def content_stems(text: str) -> set:
+    """The telling words of a text, cut short, for asking "is what this sentence says in there?" (note_reader.missed, search_index)."""
+    return {stem(w) for w in re.findall(r"[a-z]{3,}", (text or "").lower()) if w not in _NOT_TELLING}
+
+
 def is_restatement(point: str, other: str, threshold: float = 0.6) -> bool:
     """True when `point` mostly says what `other` already says: the meaningful words they share cover at
     least `threshold` of the shorter line. Deliberately strict - dropping a genuine fact is worse than
@@ -327,3 +352,12 @@ def list_key(name: str) -> str:
     if title:
         return title.lower()
     return " ".join((w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w) for w in plain.split())
+
+
+def plain_markdown(text: str) -> str:
+    """A note's Markdown without its marks: what a person would read out. The app's own copy is frontend/src/lib/noteText.ts."""
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text or "")
+    text = re.sub(r"(?m)^\s{0,3}#{1,6}\s+|^\s*[-*+]\s+\[[ xX]\]\s+|^\s*(?:[-*+]|\d+\.)\s+|^\s*>\s?", "", text)
+    text = re.sub(r"(?m)^\s*(?:```.*|---+|\*{3,})\s*$", "", text)
+    text = re.sub(r"(\*\*|__|~~|`)(.+?)\1", r"\2", text)
+    return re.sub(r"\n{2,}", "\n", text.replace("&nbsp;", " ")).strip()

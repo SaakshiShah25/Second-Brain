@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FLOOR = 83   # raise it when a change finds more; a change that finds less doesn't ship
+FLOOR = 112   # raise it when a change finds more; a change that finds less doesn't ship
+PICKED_FLOOR = 114
 
 
 def _python(*args):
@@ -20,8 +21,16 @@ def _python(*args):
 
 def test_the_right_source_is_still_found_as_often_as_before():
     out = _python("-m", "evals.run")
-    found, asked = map(int, re.search(r"\*\*All\*\* \| (\d+)/(\d+)", out).groups())
-    assert asked >= 83 and found >= FLOOR, out
+    found, asked, held = map(int, re.search(r"\*\*All\*\* \| (\d+)/(\d+) \S+ \| (\d+)/", out).groups())
+    assert asked >= 114 and found >= FLOOR, out
+    assert held >= FLOOR - 1, out             # the answer is there in full; only the total of three repairs has to be worked out
+
+
+def test_the_tools_the_model_picks_bring_the_right_source():
+    """Real picks, kept in evals/picks.json; a question without one is looked up by the backup rules."""
+    out = _python("-m", "evals.run", "--picks")
+    found, asked, held = map(int, re.search(r"\*\*All\*\* \| (\d+)/(\d+) \S+ \| (\d+)/", out).groups())
+    assert asked >= 114 and found >= PICKED_FLOOR and held >= PICKED_FLOOR - 1, out
 
 
 def test_every_question_points_at_something_in_the_made_up_account():

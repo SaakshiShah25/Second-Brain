@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronRight, LayoutGrid, Mic, Plus, Search, X } from 'lucide-react'
+import { ChevronRight, LayoutGrid, Link2, Mic, Search, X } from 'lucide-react'
 import { useInitiatives } from '../api/initiatives'
 import { useNotes } from '../api/notes'
 import { useLists } from '../api/lists'
@@ -12,19 +12,22 @@ import InitiativeBar from '../components/InitiativeBar'
 import { InitiativeView } from '../components/InitiativePage'
 import NewSpaceSheet from '../components/NewSpaceSheet'
 import SpaceGrid from '../components/SpaceGrid'
-import SpaceTile from '../components/SpaceTile'
+import SpaceTile, { NewTile, spaceCounts, spaceStats } from '../components/SpaceTile'
+import { useSeenOpen } from '../lib/useSeenOpen'
 import ItemRow from '../components/ItemRow'
 import OnThisPhone, { PhoneHits, usePhoneHitCount } from '../components/phone/OnThisPhone'
 import SharedWithYou from '../components/sharing/SharedWithYou'
 import ItemSheet from '../components/ItemSheet'
-import InteractionCard from '../components/InteractionCard'
+import { NoteRows } from '../components/SpaceNotes'
 import PageHeader from '../components/PageHeader'
+import TodayIs from '../components/TodayIs'
 import { useConnection } from '../lib/connection'
-import { useInitiativeFilter } from '../lib/initiativeFilter'
-import { getInitiativeStyle } from '../lib/initiativeStyle'
+import { SPACE_PARTS, useInitiativeFilter } from '../lib/initiativeFilter'
 import { matchesAll, rank, tokens } from '../lib/search'
 import { taskInitiativeId } from '../lib/taskOptions'
 import { useIsDesktop } from '../lib/useIsDesktop'
+import { KindTile, SpaceIcon } from '../components/IconTile'
+import { useKept } from '../lib/useTrail'
 
 // Spaces: everything is organised by initiative (a "space"), not by date - its notes, to-dos and things
 // it collects. Each space reads as
@@ -41,10 +44,7 @@ export default function NotesPage() {
   const { data: taskData } = useTasks('all')
   const { data: allLists } = useLists()
   const [filter, setFilter] = useInitiativeFilter()
-  const [query, setQuery] = useState('')
-  // ?open=<note id> (from a task's "View the note") opens that note straight away.
-  const [searchParams, setSearchParams] = useSearchParams()
-  const openNote = notes?.find((n) => n.id === (Number(searchParams.get('open')) || -1)) ?? null
+  const [query, setQuery] = useKept('query', '')
 
   // Notes grouped by initiative id, 0 = Others.
   const groups = useMemo(() => {
@@ -100,10 +100,11 @@ export default function NotesPage() {
   const listHits = words.length
     ? (allLists ?? []).filter((l) => inFocus(l.initiative_id) && matchesAll(words, [l.name, spaceName(l.initiative_id)])).sort((a, b) => rank(words, b.name) - rank(words, a.name))
     : []
+  const justDone = useSeenOpen((taskData?.tasks ?? []).map((t) => ({ id: t.id, open: t.status === 'open' }))) // ticked while looking: they keep their place
   const itemHits = words.length
     ? (taskData?.tasks ?? [])
         .filter((t) => inFocus(taskInitiativeId(t)) && matchesAll(words, [t.description, t.detail, t.item_list?.name, spaceName(taskInitiativeId(t))]))
-        .sort((a, b) => (a.status === b.status ? 0 : a.status === 'open' ? -1 : 1) || rank(words, b.description) - rank(words, a.description))
+        .sort((a, b) => Number(a.status === 'done' && !justDone.has(a.id)) - Number(b.status === 'done' && !justDone.has(b.id)) || rank(words, b.description) - rank(words, a.description))
     : []
   const searchResults = words.length
     ? (notes ?? []).filter((n) => inFocus(n.initiative_id) && matchesAll(words, [n.summary, n.raw_text, n.initiative?.name, n.initiative_id ? undefined : 'others']))
@@ -116,17 +117,16 @@ export default function NotesPage() {
   const goToSpace = (id: number | null | undefined) => {
     setFilter(id ? id : -1)
     setQuery('')
-    document.getElementById('app-scroll')?.scrollTo({ top: 0 })
   }
   const heading = (text: string, n: number) => (
-    <h3 className="mb-2 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint">
+    <h3 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">
       {text}
       <span className="font-medium normal-case tracking-normal opacity-80"> · {n}</span>
     </h3>
   )
   const hitRow = (key: string, leading: React.ReactNode, title: string, sub: string, onClick: () => void) => (
     <button key={key} type="button" onClick={onClick} className="pressable flex w-full items-center gap-3 px-4 py-3 text-left">
-      <span className="flex w-6 flex-shrink-0 items-center justify-center text-[1.125rem]">{leading}</span>
+      {leading}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[0.9375rem]">{title}</span>
         {sub && <span className="block truncate text-[0.8125rem] text-text-muted">{sub}</span>}
@@ -145,6 +145,8 @@ export default function NotesPage() {
     }
     return map
   }, [allLists])
+  // The same lists the space's page shows: those made for it, and any with an entry filed in it.
+  const listCount = (id: number) => new Set([...(labelGroups.get(id) ?? []).map((l) => l.id), ...(itemGroups.get(id) ?? []).flatMap((t) => t.list_id ?? [])]).size
   const has = (id: number) =>
     !!groups.get(id)?.notes.length || !!itemGroups.get(id)?.some((t) => t.status === 'open' || t.list_id) || !!labelGroups.get(id)?.length
   const blocks = [
@@ -157,6 +159,12 @@ export default function NotesPage() {
   const hasSomething = !!notes && (notes.length > 0 || (initiatives?.length ?? 0) > 0 || (taskData?.tasks.length ?? 0) > 0)
   const inSpace = filter !== null
   const navigate = useNavigate()
+  // An old link to a note (?open=<id>).
+  const [searchParams] = useSearchParams()
+  const oldLink = Number(searchParams.get('open')) || 0
+  useEffect(() => {
+    if (oldLink) navigate(`/note/${oldLink}`, { replace: true })
+  }, [oldLink, navigate])
   const [searchingHere, setSearchingHere] = useState(false)
   useEffect(() => setSearchingHere(false), [focusId])
   // Inside a space the box at the foot talks to that space (its own chat); the magnifier turns it into a search.
@@ -166,10 +174,10 @@ export default function NotesPage() {
         <Search size={18} strokeWidth={2} />
       </button>
       <div className="flex min-h-11 min-w-0 flex-1 items-center rounded-[1.4rem] border border-border-strong bg-bg-card shadow-card">
-        <button type="button" onClick={() => navigate(`/spaces/${focusId}/chat`)} className="pressable min-w-0 flex-1 truncate py-2.5 pl-4 text-left text-base text-text-faint">
+        <button type="button" onClick={() => navigate(`/?space=${focusId}`)} className="pressable min-w-0 flex-1 truncate py-2.5 pl-4 text-left text-base text-text-faint">
           Ask or add in {focusName}
         </button>
-        {initiatives?.find((i) => i.id === focusId)?.privacy !== 'private' && <button type="button" onClick={() => navigate(`/spaces/${focusId}/chat?mic=1`)} aria-label={`Talk to ${focusName}`} className="pressable m-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-accent text-accent-contrast">
+        {initiatives?.find((i) => i.id === focusId)?.privacy !== 'private' && <button type="button" onClick={() => navigate(`/?space=${focusId}&mic=1`)} aria-label={`Talk to ${focusName}`} className="pressable m-1 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-accent text-accent-contrast">
           <Mic size={18} strokeWidth={2.1} />
         </button>}
       </div>
@@ -187,7 +195,6 @@ export default function NotesPage() {
                 onClick={() => {
                   setFilter(null)
                   setQuery('')
-                  document.getElementById('app-scroll')?.scrollTo({ top: 0 })
                 }}
                 className="pressable flex min-h-11 flex-shrink-0 items-center gap-1.5 rounded-[1.4rem] border border-border-strong bg-bg-card px-3.5 text-[0.9375rem] font-semibold shadow-card lg:hidden"
               >
@@ -222,28 +229,18 @@ export default function NotesPage() {
     <div className="flex flex-1 flex-col">
       {/* Inside a space its own card is the heading, under "‹ All spaces": a "Spaces" title above that only said the same
           thing twice. A laptop searches from the sidebar there, so the page's own search box is for the list of spaces. */}
-      {inSpace ? !desktop && <PageHeader showProfile /> : <PageHeader title="Spaces" showProfile />}
-      {desktop && !inSpace && searchBar && <div className="mb-5 lg:max-w-2xl">{searchBar}</div>}
-
-      {openNote && (
-        // The note's sheet floats above the page, so the card itself can stay out of sight.
-        <div hidden>
-          <InteractionCard
-            key={openNote.id}
-            interaction={openNote}
-            autoOpen
-            onClosed={() =>
-              setSearchParams(
-                (prev) => {
-                  prev.delete('open')
-                  return prev
-                },
-                { replace: true },
-              )
-            }
-          />
-        </div>
+      {!inSpace && (
+        <PageHeader
+          title="Spaces"
+          subtitle={<TodayIs />}
+          actions={
+            <button type="button" onClick={() => navigate('/links')} className="pressable flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.9375rem] font-medium text-text-muted">
+              <Link2 size={18} strokeWidth={2} /> Links
+            </button>
+          }
+        />
       )}
+      {desktop && !inSpace && searchBar && <div className="mb-5 lg:max-w-2xl">{searchBar}</div>}
 
       {!notes && (
         <div className="py-8 text-center">
@@ -281,13 +278,11 @@ export default function NotesPage() {
               {heading('Spaces', spaceHits.length)}
               <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
                 {spaceHits.map((i) => {
-                  const style = getInitiativeStyle(i)
-                  const count = (groups.get(i.id)?.notes.length ?? 0) + (itemGroups.get(i.id)?.filter((t) => t.status === 'open').length ?? 0)
                   return hitRow(
                     `s${i.id}`,
-                    style ? <style.Icon size={18} strokeWidth={2.2} style={{ color: style.color }} /> : null,
+                    <SpaceIcon space={i} size="sm" />,
                     i.name,
-                    count ? `${count} ${count === 1 ? 'thing' : 'things'}` : 'Empty',
+                    spaceCounts(groups.get(i.id)?.notes.length ?? 0, spaceStats(itemGroups.get(i.id) ?? []).pending, listCount(i.id)),
                     () => goToSpace(i.id),
                   )
                 })}
@@ -299,7 +294,7 @@ export default function NotesPage() {
               {heading('Lists', listHits.length)}
               <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
                 {listHits.map((l) =>
-                  hitRow(`l${l.id}`, l.emoji ?? '📋', l.name, `in ${spaceName(l.initiative_id)}`, () => goToSpace(l.initiative_id)),
+                  hitRow(`l${l.id}`, <KindTile kind="list" size="sm" />, l.name, `in ${spaceName(l.initiative_id)}`, () => goToSpace(l.initiative_id)),
                 )}
               </div>
             </section>
@@ -324,11 +319,7 @@ export default function NotesPage() {
           {searchResults.length > 0 && (
             <section>
               {heading('Notes', searchResults.length)}
-              <div className="flex flex-col gap-2.5">
-                {searchResults.map((n) => (
-                  <InteractionCard key={n.id} interaction={n} />
-                ))}
-              </div>
+              <NoteRows notes={searchResults} />
             </section>
           )}
           {phoneHits > 0 && <PhoneHits words={words} />}
@@ -338,8 +329,8 @@ export default function NotesPage() {
         <>
         <InitiativeView
           key={focusId}
-          onCollapse={() => setFilter(null)}
-          id={focusId}
+          part={SPACE_PARTS.find((p) => p === searchParams.get('part')) ?? null}
+          at={Number(searchParams.get('at')) || undefined}
           initiative={focusInitiative}
           notes={(groups.get(focusId) ?? empty).notes}
           items={itemGroups.get(focusId) ?? []}
@@ -350,27 +341,15 @@ export default function NotesPage() {
       ) : (
         <SpaceGrid
           blocks={blocks}
-          trailing={
-            <button
-              type="button"
-              onClick={() => setNewSpace(true)}
-              className="pressable flex h-full min-h-[10.5rem] w-full flex-col items-center justify-center gap-2 rounded-3xl border-2 border-dashed border-border-strong p-3.5 text-text-muted"
-            >
-              <Plus size={26} strokeWidth={2} />
-              <span className="text-[0.9375rem] font-semibold">New space</span>
-            </button>
-          }
+          trailing={<NewTile label="New space" onClick={() => setNewSpace(true)} />}
           all={initiatives ?? []}
           renderTile={(b) => (
             <SpaceTile
               initiative={b.initiative}
               notes={groups.get(b.id)?.notes ?? []}
               items={itemGroups.get(b.id) ?? []}
-              lists={labelGroups.get(b.id)?.length ?? 0}
-              onOpen={() => {
-                setFilter(b.id === 0 ? -1 : b.id)
-                document.getElementById('app-scroll')?.scrollTo({ top: 0 })
-              }}
+              lists={listCount(b.id)}
+              onOpen={() => setFilter(b.id === 0 ? -1 : b.id)}
             />
           )}
         />

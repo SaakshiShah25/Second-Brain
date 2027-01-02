@@ -22,6 +22,7 @@ from typing import Optional
 import access
 import date_utils
 import db
+import links
 import llm_chain
 import people
 import privacy
@@ -29,7 +30,7 @@ import search_index
 import text_utils
 
 ROLES = ("edit", "view")
-INVITE_DAYS = 7
+INVITE_DAYS = 3650          # a link works until it is used or the owner cancels it (stop_sharing); the table wants a date
 MAX_PEOPLE = 20
 
 
@@ -98,14 +99,12 @@ def shared_spaces(owner: str) -> dict:
 
 
 def settings_of(owner: str, space_id: int) -> dict:
-    """For the Share sheet: who is in, which links are waiting, and what everyone in it can see."""
+    """For the Share sheet: who is in, which links are waiting, and whether some papers here stay the owner's alone."""
     _own(owner, space_id)
     now = datetime.now(timezone.utc).isoformat()
     with access.using(access.Pass(spaces=frozenset([space_id]))):
         docs = db.get_documents(owner) if db.documents_supported() else []
-        seen = {"notes": len(db.get_all_interactions(owner)), "todos": len(db.get_all_tasks_with_context(owner)), "documents": len([d for d in docs if _may_open(d)]),
-                "hidden_documents": len([d for d in docs if not _may_open(d)])}
-    return {"members": shared_spaces(owner).get(space_id, []), "seen": seen,
+    return {"members": shared_spaces(owner).get(space_id, []), "keeps_documents": any(not _may_open(d) for d in docs),
             "invites": [{"id": i["id"], "role": i["role"], "expires_at": i["expires_at"]} for i in db.get_invites(owner, space_id) if not i["used_at"] and i["expires_at"] > now]}
 
 
@@ -136,6 +135,16 @@ def remove(owner: str, space_id: int, member: str) -> None:
     if not db.update_membership(owner, space_id, member, left_at=datetime.now(timezone.utc).isoformat()):
         raise Closed
     db.unassign(owner, space_id, member)
+
+
+def stop_sharing(owner: str, space_id: int) -> None:
+    """Private to the owner again: the links first, so nobody comes in while people are being taken out."""
+    _own(owner, space_id)
+    for link in db.get_invites(owner, space_id):
+        if not link["used_at"]:
+            db.delete_invite(owner, space_id, link["id"])
+    for person in shared_spaces(owner).get(space_id, []):
+        remove(owner, space_id, person["id"])
 
 
 def assign(owner: str, space_id: int, task_id: int, who: Optional[str]) -> None:
@@ -290,7 +299,8 @@ def add_todo(user_id: str, space_id: int, text: str, due_date: Optional[str] = N
     with _inside(room):
         if list_id is not None and not db.get_list(room.owner, list_id):
             raise Closed
-        task_id = db.create_task(room.owner, None, text, due_date=due_date, due_time=due_time if due_date else None, list_id=list_id, initiative_id=room.id, added_by=user_id)
+        text, _detail, url = links.lift(text) if db.links_supported() else (text, None, None)
+        task_id = db.create_task(room.owner, None, text, link=links.for_item(url, list_id is not None), due_date=due_date, due_time=due_time if due_date else None, list_id=list_id, initiative_id=room.id, added_by=user_id)
         if assignee:
             _set_assignee(room.owner, room.id, task_id, assignee)
     _told(room, "task", task_id, text)
@@ -311,7 +321,9 @@ def change_todo(user_id: str, space_id: int, task_id: int, fields: dict) -> None
         task = _their_task(room, task_id)
         changes: dict = {}
         if "text" in fields:
-            changes["description"] = fields["text"]
+            changes["description"], _detail, url = links.lift(fields["text"]) if db.links_supported() and not task.get("link") else (fields["text"], None, None)
+            if url:
+                changes["link"] = links.for_item(url, bool(task.get("list_id")))
         if "due_date" in fields:
             if fields["due_date"] and task.get("remind_on") and str(task["remind_on"])[:10] > fields["due_date"]:
                 changes["remind_on"] = None                       # a reminder never comes after the day itself
@@ -395,7 +407,7 @@ def ask(user_id: str, space_id: int, question: str, today: Optional[date] = None
     asker, everyone = inside.get(user_id, "Someone"), ", ".join([owner, *inside.values()])
     said = llm_chain.complete("answer", llm_chain.ANSWER, [
         {"role": "system", "content": _PROMPT.format(space=room.name, people=everyone, asker=asker, today=(today or date.today()).strftime("%A %d %B %Y"))},
-        {"role": "user", "content": "<records>\n" + "\n\n".join(lines) + f"\n</records>\n\n{asker} asks: {question}"}], temperature=0.2, timeout=40, max_wait=6)
+        {"role": "user", "content": text_utils.inside("records", "\n\n".join(lines)) + f"\n\n{asker} asks: {question}"}], temperature=0.2, timeout=40, max_wait=6)
     return {"answer": text_utils.normalize_text(said.choices[0].message.content), "notes": [n["id"] for n in notes[:3]]}
 
 

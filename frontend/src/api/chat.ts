@@ -1,11 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { api } from './client'
+import { api, ApiError } from './client'
+import { plainDetail } from '../lib/plainWords'
+import { todayIso } from '../lib/dueReminder'
 import type { ChatMessage, ChatResult } from './types'
 
 // Invalidated on every successful capture-intent save, since a note can
 // create a note/task the Today and Notes pages should reflect next time
 // they're viewed.
-function useInvalidateOnCapture() {
+export function useInvalidateOnCapture() {
   const queryClient = useQueryClient()
   return () => {
     // refetchType 'all': Today and Notes aren't on screen while you're in the chat, and by default only
@@ -18,6 +20,8 @@ function useInvalidateOnCapture() {
 }
 
 export interface ChatBody {
+  // Made here for every message: what became of it can be asked for when the connection drops (whatBecameOf).
+  id?: string
   text: string
   history: ChatMessage[]
   geoLat?: number | null
@@ -31,6 +35,31 @@ export interface ChatBody {
   // The Today box: save what was typed or said, never answer a question (the server tells questions to go to Home).
   saveOnly?: boolean
 }
+
+const pause = (ms: number) => new Promise((done) => window.setTimeout(done, ms))
+const PATIENCE_MS = 90_000
+
+/** The connection dropped before the answer came. The server finishes the work all the same, so ask it what came of the message:
+ *  its answer, or null when it never got there (or nobody could be reached for a while). */
+export async function whatBecameOf(id: string, signal?: AbortSignal): Promise<ChatResult | null> {
+  const until = Date.now() + PATIENCE_MS
+  while (Date.now() < until) {
+    if (signal?.aborted) throw new DOMException('Stopped', 'AbortError')
+    try {
+      const got = await api.get<{ state: 'working' | 'done' | 'failed' | 'unknown'; result?: ChatResult; detail?: string }>(`/api/chat/sent/${id}`)
+      if (got.state === 'done') return got.result!
+      if (got.state === 'failed') throw new ApiError(500, plainDetail(500, got.detail))
+      if (got.state === 'unknown') return null
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status !== 0) throw err
+      await pause(3000)
+    }
+  }
+  return null
+}
+
+/** Stop: the server is told too, or it would carry on and save the note. */
+export const stopMessage = (id: string) => void api.post(`/api/chat/sent/${id}/stop`).catch(() => {})
 
 // `signal` lets the caller cancel an in-flight send (the Stop button) -
 // see api/client.ts's api.post. `onStage` fires as the backend's SSE
@@ -55,7 +84,7 @@ export function useChat() {
     }) =>
       api.postStream<ChatResult>(
         '/api/chat/stream',
-        { text: body.text, history: body.history, geo_lat: body.geoLat, geo_lng: body.geoLng, initiative_id: body.initiativeId ?? null, space_id: body.spaceId ?? null, as_note: body.asNote ?? false, save_only: body.saveOnly ?? false },
+        { id: body.id, text: body.text, history: body.history, geo_lat: body.geoLat, geo_lng: body.geoLng, initiative_id: body.initiativeId ?? null, space_id: body.spaceId ?? null, as_note: body.asNote ?? false, save_only: body.saveOnly ?? false, today: todayIso() },
         onStage ?? (() => {}),
         signal,
       ),

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CalendarClock, CalendarDays, CheckCircle2, ChevronDown, FileText, ListFilter, SlidersHorizontal, TriangleAlert, type LucideIcon } from 'lucide-react'
+import { CalendarClock, CalendarDays, CheckCircle2, ChevronDown, ListFilter, SlidersHorizontal, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useInitiatives } from '../api/initiatives'
 import { useNotes } from '../api/notes'
 import type { Task } from '../api/types'
@@ -10,6 +10,7 @@ import { openCountsByInitiative } from '../lib/items'
 import { taskInitiativeId } from '../lib/taskOptions'
 import InitiativesManager from './InitiativesManager'
 import Sheet from './Sheet'
+import IconTile, { KindTile, SpaceIcon } from './IconTile'
 
 // The parts of Today that only a laptop or desktop has: a slim line of figures across the top, a menu that narrows the page to one
 // space, and a column beside the to-dos with what was added most recently.
@@ -44,7 +45,7 @@ export function StatCards({ stats, selected, onSelect }: { stats: Stat[]; select
             style={on ? { background: `color-mix(in srgb, ${s.color} 18%, transparent)`, boxShadow: `inset 0 -3px 0 ${s.color}` } : undefined}
           >
             <s.Icon size={15} strokeWidth={2.2} style={{ color: s.color }} className="flex-shrink-0" />
-            <span className="text-[1.0625rem] font-bold tabular-nums" style={s.value && s.key === 'overdue' ? { color: s.color } : undefined}>
+            <span className="text-[1.125rem] font-bold tabular-nums" style={s.value && s.key === 'overdue' ? { color: s.color } : undefined}>
               {s.value}
             </span>
             <span className={`truncate text-[0.8125rem] ${on ? 'font-bold text-text' : 'text-text-muted'}`}>{s.label}</span>
@@ -71,7 +72,7 @@ function Panel({ title, action, children }: { title: string; action?: React.Reac
   return (
     <section className="rounded-2xl border border-border bg-bg-card p-2" aria-label={title}>
       <div className="flex h-8 items-center justify-between px-2">
-        <h2 className="text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint">{title}</h2>
+        <h2 className="text-[0.875rem] font-semibold text-text-muted">{title}</h2>
         {action}
       </div>
       {children}
@@ -89,9 +90,9 @@ export function SpaceFilter({ tasks }: { tasks: Task[] }) {
   const box = useRef<HTMLDivElement>(null)
   const counts = openCountsByInitiative(tasks)
   const spaces = [
-    { value: null as number | null, name: 'All spaces', style: null, count: [...counts.values()].reduce((a, b) => a + b, 0) },
-    ...initiatives.map((i) => ({ value: i.id as number | null, name: i.name, style: getInitiativeStyle(i), count: counts.get(i.id) ?? 0 })),
-    { value: -1 as number | null, name: 'Others', style: null, count: counts.get(-1) ?? 0 },
+    { value: null as number | null, name: 'All spaces', style: null, space: null as (typeof initiatives)[number] | null, count: [...counts.values()].reduce((a, b) => a + b, 0) },
+    ...initiatives.map((i) => ({ value: i.id as number | null, name: i.name, style: getInitiativeStyle(i), space: i as typeof i | null, count: counts.get(i.id) ?? 0 })),
+    { value: -1 as number | null, name: 'Others', style: null, space: null, count: counts.get(-1) ?? 0 },
   ]
   const current = spaces.find((s) => s.value === filter) ?? spaces[0]
 
@@ -141,9 +142,7 @@ export function SpaceFilter({ tasks }: { tasks: Task[] }) {
                 }}
                 className={`pressable flex h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[0.875rem] ${current.value === s.value ? 'bg-accent-soft font-semibold' : 'hover:bg-bg-hover'}`}
               >
-                <span className="flex w-4 flex-shrink-0 items-center justify-center">
-                  {s.style && <s.style.Icon size={15} strokeWidth={2.1} style={{ color: s.style.color }} />}
-                </span>
+                {s.value === null ? <IconTile icon={ListFilter} size="xs" quiet /> : <SpaceIcon space={s.space} size="xs" />}
                 <span className="min-w-0 flex-1 truncate">{s.name}</span>
                 {s.count > 0 && <span className="text-[0.8125rem] text-text-faint">{s.count}</span>}
               </button>
@@ -183,7 +182,7 @@ export function TodaySide({ tasks, onOpenTask }: { tasks: Task[]; onOpenTask: (t
       at: t.created_at,
       title: t.description,
       where: spaceName(taskInitiativeId(t)),
-      icon: t.item_list?.emoji ?? <span className="h-3.5 w-3.5 rounded-full border-2 border-text-faint" />,
+      icon: <KindTile kind={t.list_id ? 'list' : 'todo'} size="xs" />,
       open: () => onOpenTask(t),
     })),
     ...notes.map((n) => ({
@@ -191,8 +190,8 @@ export function TodaySide({ tasks, onOpenTask }: { tasks: Task[]; onOpenTask: (t
       at: n.created_at,
       title: notePoints(n.summary)[0] ?? n.raw_text,
       where: spaceName(n.initiative_id),
-      icon: <FileText size={15} strokeWidth={2} className="text-text-muted" />,
-      open: () => navigate(`/notes?open=${n.id}`),
+      icon: <KindTile kind="note" size="xs" />,
+      open: () => navigate(`/note/${n.id}`),
     })),
   ]
     .sort((a, b) => b.at.localeCompare(a.at))
@@ -204,7 +203,7 @@ export function TodaySide({ tasks, onOpenTask }: { tasks: Task[]; onOpenTask: (t
         {recent.length === 0 && <p className="px-2 py-3 text-[0.875rem] text-text-muted">What you add shows up here.</p>}
         {recent.map((r) => (
           <button key={r.key} type="button" onClick={r.open} className="pressable flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-bg-hover">
-            <span className="mt-0.5 flex w-4 flex-shrink-0 items-center justify-center text-[0.875rem]">{r.icon}</span>
+            {r.icon}
             <span className="min-w-0 flex-1">
               <span className="line-clamp-2 text-[0.875rem] leading-snug">{r.title}</span>
               <span className="block truncate text-[0.75rem] text-text-faint">

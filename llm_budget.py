@@ -36,6 +36,7 @@ from groq import RateLimitError
 
 from llm_client import get_client
 import access
+import names_hidden
 import observability
 
 DAILY_TOKEN_LIMIT = 200_000
@@ -117,6 +118,9 @@ def chat(model: str, retries: int = 2, **kwargs):
     """chat.completions.create with budget bookkeeping. Raises RateLimitError
     (after marking the model blocked) when Groq refuses."""
     access.sending_to_ai()
+    hidden = names_hidden.Hidden()
+    if "messages" in kwargs:
+        kwargs["messages"] = hidden.messages(kwargs["messages"])
     client = get_client().with_options(max_retries=retries)
     feature = observability.current_feature() or _caller()
     started = time.time()
@@ -135,7 +139,7 @@ def chat(model: str, retries: int = 2, **kwargs):
             if daily and not retry_after:
                 s["used_today"] = DAILY_TOKEN_LIMIT
         raise
-    resp = raw.parse()
+    resp = hidden.answer(raw.parse())
     with _lock:
         s = _model_state(model)
         rem = raw.headers.get("x-ratelimit-remaining-tokens")

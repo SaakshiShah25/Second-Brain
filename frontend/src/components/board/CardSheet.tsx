@@ -4,7 +4,9 @@ import { useEditCard, useLogOnCard, useRemoveLog, type BoardCard } from '../../a
 import { useDocuments } from '../../api/documents'
 import { useUpdateTaskStatus } from '../../api/tasks'
 import { friendlyDate } from '../../lib/dates'
+import { useSeenOpen } from '../../lib/useSeenOpen'
 import Button from '../Button'
+import Celebrate from '../Celebrate'
 import DocThumb from '../documents/DocThumb'
 import DocumentSheet from '../documents/DocumentSheet'
 import UploadSheet from '../documents/UploadSheet'
@@ -22,7 +24,8 @@ export default function CardSheet({ card, space, onClose }: { card: BoardCard; s
   const setStatus = useUpdateTaskStatus()
   const [taskId, setTaskId] = useState<number | null>(null)
   const items = cardItems(card, space)
-  const open = items.filter((t) => t.status === 'open')
+  const kept = useSeenOpen(items.map((t) => ({ id: t.id, open: t.status === 'open' }))) // ticked while looking: they stay, with their green tick
+  const open = items.filter((t) => t.status === 'open' || kept.has(t.id))
   const task = items.find((t) => t.id === taskId)
   const logged = card.kind === 'habit' || card.kind === 'counter' || card.kind === 'tracker'
   return (
@@ -34,8 +37,9 @@ export default function CardSheet({ card, space, onClose }: { card: BoardCard; s
       {card.kind === 'documents' && <DocumentsPart space={space} />}
       {!logged && card.kind !== 'countdown' && card.kind !== 'documents' && (
         <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border">
+          <Celebrate items={open.map((t) => ({ id: t.id, done: t.status === 'done' }))} />
           {open.map((t) => (
-            <ItemRow key={t.id} task={t} compactDate swipe={false} onOpen={(x) => setTaskId(x.id)} onToggle={(x) => setStatus.mutate({ taskId: x.id, status: 'done', repeats: !!x.repeat })} />
+            <ItemRow key={t.id} task={t} compactDate swipe={false} onOpen={(x) => setTaskId(x.id)} onToggle={(x) => setStatus.mutate({ taskId: x.id, status: x.status === 'done' ? 'open' : 'done', repeats: !!x.repeat })} />
           ))}
           {open.length === 0 && <p className="px-4 py-6 text-center text-[0.9375rem] text-text-muted">Nothing here.</p>}
         </div>

@@ -1,5 +1,6 @@
 import { ApiError } from '../api/client'
 import { report } from './errorReporting'
+import { DROPPED, sayError } from './plainWords'
 import { upgradeShown } from './upgrade'
 
 // One place that turns any failure into what the person is told: what happened, what to do, and (for a fault on
@@ -36,7 +37,7 @@ export function describeError(err: unknown): FriendlyError | null {
     const clean = message.replace(/\s*\(reference [0-9A-F]+\)\.?/i, '.').replace(/\.\.$/, '.')
     const code = errorId ?? /reference ([0-9A-F]+)/i.exec(message)?.[1]
     if (status === 0)
-      return { title: 'No connection', message: clean, hint: 'Check your internet and try again. Nothing you typed was lost.', status }
+      return { title: 'No connection', message: clean, hint: 'Nothing you typed was lost.', status }
     if (status === 429)
       return { title: 'Slow down for a moment', message: clean, hint: 'This is a limit, not a fault. Wait a minute (or until tomorrow, for a daily limit) and try again.', status }
     if (status === 403)
@@ -45,8 +46,9 @@ export function describeError(err: unknown): FriendlyError | null {
       return { title: 'Something went wrong on our side', message: clean, hint: "We've been alerted. Try again in a minute; if it keeps happening, contact us with the reference code.", code, status }
     return { title: "That didn't work", message: clean, hint: 'Check what you entered and try again.', code, status }
   }
-  const message = err instanceof Error ? err.message : String(err)
-  return { title: 'Something went wrong', message: message || 'An unexpected problem came up.', hint: 'Try again; if it keeps happening, contact us.', status: -1 }
+  const message = sayError(err, 'The app ran into a problem of its own.')
+  if (message === DROPPED) return { title: 'No connection', message, hint: 'Nothing you typed was lost.', status: 0 }
+  return { title: "That didn't work", message, hint: 'Try again; if it keeps happening, contact us.', status: -1 }
 }
 
 let last = { key: '', at: 0 }
@@ -74,6 +76,6 @@ export function showError(err: unknown, quietMs = 8000) {
   last = { key, at: now }
   if (friendly.code) lastCode = { code: friendly.code, at: now }
   // A failure inside the app itself never reached the server, so it is reported (message and screen only).
-  if (friendly.status === -1) report(friendly.message, err instanceof Error ? err.stack : undefined)
+  if (friendly.status === -1) report(err instanceof Error ? err.message : String(err), err instanceof Error ? err.stack : undefined)
   listeners.forEach((l) => l(friendly))
 }

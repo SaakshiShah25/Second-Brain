@@ -34,6 +34,7 @@ verifies it against Supabase Auth - it is never client-supplied.
 """
 
 import os
+import re
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -110,6 +111,10 @@ _ENCRYPTED_TEXT_FIELDS = {
     "connection_log": ["said"],
     "google_grant": ["access_token", "refresh_token", "email"],
     "space_member": ["name", "email"],
+    "conversation": ["title"],
+    "name_alias": ["value"],
+    "my_context": ["about"],
+    "slack_grant": ["access_token", "team"],
 }
 _ENCRYPTED_JSON_FIELDS = {
     "interaction": ["sentiment", "topics", "extracted_facts", "decisions", "concerns"],
@@ -119,6 +124,7 @@ _ENCRYPTED_JSON_FIELDS = {
     "bundle": ["items"],
     "task": ["link"],
     "meeting": ["who", "card"],
+    "conversation": ["messages"],
 }
 
 
@@ -189,6 +195,7 @@ def _decrypt_row(table: str, row: Optional[dict]) -> Optional[dict]:
     PostgREST inlines joins as nested dicts on the same row."""
     if row is None:
         return row
+    _own_joins(row)
     for key in _ENCRYPTED_TEXT_FIELDS.get(table, []):
         if row.get(key) is not None:
             row[key] = crypto_utils.decrypt(row[key], find_key)
@@ -197,6 +204,21 @@ def _decrypt_row(table: str, row: Optional[dict]) -> Optional[dict]:
             row[key] = crypto_utils.decrypt_json(row[key], find_key)
     if isinstance(row.get("interaction"), dict):
         _decrypt_row("interaction", row["interaction"])
+    return row
+
+
+def _own_joins(row: dict) -> dict:
+    """A row comes with its note, space and list (PostgREST follows the number in the row). Whose those are was checked when the number was
+    saved; it is checked here again, because this is where another person's words would come out."""
+    def own(part: dict) -> None:
+        for name in ("interaction", "initiative", "item_list"):
+            if isinstance(other := part.get(name), dict):
+                if other.pop("user_id", row["user_id"]) != row["user_id"]:
+                    part[name] = None
+                else:
+                    own(other)
+    if row.get("user_id"):
+        own(row)
     return row
 
 
@@ -295,6 +317,26 @@ def _part_closed(user_id: str) -> set:
     return {r["id"] for r in rows if message(r) in closed}
 
 
+def get_saved_from(user_id: str, note_ids) -> dict:
+    """{note id: every line saved from the same message}: the notes that point at it, and the to-dos of all of them. What is in the
+    search index only once is worked out from this (search_index.py)."""
+    if not note_ids:
+        return {}
+    said: dict = {i: [] for i in note_ids}
+    first = {i: i for i in note_ids}
+    if source_links_supported():
+        query = lambda: _db().table("interaction").select("id, source_id, summary, decisions, concerns").eq("user_id", user_id)      # noqa: E731
+        ids = sorted(said)
+        for r in _decrypt_rows("interaction", [r for n in range(0, len(ids), 150) for r in query().in_("source_id", ids[n:n + 150]).execute().data]):
+            first[r["id"]] = r["source_id"]
+            said[r["source_id"]] += [r.get("summary") or "", *(r.get("decisions") or []), *(r.get("concerns") or [])]
+    ids = sorted(first)
+    tasks = lambda: _db().table("task").select("id, interaction_id, description, detail").eq("user_id", user_id)      # noqa: E731
+    for r in _decrypt_rows("task", [r for n in range(0, len(ids), 150) for r in tasks().in_("interaction_id", ids[n:n + 150]).execute().data]):
+        said[first[r["interaction_id"]]] += [r.get("description") or "", r.get("detail") or ""]
+    return said
+
+
 def _own_part(user_id: str, notes: list) -> list:
     closed = _part_closed(user_id) if notes else ()
     for n in notes:
@@ -338,7 +380,7 @@ def get_all_interactions_with_context(user_id: str, ids=None):
     the Notes page's data source. Ordered newest-first. With `ids`, only
     those notes, in no particular order."""
     def query():
-        return _db().table("interaction").select("*, initiative(id, name, color)").eq("user_id", user_id)
+        return _db().table("interaction").select("*, initiative(id, name, color, user_id)").eq("user_id", user_id)
     rows = _every(lambda: query().order("date", desc=True, nullsfirst=False)) if ids is None else _by_ids(query, ids)
     return _own_part(user_id, _decrypt_rows("interaction", rows))
 
@@ -452,7 +494,7 @@ def get_all_tasks_with_context(user_id: str, status: str = None, ids=None):
     """
     def query():
         q = (_db().table("task")
-             .select("*, interaction(id, date, summary, initiative(id, name)), item_list(id, name, emoji)")
+             .select("*, interaction(id, date, summary, user_id, initiative(id, name, user_id)), item_list(id, name, emoji, user_id)")
              .eq("user_id", user_id))
         return q.eq("status", status) if status else q
     rows = _every(lambda: query().order("due_date", nullsfirst=False)) if ids is None else _by_ids(query, ids)
@@ -468,6 +510,14 @@ def update_task_fields(user_id: str, task_id: int, **fields):
     null clears one). Only the keys passed are touched."""
     if fields:
         _db().table("task").update(_encrypt_fields("task", fields, user_id)).eq("id", task_id).eq("user_id", user_id).execute()
+
+
+_order_seen = {"ok": False, "asked": 0.0}
+
+
+def todo_order_supported() -> bool:
+    """scripts/migration_68_todo_order.sql has run."""
+    return _supported(_order_seen, "task", "sort_order")
 
 
 def set_tasks_initiative(user_id: str, interaction_id: int, initiative_id) -> None:
@@ -1029,8 +1079,9 @@ def get_plan_grant(email: str) -> Optional[dict]:
     return rows[0] if rows else None
 
 
-def set_plan_grant(email: str, until: Optional[str], note: str, granted_by: str) -> None:
-    _db().table("plan_grant").upsert({"email": email.lower(), "until": until, "note": note, "granted_by": granted_by}, on_conflict="email").execute()
+def set_plan_grant(email: str, until: Optional[str], note: str, granted_by: str, plan: str = "tester") -> None:
+    which = {"plan": plan} if next_version_supported() else {}
+    _db().table("plan_grant").upsert({"email": email.lower(), "until": until, "note": note, "granted_by": granted_by, **which}, on_conflict="email").execute()
 
 
 def delete_plan_grant(grant_id: int) -> None:
@@ -1330,6 +1381,11 @@ def delete_search_chunks(user_id: str, kind: str, entity_ids: list) -> None:
             .in_("entity_id", list(entity_ids)).execute()
 
 
+def has_search_chunks(user_id: str) -> bool:
+    """Whether anything is saved that a question could be answered from."""
+    return bool(_db().table("search_chunk").select("id").eq("user_id", user_id).limit(1).execute().data)
+
+
 def get_search_chunk_keys(user_id: str) -> list:
     return _every(lambda: _db().table("search_chunk").select("kind, entity_id").eq("user_id", user_id))
 
@@ -1351,7 +1407,7 @@ def get_search_chunks(user_id: str, kinds=None, initiative_id=None,
         if date_to:
             q = q.lte("item_date", date_to)
         if person_id is not None:
-            q = q.contains("person_ids", [person_id])
+            q = q.contains("person_ids", [str(person_id)])       # the client joins these as text: a number fails
         return q
     rows = _decrypt_rows("search_chunk", _every(query))
     for r in rows:
@@ -1361,7 +1417,7 @@ def get_search_chunks(user_id: str, kinds=None, initiative_id=None,
         closed = _part_closed(user_id)
         for r in rows:
             if r["kind"] == "note" and r["entity_id"] in closed:
-                r["text"] = "\n".join(x for x in (r.get("text") or "").split("\nWhat was said: ")[0].split("\n") if not x.startswith("People: "))
+                r["text"] = "\n".join(x for x in re.split(r"\n(?:What was said|Also said): ", r.get("text") or "")[0].split("\n") if not x.startswith("People: "))
                 r["person_ids"] = []
     return rows
 
@@ -1783,6 +1839,16 @@ def count_interactions(user_id: str) -> int:
     return resp.count or 0
 
 
+def count_done_tasks(user_id: str) -> int:
+    resp = _db().table("task").select("id", count="exact").eq("user_id", user_id).eq("status", "done").limit(1).execute()
+    return resp.count or 0
+
+
+def get_first_note_time(user_id: str) -> Optional[str]:
+    rows = _db().table("interaction").select("created_at").eq("user_id", user_id).order("created_at").limit(1).execute().data
+    return rows[0]["created_at"] if rows else None
+
+
 def get_feedback(since_iso: str, include_snoozes: bool = False) -> list:
     """Every rating and reported problem since `since_iso`, newest first (snoozes - "Not now" taps - are bookkeeping, not
     feedback, unless `include_snoozes`: the admin page counts them)."""
@@ -2172,7 +2238,7 @@ def email_reminders_supported() -> bool:
 
 def get_tasks_to_email() -> list:
     """Everybody's open to-dos whose reminder also goes out by email. Read by the reminder job every minute."""
-    return _decrypt_rows("task", _every(lambda: _db().table("task").select("*, item_list(name, emoji)").eq("remind_email", True).eq("status", "open")))
+    return _decrypt_rows("task", _every(lambda: _db().table("task").select("*, item_list(name, emoji, user_id)").eq("remind_email", True).eq("status", "open")))
 
 
 def _swap(query, column: str, was):
@@ -2221,3 +2287,98 @@ def get_confirmed_email(user_id: str) -> str:
     """The account's address, or '' when nobody has shown it is theirs."""
     user = _db().auth.admin.get_user_by_id(user_id).user
     return (user.email or "") if getattr(user, "email_confirmed_at", None) else ""
+
+
+# ---------- Saved chats (schema.sql section 67, api/routers/conversations.py) ----------
+
+_next_seen = {"ok": False, "asked": 0.0}
+
+
+def next_version_supported() -> bool:
+    """scripts/migration_67_next_version.sql has run: saved chats, stand-in names, my own context, plan interest, Slack."""
+    return _supported(_next_seen, "slack_grant", "user_id")
+
+
+def get_conversations(user_id: str) -> list:
+    """Every chat without its messages, newest first."""
+    rows = _db().table("conversation").select("id, title, message_count, space_id, version, updated_at").eq("user_id", user_id).order("updated_at", desc=True).limit(500).execute().data
+    return _decrypt_rows("conversation", rows)
+
+
+def get_conversation(user_id: str, conversation_id: str) -> Optional[dict]:
+    rows = _db().table("conversation").select("*").eq("user_id", user_id).eq("id", conversation_id).execute().data
+    return _decrypt_row("conversation", rows[0]) if rows else None
+
+
+def add_conversation(user_id: str, conversation_id: str, **fields) -> bool:
+    """False when that id is taken already."""
+    row = _encrypt_fields("conversation", {"id": conversation_id, "user_id": user_id, "version": 1, "updated_at": datetime.now(timezone.utc).isoformat(), **fields})
+    return bool(_db().table("conversation").upsert(row, on_conflict="id", ignore_duplicates=True).execute().data)
+
+
+def save_conversation(user_id: str, conversation_id: str, version: int, **fields) -> bool:
+    """Only if it is still the version that was read."""
+    row = _encrypt_fields("conversation", {"version": version + 1, "updated_at": datetime.now(timezone.utc).isoformat(), **fields}, user_id)
+    return bool(_db().table("conversation").update(row).eq("user_id", user_id).eq("id", conversation_id).eq("version", version).execute().data)
+
+
+def delete_conversation(user_id: str, conversation_id: str) -> None:
+    _db().table("conversation").delete().eq("user_id", user_id).eq("id", conversation_id).execute()
+
+
+# ---------- Stand-ins for names (names_hidden.py, schema.sql section 67) ----------
+
+def hides_names(user_id: str) -> bool:
+    rows = _db().table("user_preference").select("*").eq("user_id", user_id).execute().data
+    return not rows or rows[0].get("hide_names") is not False
+
+
+def get_name_aliases(user_id: str) -> list:
+    return _decrypt_rows("name_alias", _db().table("name_alias").select("alias, kind, value").eq("user_id", user_id).execute().data)
+
+
+def add_name_aliases(user_id: str, rows: list) -> None:
+    """A stand-in that is taken already stays as it is."""
+    _db().table("name_alias").upsert([_encrypt_fields("name_alias", {**r, "user_id": user_id}) for r in rows], on_conflict="user_id,alias", ignore_duplicates=True).execute()
+
+
+def delete_name_aliases(user_id: str, aliases: list) -> None:
+    _db().table("name_alias").delete().eq("user_id", user_id).in_("alias", aliases).execute()
+
+
+# ---------- My context, plan requests and Slack (schema.sql section 67) ----------
+
+def get_my_context(user_id: str) -> dict:
+    rows = _db().table("my_context").select("about, parts").eq("user_id", user_id).execute().data
+    return _decrypt_rows("my_context", rows)[0] if rows else {}
+
+
+def save_my_context(user_id: str, **fields) -> None:
+    fields["updated_at"] = datetime.now(timezone.utc).isoformat()
+    _db().table("my_context").upsert(_encrypt_fields("my_context", {"user_id": user_id, **fields}), on_conflict="user_id").execute()
+
+
+def get_plan_interest(user_id: str) -> Optional[str]:
+    rows = _db().table("plan_interest").select("plan").eq("user_id", user_id).execute().data
+    return rows[0]["plan"] if rows else None
+
+
+def get_all_plan_interest() -> list:
+    return _db().table("plan_interest").select("email, plan, created_at").order("created_at", desc=True).execute().data
+
+
+def save_plan_interest(user_id: str, email: str, plan: str) -> None:
+    _db().table("plan_interest").upsert({"user_id": user_id, "email": email, "plan": plan}, on_conflict="user_id").execute()
+
+
+def get_slack_grant(user_id: str) -> Optional[dict]:
+    rows = _db().table("slack_grant").select("*").eq("user_id", user_id).execute().data
+    return _decrypt_rows("slack_grant", rows)[0] if rows else None
+
+
+def save_slack_grant(user_id: str, **fields) -> None:
+    _db().table("slack_grant").upsert(_encrypt_fields("slack_grant", {"user_id": user_id, **fields}), on_conflict="user_id").execute()
+
+
+def delete_slack_grant(user_id: str) -> None:
+    _db().table("slack_grant").delete().eq("user_id", user_id).execute()

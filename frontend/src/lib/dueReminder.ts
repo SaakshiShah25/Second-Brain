@@ -1,5 +1,5 @@
 import type { Task } from '../api/types'
-import { isoLocal, shortDate, timeLabel } from './dates'
+import { isoLocal, shortDate, timeLabel } from './dates.ts'
 
 // One simple model for "when is it due" and "when should I be reminded" (the Google Calendar way):
 //   Due       a date, and optionally a time (no time = all day)
@@ -60,6 +60,18 @@ export function bellLabel(task: Task): string {
   return moment ? `Reminds you ${momentLabel(moment)}` : 'Reminder set'
 }
 
+/** The reminder in a few words, to stand beside the due date. null: none is coming. '': it rings at the due time (or keeps nudging), so there
+ *  is nothing to add. "4:30 PM" on the due day itself, else "Mon 4 Jan, 9:00 AM". */
+export function reminderShort(task: Reminding, now = Date.now()): string | null {
+  if (!reminderComing(task, now)) return null
+  if (!task.remind_on && /^hours:\d+$/.test(task.repeat ?? '')) return ''
+  const moment = reminderMoment(task)
+  if (!moment) return 'the evening before' // a yearly date with no time
+  const time = timeLabel(`${moment.getHours()}:${moment.getMinutes()}`)
+  if (isoLocal(moment) !== task.due_date) return momentLabel(moment)
+  return task.due_time && at(task.due_date, task.due_time.slice(0, 5)).getTime() === moment.getTime() ? '' : time
+}
+
 /** "Fri 14 Nov, 3:30 PM" - the day and time of a moment. */
 export function momentLabel(d: Date): string {
   const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
@@ -80,4 +92,27 @@ export const todayIso = () => isoLocal(new Date())
 export function shiftDays(iso: string, days: number): string {
   const [y, m, d] = iso.split('-').map(Number)
   return isoLocal(new Date(y, m - 1, d + days))
+}
+
+export interface DueChange {
+  due_date: string | null
+  due_time: string | null
+  remind_before?: null
+  remind_on?: null
+  remind_time?: null
+}
+
+/** Moving when a to-do is due can leave its reminder after the new moment, or with nothing to count from: it is then cleared, and `note` says so. */
+export function dueChange(task: Task, next: { due_date: string | null; due_time: string | null }): { fields: DueChange; note: string } {
+  const before = task.remind_before != null && !!task.due_date
+  if (!next.due_date) {
+    // "Before the due time" has nothing to count from without a date; a reminder on its own day and time still stands.
+    return before ? { fields: { ...next, remind_before: null }, note: 'The "before it is due" reminder was removed with the due date.' } : { fields: next, note: '' }
+  }
+  if (task.remind_on && !before) {
+    const moment = reminderMoment({ ...task, remind_before: null })
+    if (moment && moment.getTime() >= at(next.due_date, next.due_time ?? '23:59').getTime())
+      return { fields: { ...next, remind_before: null, remind_on: null, remind_time: null }, note: 'The reminder was removed because it would now come after the due date.' }
+  }
+  return { fields: next, note: '' }
 }
