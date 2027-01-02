@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Mic, Plus } from 'lucide-react'
+import { useTasks } from '../api/tasks'
 import type { Initiative, Interaction } from '../api/types'
 import { shortDate } from '../lib/dates'
 import { getInitiativeStyle } from '../lib/initiativeStyle'
@@ -8,22 +9,30 @@ import { noteSections } from '../lib/noteSections'
 import { noteHead } from '../lib/noteText'
 import ExportInitiativeButton from './ExportInitiativeButton'
 
+/** One note in a list: a space's notes and a person's look the same, and both open the note's own page. */
+export function NoteRow({ title, preview, date, by, onOpen }: { title: string; preview?: string; date: string | null; by?: string | null; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} className="pressable block w-full min-w-0 px-4 py-3 text-left lg:hover:bg-bg-elevated">
+      <span className="flex items-baseline gap-3">
+        <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium">{title}</span>
+        <span className="flex-shrink-0 text-[0.75rem] text-text-faint">{shortDate(date)}</span>
+      </span>
+      {preview && <span className="mt-0.5 line-clamp-2 text-[0.875rem] leading-snug text-text-muted">{preview}</span>}
+      {by && <span className="mt-0.5 block text-[0.75rem] text-text-faint">by {by}</span>}
+    </button>
+  )
+}
+
 export function NoteRows({ notes }: { notes: Interaction[] }) {
   const navigate = useNavigate()
+  const { data } = useTasks('all')
   return (
     <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
       {notes.map((n) => {
-        const { title, preview } = noteHead(n)
+        const { title, preview } = noteHead(n, data?.tasks.filter((t) => t.interaction_id === n.id))
         return (
           <li key={n.id}>
-            <button type="button" onClick={() => navigate(`/note/${n.id}`)} className="pressable block w-full px-4 py-3 text-left lg:hover:bg-bg-elevated">
-              <span className="flex items-baseline gap-3">
-                <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-medium">{title}</span>
-                <span className="flex-shrink-0 text-[0.75rem] text-text-faint">{shortDate(n.date)}</span>
-              </span>
-              {preview && <span className="mt-0.5 line-clamp-2 text-[0.875rem] leading-snug text-text-muted">{preview}</span>}
-              {n.added_by_name && <span className="mt-0.5 block text-[0.75rem] text-text-faint">by {n.added_by_name}</span>}
-            </button>
+            <NoteRow title={title} preview={preview} date={n.date} by={n.added_by_name} onOpen={() => navigate(`/note/${n.id}`)} />
           </li>
         )
       })}

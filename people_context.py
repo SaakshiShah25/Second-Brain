@@ -30,6 +30,7 @@ import re
 from datetime import date, timedelta
 from typing import Optional
 
+import access
 import date_utils
 import db
 import fact_rules
@@ -301,15 +302,22 @@ def _notes(user_id: str, question: str, profile: dict, wanted: set, cap: int, ra
     return out
 
 
-def recent_notes(user_id: str, profile: dict, cap: int = 3, as_written: bool = False, gist: bool = False) -> list:
+def who_is_where(user_id: str) -> tuple:
+    """(everybody by id, who is in which note): what recent_notes needs besides the profile. Apart, so that it can be read at the same time."""
+    with access.Pool(max_workers=2) as pool:
+        everyone, links = pool.submit(db.get_people, user_id), pool.submit(db.get_note_links, user_id)
+    all_links: dict = {}
+    for note_id, who in links.result():
+        all_links.setdefault(note_id, set()).add(who)
+    return {p["id"]: p for p in everyone.result()}, all_links
+
+
+def recent_notes(user_id: str, profile: dict, cap: int = 3, as_written: bool = False, gist: bool = False, where: Optional[tuple] = None) -> list:
     """The person's newest notes, newest first, as the lines that are about them - what "last conversation" and the
     before-you-meet brief read (people_brief.py). Not ranked by any question: recency is the point. `as_written`: the
     note is being shown, not answered from, so nothing is left out of it. `gist`: its summary, plus
     only those of the person's own sentences that say something more (said_once)."""
-    known = {p["id"]: p for p in db.get_people(user_id)}
-    all_links: dict = {}
-    for note_id, who in db.get_note_links(user_id):
-        all_links.setdefault(note_id, set()).add(who)
+    known, all_links = where or who_is_where(user_id)
     return _notes(user_id, "", profile, set(), cap, False, all_links, known, as_written, gist)
 
 

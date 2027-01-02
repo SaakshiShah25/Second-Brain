@@ -33,7 +33,7 @@ export default function SpacePrivacySheet({ space, onClose }: { space: Initiativ
         {value === 'private' ? (
           <>
             It is still saved on our server, encrypted, so you have it on every device.
-            {now === 'smart' && ' What AI read before stays read; from now on it gets nothing.'} On Home, start with “@{space.name}” or pick the space first: otherwise AI reads the message to work out where it goes.
+            {now === 'smart' && ' What AI read before stays read; from now on it gets nothing.'} On Home, start with “@{space.name}” or pick the space first: otherwise AI reads the message to work out where it goes. To keep something off our server too, make a space “Only on this phone” at the foot of Spaces.
           </>
         ) : now === 'private' ? (
           'Everything in it will be read by AI again: to search by meaning, to answer you, and to remember people.'

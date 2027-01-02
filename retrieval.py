@@ -98,7 +98,7 @@ the person you're actually talking to right now."""
 
     for profile in about_people or []:
         blocks = f"--- Person ---\n{_format_person_block(profile)}\n\n{blocks}"
-    user_content = f"<records>\n{blocks}\n</records>\n\nUser's question: {user_query}"
+    user_content = text_utils.inside("records", blocks) + f"\n\nUser's question: {user_query}"
 
     response = llm_chain.complete(
         "answer", llm_chain.ANSWER,

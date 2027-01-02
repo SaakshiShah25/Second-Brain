@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { Check, Pencil, Search, Smartphone, X } from 'lucide-react'
 import Button from '../components/Button'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -11,6 +11,7 @@ import { showNotice } from '../lib/errorDialog'
 import { notesOf, todosOf, type PhoneItem, type PhoneSpace } from '../lib/phoneRules'
 import { addPhoneItem, deletePhoneItem, deletePhoneSpace, editPhoneItem, renamePhoneSpace, usePhoneSpaces } from '../lib/phoneSpaces'
 import { matchesAll, tokens } from '../lib/search'
+import { useAsked } from '../lib/useAsked'
 
 const failed = () => showNotice('That wasn’t kept', 'It couldn’t be written on this phone.', 'Check that the phone has free space, then try again.')
 
@@ -18,7 +19,7 @@ const failed = () => showNotice('That wasn’t kept', 'It couldn’t be written 
 export default function PhoneSpacePage() {
   const { id } = useParams()
   const { spaces, status } = usePhoneSpaces()
-  const [params, setParams] = useSearchParams()
+  const [openId, setOpenId] = useAsked()
   const navigate = useNavigate()
   const [kind, setKind] = useState<'todo' | 'note'>('todo')
   const [text, setText] = useState('')
@@ -38,8 +39,8 @@ export default function PhoneSpacePage() {
   const shown = (i: PhoneItem) => !words.length || matchesAll(words, [i.text])
   const todos = todosOf(space).filter(shown)
   const notes = notesOf(space).filter(shown)
-  const opened = space.items.find((i) => i.id === params.get('open'))
-  const open = (item: PhoneItem | null) => setParams(item ? { open: item.id } : {}, { replace: true })
+  const opened = space.items.find((i) => i.id === openId)
+  const open = (item: PhoneItem | null) => setOpenId(item?.id ?? null)
 
   async function add(e: FormEvent) {
     e.preventDefault()

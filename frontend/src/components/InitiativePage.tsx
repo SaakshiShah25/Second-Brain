@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { ChevronLeft, Ellipsis, Lock, LockOpen, Pencil, SlidersHorizontal, Trash2, UserPlus, UsersRound } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Ellipsis, Lock, LockOpen, Pencil, SlidersHorizontal, Trash2, UserPlus, UsersRound } from 'lucide-react'
 import { useUpdateInitiative } from '../api/initiatives'
 import { useSharing } from '../api/sharing'
 import type { Initiative, Interaction, ItemList as ListLabel, Task } from '../api/types'
-import { takeSpaceSection } from '../lib/useOpenSpace'
+import { spacePath, type SpacePart } from '../lib/initiativeFilter'
+import { useNameHere } from '../lib/useTrail'
 import BoardView from './board/BoardView'
 import Button from './Button'
 import DeleteSpaceDialog from './DeleteSpaceDialog'
@@ -16,50 +18,57 @@ import ShareSheet from './sharing/ShareSheet'
 import SpaceNotes from './SpaceNotes'
 import SpacePrivacySheet from './SpacePrivacy'
 import { SpaceIcon } from './IconTile'
+import TodayIs from './TodayIs'
+import TopBar from './TopBar'
 
-type Part = 'notes' | 'todos' | 'lists' | 'links'
-const PART: Record<Part, string> = { todos: 'To-dos', notes: 'Notes', lists: 'Lists', links: 'Links' }
+const PART: Record<SpacePart, string> = { todos: 'To-dos', notes: 'Notes', lists: 'Lists', links: 'Links' }
 
 interface Props {
   initiative: Initiative | null // null = Others
   notes: Interaction[]
   items?: Task[]
   labels?: ListLabel[] // lists made for this space, shown even while empty
-  onCollapse: () => void
+  part: SpacePart | null // which of its parts is open; null = its own page
+  at?: number // the one thing in that part to show
 }
 
 // One space is one page: its name on one line and its cards. Tapping a card opens all of that kind (every to-do, every note) in the
 // same place, with a way back. Everything about the space itself is under "More".
-export function InitiativeView({ initiative, notes, items = [], labels = [], onCollapse }: Props) {
-  // A receipt or a search result can ask for a part (lib/useOpenSpace); otherwise a space opens on its page.
-  const [part, setPart] = useState<Part | null>(() => {
-    const asked = takeSpaceSection()
-    return asked && asked in PART ? (asked as Part) : null
-  })
+export function InitiativeView({ initiative, notes, items = [], labels = [], part, at }: Props) {
+  const navigate = useNavigate()
   const [arranging, setArranging] = useState(false)
   const [sheet, setSheet] = useState<'more' | 'rename' | 'share' | 'privacy' | 'delete' | null>(null)
   const { data: sharing } = useSharing()
   const members = (initiative && sharing?.spaces[initiative.id]) || []
   const spaceName = initiative?.name ?? 'Others'
   const isPrivate = initiative?.privacy === 'private'
-  const go = (p: Part | null) => {
-    setPart(p)
+  const here = initiative?.id ?? -1
+  useNameHere(part ? `${spaceName}: ${PART[part]}` : spaceName)
+  const go = (p: SpacePart) => {
     setArranging(false)
-    document.getElementById('app-scroll')?.scrollTo({ top: 0 })
+    navigate(spacePath(here, p))
   }
 
   return (
     <div>
-      <header className="mb-2 flex h-10 items-center gap-1">
-        <button type="button" onClick={part ? () => go(null) : onCollapse} aria-label={part ? `Back to ${spaceName}` : 'All spaces'} className={`pressable -ml-2 flex h-10 w-9 flex-shrink-0 items-center justify-center text-text-muted ${part ? '' : 'lg:hidden'}`}>
-          <ChevronLeft size={22} strokeWidth={2} />
-        </button>
-        <SpaceIcon space={initiative} size="xs" className="mr-1.5" />
-        <h1 className="min-w-0 truncate text-[1.125rem] font-semibold">
-          {part && <span className="font-medium text-text-muted">{spaceName} / </span>}
-          {part ? PART[part] : spaceName}
-        </h1>
-        {isPrivate && <Lock size={15} strokeWidth={2.3} aria-label="Private: no AI reads this space" className="ml-1.5 flex-shrink-0 text-text-muted" />}
+      <TopBar backTo={part ? spacePath(here) : '/notes'} backLabel={part ? spaceName : 'All spaces'} title={part ? `${spaceName} / ${PART[part]}` : spaceName} />
+      <header className="mb-3 flex min-h-11 items-center gap-1">
+        <SpaceIcon space={initiative} size="sm" className="mr-1.5" />
+        <div className="min-w-0">
+          <div className="flex items-center">
+            <h1 className="min-w-0 truncate text-[1.125rem] leading-snug font-semibold">
+              {part && (
+                <button type="button" onClick={() => navigate(spacePath(here))} className="pressable font-medium text-text-muted">
+                  {spaceName}
+                </button>
+              )}
+              {part && <span className="font-medium text-text-muted"> / </span>}
+              {part ? PART[part] : spaceName}
+            </h1>
+            {isPrivate && <Lock size={15} strokeWidth={2.3} aria-label="Private: no AI reads this space" className="ml-1.5 flex-shrink-0 text-text-muted" />}
+          </div>
+          <TodayIs className="block truncate text-[0.8125rem] leading-snug text-text-muted" />
+        </div>
         <span className="flex-1" />
         {members.length > 0 && (
           <button type="button" onClick={() => setSheet('share')} aria-label={`Shared with ${members.map((m) => m.name).join(', ')}`} className="pressable flex h-10 items-center gap-1 rounded-full px-2 text-[0.8125rem] font-medium text-text-muted">
@@ -73,8 +82,8 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
 
       {part === null && <BoardView space={{ spaceId: initiative?.id ?? 0, spaceName, notes, items, lists: labels }} arranging={arranging} onArranging={setArranging} onPart={go} />}
       {part === 'notes' && <SpaceNotes initiative={initiative} notes={notes} />}
-      {(part === 'todos' || part === 'lists') && <InitiativeThings key={part} only={part} items={items} labels={labels} spaceId={initiative?.id ?? null} spaceName={spaceName} />}
-      {part === 'links' && <LinksView spaceId={initiative?.id ?? 0} />}
+      {(part === 'todos' || part === 'lists') && <InitiativeThings key={`${part}${at ?? ''}`} at={at} only={part} items={items} labels={labels} spaceId={initiative?.id ?? null} spaceName={spaceName} />}
+      {part === 'links' && <LinksView key={at} at={at} spaceId={initiative?.id ?? 0} />}
 
       {sheet === 'more' && (
         <Sheet onClose={() => setSheet(null)} title={spaceName}>
@@ -84,7 +93,7 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
               icon={SlidersHorizontal}
               label="Arrange this page"
               onClick={() => {
-                setPart(null)
+                if (part) navigate(spacePath(here))
                 setArranging(true)
                 setSheet(null)
               }}

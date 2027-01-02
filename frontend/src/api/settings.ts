@@ -55,7 +55,12 @@ export function useDeleteAccount() {
   })
 }
 
-/** The morning email, and the time zone emails go by. */
+/** Today's brief, now, to the person's own address. */
+export function useSendBrief() {
+  return useMutation({ meta: { handlesOwnErrors: true }, mutationFn: () => api.post('/api/settings/email/test') })
+}
+
+/** The daily brief by email, and the time zone emails go by. */
 export function useEmailChoice() {
   const queryClient = useQueryClient()
   return useMutation({

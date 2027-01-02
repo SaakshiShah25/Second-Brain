@@ -1,6 +1,7 @@
 """People: who a note involves (people.py), how it is saved, answered and tidied up. db.py runs for real against an
 in-memory database (fake_supabase.py); only the AI models and the embedding service are pretend."""
 import json
+import time
 
 import pytest
 from cryptography.fernet import Fernet
@@ -851,7 +852,7 @@ def _writer(monkeypatch, written):
         seen["prompt"] = messages[-1]["content"]
         return _Reply(json.dumps(written))
 
-    monkeypatch.setattr(people_brief.llm_chain, "complete", complete)
+    monkeypatch.setattr(people_brief.llm_chain, "quickest", complete)
     people_brief._cache.clear()
     return seen
 
@@ -878,6 +879,31 @@ def test_asking_again_for_an_unchanged_brief_costs_nothing(world, monkeypatch):
     assert seen["calls"] == 1 and charged == [1] and not first["cached"] and second["cached"]
     assert people_brief.brief(U, pid, date(2026, 12, 28), before_model=lambda: charged.append(1))   # a new day reads the dates again
     assert seen["calls"] == 2
+
+
+def test_a_busy_model_is_not_waited_for(monkeypatch):
+    chain = people_brief.llm_chain
+    asked = []
+
+    def call(rung, _messages, **_k):
+        asked.append(rung.model)
+        if rung.model == "slow":
+            time.sleep(0.6)
+        if rung.model == "broken":
+            raise chain.LLMUnavailable("x")
+        return rung.model
+
+    monkeypatch.setattr(chain, "call", call)
+    monkeypatch.setattr(chain, "available", lambda r: r.model != "used up")
+    rungs = {m: chain.Rung("groq", m, 1) for m in ("slow", "used up", "quick", "broken")}
+    began = time.monotonic()
+    assert chain.quickest("t", [rungs["slow"], rungs["used up"], rungs["quick"]], [], head_start=0.1) == "quick" and time.monotonic() - began < 0.5
+    asked.clear()
+    assert chain.quickest("t", [rungs["quick"], rungs["slow"]], [], head_start=0.3) == "quick" and asked == ["quick"]      # one that answers is the only one asked
+    assert chain.quickest("t", [rungs["broken"], rungs["quick"]], [], head_start=9) == "quick"                             # a failure is not waited out
+    assert chain.quickest("t", [rungs["slow"]], [], head_start=0.1) == "slow"                                             # the last one gets its time
+    with pytest.raises(chain.LLMUnavailable):
+        chain.quickest("t", [rungs["used up"], rungs["broken"]], [], head_start=0.1)
 
 
 def test_nobody_slow_is_asked_for_a_recap():

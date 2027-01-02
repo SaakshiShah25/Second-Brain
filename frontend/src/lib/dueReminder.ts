@@ -60,6 +60,18 @@ export function bellLabel(task: Task): string {
   return moment ? `Reminds you ${momentLabel(moment)}` : 'Reminder set'
 }
 
+/** The reminder in a few words, to stand beside the due date. null: none is coming. '': it rings at the due time (or keeps nudging), so there
+ *  is nothing to add. "4:30 PM" on the due day itself, else "Mon 4 Jan, 9:00 AM". */
+export function reminderShort(task: Reminding, now = Date.now()): string | null {
+  if (!reminderComing(task, now)) return null
+  if (!task.remind_on && /^hours:\d+$/.test(task.repeat ?? '')) return ''
+  const moment = reminderMoment(task)
+  if (!moment) return 'the evening before' // a yearly date with no time
+  const time = timeLabel(`${moment.getHours()}:${moment.getMinutes()}`)
+  if (isoLocal(moment) !== task.due_date) return momentLabel(moment)
+  return task.due_time && at(task.due_date, task.due_time.slice(0, 5)).getTime() === moment.getTime() ? '' : time
+}
+
 /** "Fri 14 Nov, 3:30 PM" - the day and time of a moment. */
 export function momentLabel(d: Date): string {
   const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })

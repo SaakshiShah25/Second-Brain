@@ -31,7 +31,7 @@ export default function InitiativeBar({ counts, search, hideChips = false, scope
 
   // A deleted initiative can't stay selected.
   useEffect(() => {
-    if (typeof filter === 'number' && filter > 0 && initiatives && !initiatives.some((i) => i.id === filter)) setFilter(null)
+    if (typeof filter === 'number' && filter > 0 && initiatives && !initiatives.some((i) => i.id === filter)) setFilter(null, { replace: true })
   }, [initiatives, filter, setFilter])
 
   // Whichever space is chosen (from the list or a chip) is scrolled to the middle of the row, so it never hides off-screen.

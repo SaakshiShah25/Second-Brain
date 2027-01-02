@@ -73,6 +73,8 @@ def update_note(interaction_id: int, body: InteractionUpdate, user_id: str = Dep
     # - like initiative_id, to uncategorize a note back to "Uncategorized"
     # - is distinguishable from a field the client simply didn't include.
     fields = body.model_dump(exclude_unset=True, exclude={"draft", "was"})
+    if fields.get("initiative_id") is not None and not db.get_initiative(user_id, fields["initiative_id"]):
+        raise HTTPException(status_code=404, detail="That space no longer exists.")
     if fields.get("raw_text"):
         fields["embedding"] = None   # a vector of the OLD text (notes saved before the search index was the only one)
     if body.draft:

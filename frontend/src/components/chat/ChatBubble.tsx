@@ -1,12 +1,12 @@
 import { useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import Answer from '../Answer'
 import { useNavigate } from 'react-router-dom'
-import { Check, Flag } from 'lucide-react'
-import { useTasks, useUpdateTaskStatus } from '../../api/tasks'
+import { Flag } from 'lucide-react'
+import { useTasks } from '../../api/tasks'
 import type { AnswerSource, CaptureSavedResult, ChatMessage } from '../../api/types'
 import { friendlyDate } from '../../lib/dates'
 import CopyButton from '../CopyButton'
+import Tick from '../Tick'
 import DocumentPicks from '../documents/DocumentPicks'
 import LinkCard from '../LinkCard'
 import { useOpenSpace } from '../../lib/useOpenSpace'
@@ -15,26 +15,25 @@ import PrivateMatches from './PrivateMatches'
 import { useConnection } from '../../lib/connection'
 import { hue, KINDS } from '../../lib/kinds'
 import { useOutbox } from '../../lib/outbox'
+import { REPLY_BUTTON } from '../../lib/replyButton'
 
 const SOURCE_KIND = { note: 'note', task: 'todo', person: 'person', document: 'document' } as const
 
 
-// Where a tap on a source chip goes: a list entry or a note opens in its own space (Lists / Notes part), where it is stored;
-// a to-do opens its sheet (Today), whichever space it is in.
+// Where a tap on a source chip goes: a note opens as itself, a list entry in its list, and a to-do opens its sheet on My to-dos,
+// which then shows where it is among the others. Back comes back here each time.
 export function Sources({ sources }: { sources: AnswerSource[] }) {
   const navigate = useNavigate()
   const openSpace = useOpenSpace()
   const go = (s: AnswerSource) => {
     if (s.kind === 'document') return navigate(`/documents?open=${s.id}`)
     if (s.kind === 'person') return navigate(`/people/${s.id}`)
-    if (s.kind === 'task' && s.in_list && s.space_id !== undefined) return openSpace(s.space_id ?? null, 'lists')
+    if (s.kind === 'task' && s.in_list && s.space_id !== undefined) return openSpace(s.space_id ?? null, 'lists', s.id)
     if (s.kind === 'task') return navigate(`/today?open=${s.id}`)
-    if (s.space_id !== undefined) return openSpace(s.space_id ?? null, 'notes')
-    navigate('/notes')
+    navigate(`/note/${s.id}`)
   }
   // A to-do in an answer can be ticked right here, without leaving the conversation.
   const { data } = useTasks('all')
-  const setStatus = useUpdateTaskStatus()
   const todo = (s: AnswerSource) => (s.kind === 'task' && !s.in_list ? data?.tasks.find((t) => t.id === s.id) : undefined)
   return (
     <div className="no-scrollbar -mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4">
@@ -46,17 +45,7 @@ export function Sources({ sources }: { sources: AnswerSource[] }) {
           const done = task.status === 'done'
           return (
             <span key={s.ref} className="flex h-9 max-w-72 flex-shrink-0 items-center rounded-full border border-border bg-bg-card pr-3 text-xs">
-              <button
-                type="button"
-                aria-label={done ? `${label}: done, tap to reopen` : `Mark ${label} done`}
-                disabled={setStatus.isPending}
-                onClick={() => setStatus.mutate({ taskId: task.id, status: done ? 'open' : 'done', repeats: !!task.repeat })}
-                className="pressable flex h-9 w-9 flex-shrink-0 items-center justify-center"
-              >
-                <span className={`flex h-[1.125rem] w-[1.125rem] items-center justify-center rounded-full border-[1.5px] ${done ? 'border-accent bg-accent text-accent-contrast' : 'border-text-faint'}`}>
-                  {done && <Check size={11} strokeWidth={3} />}
-                </span>
-              </button>
+              <Tick task={task} small className="h-9 w-9" />
               <button type="button" onClick={() => go(s)} className={`pressable min-w-0 truncate py-2 ${done ? 'text-text-faint line-through' : 'text-text-muted'}`}>
                 {label}
               </button>
@@ -145,7 +134,7 @@ export default function ChatBubble({
     return (
       <div className="flex flex-col items-end" style={{ animation: 'fade-in 0.2s ease-out' }}>
         <div className="prose-chat max-w-[85%] rounded-[1.25rem] rounded-br-md bg-bg-hover px-4 py-2.5 text-[0.9375rem] leading-relaxed text-text">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+          <Answer>{message.content}</Answer>
         </div>
         {message.waiting && <Waiting id={message.waiting} />}
       </div>
@@ -159,9 +148,9 @@ export default function ChatBubble({
     <div className="pr-2" style={{ animation: 'fade-in 0.2s ease-out' }}>
       <div ref={bodyRef} className="prose-chat text-[0.9375rem] leading-relaxed text-text">
         {message.capture ? (
-          <CaptureReply result={message.capture} onChange={onCaptureChange} undone={message.undone} onUndo={onUndo} />
+          <CaptureReply result={message.capture} onChange={onCaptureChange} undone={message.undone} onUndo={onUndo} onReport={onReport} />
         ) : (
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+          <Answer>{message.content}</Answer>
         )}
       </div>
       {message.confirm && onConfirm && onDecline && <ConfirmButtons label={`Delete ${message.confirm.name}`} onConfirm={onConfirm} onDecline={onDecline} />}
@@ -179,18 +168,13 @@ export default function ChatBubble({
       {message.link && <LinkCard link={message.link} askWhy={!message.link.known} />}
       {message.sources && message.sources.length > 0 && <Sources sources={message.sources} />}
       {message.privateMatches && message.privateMatches.length > 0 && <PrivateMatches found={message.privateMatches} />}
-      {!message.status && (
-        <div className="-ml-1.5 mt-1 flex items-center gap-1">
-          <CopyButton text={message.content} source={bodyRef} />
+      {/* A saved note carries its own buttons (CaptureReply): there is nothing in it to copy that isn't already yours. */}
+      {(!message.status || message.answer) && !(message.capture && !message.undone) && (
+        <div className="mt-3 flex items-center gap-2">
+          {!message.capture && !message.confirm && <CopyButton label text={message.content} source={bodyRef} />}
           {onReport && (
-            <button
-              type="button"
-              onClick={onReport}
-              aria-label="Report this reply"
-              data-tip="Report this reply"
-              className="tip pressable flex h-8 w-8 items-center justify-center rounded-full text-text-faint"
-            >
-              <Flag size={15} strokeWidth={1.9} />
+            <button type="button" onClick={onReport} className={REPLY_BUTTON}>
+              <Flag size={15} strokeWidth={2} /> Report
             </button>
           )}
         </div>

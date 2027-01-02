@@ -195,6 +195,7 @@ def _decrypt_row(table: str, row: Optional[dict]) -> Optional[dict]:
     PostgREST inlines joins as nested dicts on the same row."""
     if row is None:
         return row
+    _own_joins(row)
     for key in _ENCRYPTED_TEXT_FIELDS.get(table, []):
         if row.get(key) is not None:
             row[key] = crypto_utils.decrypt(row[key], find_key)
@@ -203,6 +204,21 @@ def _decrypt_row(table: str, row: Optional[dict]) -> Optional[dict]:
             row[key] = crypto_utils.decrypt_json(row[key], find_key)
     if isinstance(row.get("interaction"), dict):
         _decrypt_row("interaction", row["interaction"])
+    return row
+
+
+def _own_joins(row: dict) -> dict:
+    """A row comes with its note, space and list (PostgREST follows the number in the row). Whose those are was checked when the number was
+    saved; it is checked here again, because this is where another person's words would come out."""
+    def own(part: dict) -> None:
+        for name in ("interaction", "initiative", "item_list"):
+            if isinstance(other := part.get(name), dict):
+                if other.pop("user_id", row["user_id"]) != row["user_id"]:
+                    part[name] = None
+                else:
+                    own(other)
+    if row.get("user_id"):
+        own(row)
     return row
 
 
@@ -364,7 +380,7 @@ def get_all_interactions_with_context(user_id: str, ids=None):
     the Notes page's data source. Ordered newest-first. With `ids`, only
     those notes, in no particular order."""
     def query():
-        return _db().table("interaction").select("*, initiative(id, name, color)").eq("user_id", user_id)
+        return _db().table("interaction").select("*, initiative(id, name, color, user_id)").eq("user_id", user_id)
     rows = _every(lambda: query().order("date", desc=True, nullsfirst=False)) if ids is None else _by_ids(query, ids)
     return _own_part(user_id, _decrypt_rows("interaction", rows))
 
@@ -478,7 +494,7 @@ def get_all_tasks_with_context(user_id: str, status: str = None, ids=None):
     """
     def query():
         q = (_db().table("task")
-             .select("*, interaction(id, date, summary, initiative(id, name)), item_list(id, name, emoji)")
+             .select("*, interaction(id, date, summary, user_id, initiative(id, name, user_id)), item_list(id, name, emoji, user_id)")
              .eq("user_id", user_id))
         return q.eq("status", status) if status else q
     rows = _every(lambda: query().order("due_date", nullsfirst=False)) if ids is None else _by_ids(query, ids)
@@ -2222,7 +2238,7 @@ def email_reminders_supported() -> bool:
 
 def get_tasks_to_email() -> list:
     """Everybody's open to-dos whose reminder also goes out by email. Read by the reminder job every minute."""
-    return _decrypt_rows("task", _every(lambda: _db().table("task").select("*, item_list(name, emoji)").eq("remind_email", True).eq("status", "open")))
+    return _decrypt_rows("task", _every(lambda: _db().table("task").select("*, item_list(name, emoji, user_id)").eq("remind_email", True).eq("status", "open")))
 
 
 def _swap(query, column: str, was):

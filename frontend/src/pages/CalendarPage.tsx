@@ -12,6 +12,7 @@ import { dayAndDate, timeLabel } from '../lib/dates'
 import { todayIso } from '../lib/items'
 import { isPhoneApp } from '../lib/phoneApp'
 import { sayError } from '../lib/plainWords'
+import { useKept } from '../lib/useTrail'
 
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -19,8 +20,8 @@ const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 // Google Calendar's events join them once it is connected.
 export default function CalendarPage() {
   const today = todayIso()
-  const [picked, setPicked] = useState(today)
-  const [month, setMonth] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }))
+  const [picked, setPicked] = useKept('day', today)
+  const [month, setMonth] = useState(() => ({ y: Number(picked.slice(0, 4)), m: Number(picked.slice(5, 7)) - 1 }))
   const days = monthDays(month.y, month.m)
   const { data: taskData } = useTasks('all')
   const { data: google, isError } = useCalendar(days[0], days[days.length - 1])

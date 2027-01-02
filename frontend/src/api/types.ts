@@ -330,6 +330,8 @@ export interface ChatMessage {
   // A short status line from the app itself ("Added X and tagged this note", an error) -
   // nothing worth copying, so it gets no copy button.
   status?: boolean
+  // ...unless it answers a question without the server (offline, from what is on the phone): that can be copied like any answer.
+  answer?: boolean
   // Set on the "that's not something I can help with" reply: the original text, so it can be
   // saved as a note instead with one tap.
   saveAsNote?: string
@@ -394,6 +396,7 @@ export interface EmailChoice {
   morning_on: boolean
   morning_time: string
   timezone: string | null // where the person is; null = never told
+  sends?: boolean // false: this copy of the app only keeps the choice (localhost), the live one sends
 }
 
 export interface UserPreference {
@@ -407,6 +410,6 @@ export interface UserPreference {
   // feature stays dormant then; see lib/usageMode.ts.
   usage_mode?: UsageMode | null
   offline?: boolean // the server takes changes made with no internet (only GET /api/settings says so)
-  email?: EmailChoice | null // null: this server can't send emails
+  email?: EmailChoice | null // null: not offered here (migration 66 has not run)
   updated_at: string
 }

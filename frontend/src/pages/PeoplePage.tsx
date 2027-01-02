@@ -17,6 +17,7 @@ import PersonQuestionCard from '../components/people/PersonQuestionCard'
 import Sheet from '../components/Sheet'
 import { Input, Label } from '../components/fields'
 import { sayError } from '../lib/plainWords'
+import { useKept } from '../lib/useTrail'
 
 // People: what is coming up with whom, then everyone your notes and to-dos involve, a tile each.
 
@@ -181,8 +182,8 @@ export default function PeoplePage() {
   const { data, isLoading, isError } = usePeople()
   const [adding, setAdding] = useState(false)
   const [sorting, setSorting] = useState(false)
-  const [query, setQuery] = useState('')
-  const [order, setOrder] = useState<Order>('recent')
+  const [query, setQuery] = useKept('query', '')
+  const [order, setOrder] = useKept<Order>('order', 'recent')
 
   const people = data?.people ?? []
   const pending = data?.pending ?? []

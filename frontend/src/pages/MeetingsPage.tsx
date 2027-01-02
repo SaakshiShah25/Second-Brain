@@ -1,6 +1,5 @@
-import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useMeetings, type MeetingRow } from '../api/meetings'
 import Button from '../components/Button'
 import PageHeader from '../components/PageHeader'
@@ -8,6 +7,7 @@ import StartMeetingSheet from '../components/meetings/StartMeetingSheet'
 import { friendlyDate } from '../lib/dates'
 import { canRecordMeetings, useMeetingRecorder } from '../lib/meetingRecorder'
 import { KindTile } from '../components/IconTile'
+import { useAsked } from '../lib/useAsked'
 
 const STATE: Partial<Record<MeetingRow['status'], string>> = { recording: 'Not finished', working: 'Writing the page…', empty: 'Nothing was heard', failed: 'The page couldn’t be written' }
 export const minutes = (seconds: number) => (seconds < 60 ? 'under a minute' : `${Math.round(seconds / 60)} min`)
@@ -16,8 +16,9 @@ export default function MeetingsPage() {
   const { data } = useMeetings()
   const { phase } = useMeetingRecorder()
   const navigate = useNavigate()
-  const [params, setParams] = useSearchParams()
-  const [starting, setStarting] = useState(params.get('record') === '1') // the app icon's own menu
+  const [asked, setAsked] = useAsked('record')
+  const starting = asked === '1'
+  const setStarting = (on: boolean) => setAsked(on ? '1' : null) // the app icon's own menu
   const rows = data?.meetings ?? []
   return (
     <div>
@@ -52,7 +53,7 @@ export default function MeetingsPage() {
           </li>
         ))}
       </ul>
-      {starting && data?.ready && canRecordMeetings() && phase === 'idle' && <StartMeetingSheet onClose={() => (setStarting(false), setParams({}, { replace: true }))} />}
+      {starting && data?.ready && canRecordMeetings() && phase === 'idle' && <StartMeetingSheet onClose={() => setStarting(false)} />}
     </div>
   )
 }

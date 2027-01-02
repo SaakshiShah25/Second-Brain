@@ -317,6 +317,23 @@ def test_a_busy_moment_of_the_first_model_is_waited_out_once(ai, monkeypatch):
     assert ai.models() == ["decider", llm_chain.SUPER_NVIDIA, llm_chain.SUPER_NVIDIA, llm_chain.LIGHTNING_NVIDIA] and not nvidia_client.ready(llm_chain.SUPER_NVIDIA)
 
 
+@pytest.mark.parametrize("text, action, kept", [
+    ("Hi, I met Anushri today and she just mentioned that she is going for a trek on Saturday and Sunday. Like today and tomorrow she's on a trek.", "Confirm Anushri's trek details", False),
+    ("Priya told me she is off to Goa on Friday and she has booked the hotel already", "Ask Priya about the Goa trip", False),
+    ("Met Ravi at the office. He said I should confirm the venue with Neha.", "Confirm the venue with Neha", True),
+    ("Meera will send the quote on Friday and she is back at work", "Follow up with Meera on the quote", True),
+    ("The bank has not replied. Remind me on Monday.", "Follow up with the bank", True),
+])
+def test_a_to_do_nobody_wrote_is_not_saved(ai, text, action, kept):
+    ai.says = picks(s0="event", s1="event", message="save")
+    answer = {"groups": [{"points": [], "todos": [{"do": action}]}]}
+    short = {"keep_note": True, "follow_ups": [{"description": action}]}
+    ai.reads = [{**answer, **short}]
+    ai.send(text)
+    assert [t["description"] for t in rows(ai, "task")] == ([action] if kept else [])
+    assert rows(ai, "interaction") or kept                                       # what was told is kept as a note
+
+
 # ---------------------------------------------------------------- the first look
 
 @pytest.mark.parametrize("text, message, kind", [

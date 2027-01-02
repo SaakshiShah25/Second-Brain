@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { CalendarCheck, Ellipsis, Pencil, Search, SquarePen, Trash2, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useChatSession } from '../../chat/ChatSessionContext'
+import { useBackCloses } from '../../lib/backCloses'
 import { groupChats } from '../../lib/chatGroups'
 import type { Conversation } from '../../lib/conversations'
 import { showError } from '../../lib/errorDialog'
@@ -32,6 +33,7 @@ export default function ChatsDrawer({ open, onClose, onPick, panel, scrim }: { o
 
   const close = useRef(onClose)
   close.current = onClose
+  useBackCloses(onClose, open)
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.sheet-panel') && close.current()

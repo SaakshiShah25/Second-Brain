@@ -1,69 +1,53 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, ChevronRight, Repeat as RepeatIcon, Undo2 } from 'lucide-react'
+import { ChevronRight, Undo2 } from 'lucide-react'
 import type { CreatedItem } from '../../api/types'
-import { datedLabel, midSentence, timeLabel } from '../../lib/dates'
-import { reminderComing } from '../../lib/dueReminder'
-import { itemPath, reminderText, repeatLabel } from '../../lib/items'
+import { itemPath } from '../../lib/items'
+import { PRIORITIES } from '../../lib/taskOptions'
 import { useOpenSpace } from '../../lib/useOpenSpace'
 import ConfirmDialog from '../ConfirmDialog'
+import WhenLine from '../WhenLine'
 
-// What a capture just saved as items, one tappable line per item - "🎬 Oppenheimer → Movies",
-// "☐ Pay Rahul → Tasks · Friday" - so the user can see where everything went and fix anything
-// in one tap (the line opens the space it went to, or the item when no space is given).
+// What a capture just saved as items, one tappable line per item, looking as it will on the to-dos page: a ring in the colour of its
+// priority, its words, and under them when it is due and when it reminds you. A tap goes to where it is.
 export default function Receipt({ items, spaceId }: { items: CreatedItem[]; spaceId?: number | null }) {
   const navigate = useNavigate()
   const openSpace = useOpenSpace()
   if (items.length === 0) return null
   return (
-    <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-bg-card">
-      {items.map((item) => {
-        const when = [item.due_date ? datedLabel(item.due_date) : '', timeLabel(item.due_time)].filter(Boolean).join(', ')
-        return (
-          <button
-            key={item.id}
-            type="button"
-            // Inside a space's reply a tap goes to that space's tools; elsewhere it opens the item itself.
-            onClick={() => (spaceId !== undefined ? openSpace(spaceId, item.list_emoji || item.list_name ? 'lists' : 'todos') : navigate(itemPath(item.id)))}
-            className="pressable flex w-full items-center gap-3 px-3.5 py-2.5 text-left"
-          >
-            {/* A to-do is marked with the same round ring as on the Today page; a list entry keeps its list's emoji. */}
-            {item.list_emoji ? (
-              <span className="w-5 flex-shrink-0 text-center text-[1rem] leading-none">{item.list_emoji}</span>
-            ) : (
-              <span className="flex w-5 flex-shrink-0 items-center justify-center" aria-hidden="true">
-                <span className="h-[1.125rem] w-[1.125rem] rounded-full border-2 border-text-faint" />
-              </span>
-            )}
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[0.9375rem]">{item.description}</span>
-              <span className="flex items-center gap-1.5 text-[0.8125rem] text-text-muted">
-                <span className="truncate">{item.list_name ?? 'Tasks'}</span>
-                {when && <span className="flex-shrink-0">· Due {midSentence(when)}</span>}
-                {item.priority && item.priority !== 'normal' && (
-                  <span className="flex-shrink-0" style={{ color: item.priority === 'high' ? 'var(--sb-prio-high)' : 'var(--sb-prio-low)' }}>
-                    · {item.priority === 'high' ? 'Urgent' : 'Low'}
-                  </span>
-                )}
-                {reminderText(item) && <span className="flex-shrink-0">· {reminderText(item)}</span>}
-                {item.repeat && (
-                  <span className="flex flex-shrink-0 items-center gap-1">
-                    · <RepeatIcon size={11} strokeWidth={2.2} /> {repeatLabel(item.repeat)}
-                  </span>
-                )}
-              </span>
+    <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-bg">
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          // Inside a space's reply a tap goes to that space's tools; elsewhere it opens the item itself.
+          onClick={() => (spaceId !== undefined ? openSpace(spaceId, item.list_emoji || item.list_name ? 'lists' : 'todos', item.id) : navigate(itemPath(item.id)))}
+          className="pressable flex w-full items-start gap-3 px-3 py-2.5 text-left lg:hover:bg-bg-hover"
+        >
+          {item.list_emoji ? (
+            <span className="w-5 flex-shrink-0 text-center text-[1rem] leading-[1.3125rem]">{item.list_emoji}</span>
+          ) : (
+            <span className="flex h-[1.3125rem] w-5 flex-shrink-0 items-center justify-center" aria-hidden="true">
+              <span
+                className="h-[1.125rem] w-[1.125rem] rounded-full border-2 border-text-faint"
+                style={item.priority && item.priority !== 'normal' ? { borderColor: PRIORITIES.find((p) => p.value === item.priority)?.color } : undefined}
+              />
             </span>
-            {reminderComing(item) && <Bell size={16} strokeWidth={1.9} fill="currentColor" className="flex-shrink-0 text-accent" aria-label="Reminder set" />}
-            <ChevronRight size={16} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
-          </button>
-        )
-      })}
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="block text-[0.9375rem] leading-snug">{item.description}</span>
+            {item.list_name && <span className="mt-0.5 block text-[0.8125rem] text-text-muted">{item.list_name}</span>}
+            <WhenLine item={item} className="mt-1" />
+          </span>
+          <ChevronRight size={16} strokeWidth={2} className="mt-[0.1875rem] flex-shrink-0 text-text-faint" />
+        </button>
+      ))}
     </div>
   )
 }
 
 // Takes the whole capture back (its items and any note it made).
-export function UndoButton({ label, onUndo }: { label: string; onUndo: () => Promise<void> }) {
+export function UndoButton({ what, onUndo }: { what: string; onUndo: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -80,11 +64,11 @@ export function UndoButton({ label, onUndo }: { label: string; onUndo: () => Pro
     }
   }
   return (
-    <div>
+    <>
       {asking && (
         <ConfirmDialog
           title="Are you sure?"
-          message={`${label.replace(/^Undo - /, 'This will ')}. This cannot be undone.`}
+          message={`This will delete ${what}. This cannot be undone.`}
           confirmLabel="Yes, undo it"
           busy={busy}
           onCancel={() => setAsking(false)}
@@ -95,12 +79,13 @@ export function UndoButton({ label, onUndo }: { label: string; onUndo: () => Pro
         type="button"
         disabled={busy}
         onClick={() => setAsking(true)}
-        className="pressable flex items-center gap-1.5 rounded-full border border-border-strong bg-bg-card px-3.5 py-1.5 text-[0.8125rem] font-medium text-text-muted disabled:opacity-50"
+        aria-label={`Undo: delete ${what}`}
+        className="pressable flex h-9 flex-shrink-0 items-center gap-1.5 rounded-full bg-accent-soft pr-3.5 pl-3 text-[0.875rem] font-semibold text-accent disabled:opacity-50"
       >
-        <Undo2 size={14} strokeWidth={2} />
-        {busy ? 'Undoing…' : label}
+        <Undo2 size={16} strokeWidth={2.3} />
+        {busy ? 'Undoing…' : 'Undo'}
       </button>
-      {failed && <p className="mt-1 text-[0.8125rem] text-danger">Couldn't undo that - please try again.</p>}
-    </div>
+      {failed && <p className="min-w-0 text-[0.8125rem] leading-tight text-danger">Couldn't undo that - please try again.</p>}
+    </>
   )
 }

@@ -84,7 +84,8 @@ export default function RequireAuth() {
     if (location.pathname === '/' && !isInstalledApp()) return <LandingPage />
     // Coming back from signing in: "Connect to Claude" needs the person to land on the approval page again.
     if (location.pathname === '/join') keepInvite(location.hash)
-    if (location.pathname === '/connect-claude') {
+    // So does a link in an email from the app (daily_brief.py): a to-do, My today, the switch that turns the email off.
+    if (location.pathname === '/connect-claude' || new URLSearchParams(location.search).get('from') === 'email') {
       try {
         sessionStorage.setItem('confia.returnTo', location.pathname + location.search)
       } catch {

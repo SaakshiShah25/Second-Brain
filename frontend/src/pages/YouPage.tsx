@@ -73,7 +73,7 @@ export default function YouPage() {
         {plan && <ListRow icon={Gauge} label="My plan" detail={planLine(plan)} to="/you/plan" />}
         <ListRow icon={SettingsIcon} label="Settings" detail="Reminders, connections, look, app lock" to="/settings" />
         <ListRow icon={ShieldCheck} label="Privacy" detail="What is kept, and who reads it" to="/privacy" />
-        <ListRow icon={CircleHelp} label="Help & FAQ" to="/help" />
+        <ListRow icon={CircleHelp} label="Help" to="/help" />
         <ListRow icon={Smile} label="Send feedback" detail="Rate the app or report a problem" chevron onClick={() => setFeedback(true)} />
       </ListGroup>
       {feedback && <FeedbackMenu onClose={() => setFeedback(false)} />}

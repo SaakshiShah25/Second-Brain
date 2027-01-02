@@ -31,10 +31,17 @@ export function useLastConversation(id: number, enabled: boolean) {
 }
 
 // "Before you meet": one AI summary (counted as one question for the day; asking again with nothing changed is free).
-export function useBrief() {
-  return useMutation({
+// Read again each time the sheet opens (the server answers at once when nothing has changed); what it said the last time shows meanwhile.
+export function useBrief(id: number) {
+  return useQuery({
+    queryKey: ['recap', id],
+    queryFn: () => api.post<PersonBrief>(`/api/people/${id}/brief`, {}),
     meta: { handlesOwnErrors: true }, // "today's allowance is used" is shown in the card
-    mutationFn: (id: number) => api.post<PersonBrief>(`/api/people/${id}/brief`, {}),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
   })
 }
 

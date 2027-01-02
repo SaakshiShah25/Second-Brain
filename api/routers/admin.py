@@ -20,6 +20,7 @@ Who is an admin: the ADMIN_EMAILS list below (hardcoded, not an env var).
                                 older than 30 days
 """
 
+import hmac
 import logging
 import os
 import re
@@ -1129,7 +1130,7 @@ def take_back(grant_id: int, _: str = Depends(require_admin)):
 @router.post("/daily-report")
 def daily_report(x_cron_secret: str = Header(None)):
     expected = os.environ.get("CRON_SECRET")
-    if not expected or x_cron_secret != expected:
+    if not expected or not hmac.compare_digest((x_cron_secret or "").encode(), expected.encode()):
         raise HTTPException(401, "Invalid cron secret")
     o = _overview(1, rolling=True)
     lines = [f"MyConfía - last 24 hours ({o['generated_at'][:16]} UTC)", ""]

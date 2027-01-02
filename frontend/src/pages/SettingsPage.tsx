@@ -87,7 +87,7 @@ function Menu() {
   return (
     <>
       <Link to="/settings/account" className="pressable mb-6 flex items-center gap-3.5 rounded-2xl border border-border bg-bg-card px-4 py-3.5">
-        <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-bg-elevated text-[1.125rem] font-semibold text-text-muted">{(name[0] ?? user?.email?.[0] ?? '?').toUpperCase()}</span>
+        <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-accent text-[1.125rem] font-semibold text-accent-contrast">{(name[0] ?? user?.email?.[0] ?? '?').toUpperCase()}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[0.9375rem] font-semibold">{name || user?.email}</span>
           <span className="block truncate text-[0.8125rem] text-text-muted">{name ? user?.email : 'Account'}</span>
@@ -135,17 +135,22 @@ function Section({ id }: { id: SectionId }) {
     case 'appearance':
       return <Appearance />
     case 'notifications':
-      return (
-        <>
-          <PushSettings />
-          <EmailSettings />
-        </>
-      )
+      return <Notifications />
     case 'security':
       return <Security />
     case 'connections':
       return <ClaudeSettings />
   }
+}
+
+// Two ways to be told, each with its own switches: on this device, and by email.
+function Notifications() {
+  return (
+    <>
+      <PushSettings />
+      <EmailSettings />
+    </>
+  )
 }
 
 function Account() {

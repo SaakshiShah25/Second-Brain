@@ -117,7 +117,7 @@ Drop repeats. When a later part changes something, keep the later. Add nothing t
 
 
 def _ask(user_id: str, system: str, about: str, body: str) -> dict:
-    resp = llm_chain.complete("meeting", llm_chain.ANSWER, [{"role": "system", "content": system}, {"role": "user", "content": f"{about}\n<transcript>\n{body}\n</transcript>"}],
+    resp = llm_chain.complete("meeting", llm_chain.ANSWER, [{"role": "system", "content": system}, {"role": "user", "content": about + "\n" + text_utils.inside("transcript", body)}],
                               temperature=0.1, json_mode=True, timeout=60, max_wait=65, validate=_is_json)
     return json.loads(resp.choices[0].message.content)
 

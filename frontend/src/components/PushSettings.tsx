@@ -15,7 +15,10 @@ import { ListGroup, ListRow, Toggle } from './ListGroup'
 import { sayError } from '../lib/plainWords'
 import TimeRow from './TimeRow'
 
-// Settings > Notifications, on THIS device: on or off, when the two daily summaries come, and whether a reminder rings.
+const TITLE = 'App notifications'
+const ABOUT = 'The reminders you set on to-dos, and a daily brief of what is open. Each phone or browser has its own switch.'
+
+// Settings > Notifications, on THIS device: on or off, when the daily brief comes (morning, evening), and whether a reminder rings.
 export default function PushSettings() {
   const support = pushSupport()
   const [serverReady, setServerReady] = useState<boolean | null>(null)
@@ -100,23 +103,33 @@ export default function PushSettings() {
   const cannot = support === 'ios-needs-install' ? 'First add MyConfía to your Home Screen: tap Share, then Add to Home Screen' : support === 'unsupported' ? 'This browser can’t show notifications' : null
   if (cannot) {
     return (
-      <ListGroup title="On this device">
-        <ListRow label="Notifications" detail={cannot} />
+      <ListGroup title={TITLE} footer={ABOUT}>
+        <ListRow label="Notifications on this device" detail={cannot} />
       </ListGroup>
     )
   }
-  if (serverReady === false) return null // the server has no push keys yet - don't offer it
+  if (serverReady === false) {
+    // The server has no push keys (localhost, usually): the switch says why it stays off.
+    return (
+      <ListGroup title={TITLE} footer={message?.text ?? ABOUT}>
+        <ListRow
+          label="Notifications on this device"
+          trailing={<Toggle on={false} onChange={() => setMessage({ text: 'This copy of the app can’t send notifications. Open the live app on this device and switch them on there.', tone: 'error' })} label="Notifications on this device" />}
+        />
+      </ListGroup>
+    )
+  }
 
   return (
     <ListGroup
-      title="On this device"
-      footer={message ? <span className={message.tone === 'error' ? 'text-danger' : undefined}>{message.text}</span> : on && prefsLoaded && !prefs ? 'Summaries arrive at 9 AM and 5 PM.' : undefined}
+      title={TITLE}
+      footer={message ? <span className={message.tone === 'error' ? 'text-danger' : undefined}>{message.text}</span> : on && prefsLoaded && !prefs ? 'The daily brief arrives at 9 AM and 5 PM.' : ABOUT}
     >
-      <ListRow label="Notifications" detail={blocked ? 'Blocked. Allow them in your browser or phone settings' : undefined} trailing={<Toggle on={on} onChange={toggle} label="Notifications" />} />
+      <ListRow label="Notifications on this device" detail={blocked ? 'Blocked. Allow them in your browser or phone settings' : undefined} trailing={<Toggle on={on} onChange={toggle} label="Notifications on this device" />} />
       {on && prefs && (
         <>
-          <TimeRow label="Morning summary" on={prefs.morning_on} time={prefs.morning_time} onToggle={() => changePrefs({ morning_on: !prefs.morning_on })} onTime={(morning_time) => changePrefs({ morning_time })} />
-          <TimeRow label="Evening summary" on={prefs.evening_on} time={prefs.evening_time} onToggle={() => changePrefs({ evening_on: !prefs.evening_on })} onTime={(evening_time) => changePrefs({ evening_time })} />
+          <TimeRow label="Morning brief" on={prefs.morning_on} time={prefs.morning_time} onToggle={() => changePrefs({ morning_on: !prefs.morning_on })} onTime={(morning_time) => changePrefs({ morning_time })} />
+          <TimeRow label="Evening brief" on={prefs.evening_on} time={prefs.evening_time} onToggle={() => changePrefs({ evening_on: !prefs.evening_on })} onTime={(evening_time) => changePrefs({ evening_time })} />
           <ListRow label="Alarm for reminders" detail="Rings and fills the screen" trailing={<Toggle on={prefs.alarm_style} onChange={() => changePrefs({ alarm_style: !prefs.alarm_style })} label="Alarm for reminders" />} />
         </>
       )}

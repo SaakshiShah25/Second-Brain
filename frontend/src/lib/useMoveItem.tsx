@@ -22,9 +22,9 @@ export function useMoveItem() {
   const { data: taskData } = useTasks('all')
   const [ask, setAsk] = useState<{ note: Interaction; target: number | null; name: string; others: number } | null>(null)
 
-  async function move(task: Task, initiativeId: number | null) {
+  async function move(task: Task, initiativeId: number | null, called?: string | null) {
     if (initiativeId === taskInitiativeId(task)) return
-    const name = initiativeId === null ? 'Others' : (initiatives?.find((i) => i.id === initiativeId)?.name ?? 'that space')
+    const name = initiativeId === null ? 'Others' : (called ?? initiatives?.find((i) => i.id === initiativeId)?.name ?? 'that space')
     try {
       await updateFields.mutateAsync({ taskId: task.id, fields: { initiative_id: initiativeId } })
     } catch (e) {

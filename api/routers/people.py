@@ -131,14 +131,17 @@ def _busy() -> HTTPException:
 def brief(person_id: int, user_id: str = Depends(get_current_user_id)):
     """"Before you meet": a short summary and a few points, from what is saved. One model call, counted as one question;
     asking again while nothing has changed, or for someone with nothing saved, costs none."""
-    _person(user_id, person_id)
+    _ready()
     try:
         with privacy.for_ai(user_id):
-            return people_brief.brief(user_id, person_id, before_model=_charge(user_id))
+            said = people_brief.brief(user_id, person_id, before_model=_charge(user_id))
     except RateLimitError:
         raise _busy()
     except ValueError:
         raise HTTPException(502, "Couldn't write the summary just now - please try again.")
+    if not said:
+        raise HTTPException(404, "That person no longer exists.")
+    return said
 
 
 @router.post("/{person_id}/ask")

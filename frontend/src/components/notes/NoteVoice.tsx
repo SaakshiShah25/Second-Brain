@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Check, Mic, X } from 'lucide-react'
+import { Check, Mic, Pause, X } from 'lucide-react'
 import { useVoiceInput } from '../../lib/useVoiceInput'
 import VoiceAlert from '../chat/VoiceAlert'
 
@@ -23,11 +23,13 @@ export function useNoteVoice({ onWords, spaceId, closed, startNow }: { onWords: 
   latest.current = voice
 
   useEffect(() => {
-    if (!voice.isRecording) return
-    setSeconds(0)
+    if (voice.isRecording) setSeconds(0)
+  }, [voice.isRecording])
+  useEffect(() => {
+    if (!voice.isRecording || voice.isPaused) return // the clock waits with it
     const timer = window.setInterval(() => setSeconds((s) => s + 1), 1000)
     return () => window.clearInterval(timer)
-  }, [voice.isRecording])
+  }, [voice.isRecording, voice.isPaused])
 
   // Opened by "Speak a note": start listening once. Leaving the page while it listens keeps what was said (it is finished, not thrown away).
   useEffect(() => {
@@ -67,13 +69,16 @@ export function useNoteVoice({ onWords, spaceId, closed, startNow }: { onWords: 
         <X size={19} strokeWidth={2.1} />
       </button>
       <span className="flex min-w-0 flex-1 items-center gap-2.5 px-1" role="status">
-        <span className="h-2.5 w-2.5 flex-shrink-0 animate-pulse rounded-full bg-danger" />
+        <span className={`h-2.5 w-2.5 flex-shrink-0 rounded-full ${voice.isPaused ? 'bg-text-faint' : 'animate-pulse bg-danger'}`} />
         <span className="flex-shrink-0 text-[0.9375rem] font-medium tabular-nums">{clock(seconds)}</span>
         {/* The end of what was heard so far: the newest words are the ones to see. */}
         <span className="min-w-0 flex-1 truncate text-[0.875rem] text-text-muted" dir="rtl">
-          <bdi>{heard || 'Listening…'}</bdi>
+          <bdi>{voice.isPaused ? 'Paused' : heard || 'Listening…'}</bdi>
         </span>
       </span>
+      <button type="button" onClick={voice.isPaused ? voice.resume : voice.pause} aria-label={voice.isPaused ? 'Carry on speaking' : 'Pause'} className={`pressable flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full ${voice.isPaused ? 'bg-accent-soft text-accent' : 'border border-border-strong text-text'}`}>
+        {voice.isPaused ? <Mic size={19} strokeWidth={2.1} /> : <Pause size={17} strokeWidth={2.2} fill="currentColor" />}
+      </button>
       <button type="button" onClick={voice.stop} className="pressable flex h-11 flex-shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 text-[0.9375rem] font-semibold text-accent-contrast">
         <Check size={18} strokeWidth={2.4} /> Add
       </button>

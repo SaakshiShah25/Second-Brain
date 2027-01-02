@@ -1,27 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, Ellipsis, FileDown, Info, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Ellipsis, FileDown, Info, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
 import { useDocuments, uploadDocument, useRefreshDocuments } from '../api/documents'
 import { useInitiatives } from '../api/initiatives'
 import { api } from '../api/client'
 import { useCreateNote, useDeleteInteraction, useNotes, useUpdateInteraction } from '../api/notes'
 import { useTasks } from '../api/tasks'
 import type { Interaction } from '../api/types'
+import BackLink from '../components/BackLink'
 import Button from '../components/Button'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { Input, Label, Textarea } from '../components/fields'
+import IconTile, { KindTile, SpaceIcon } from '../components/IconTile'
 import { ListGroup, ListRow } from '../components/ListGroup'
 import NoteEditor from '../components/notes/NoteEditor'
 import { useNoteVoice } from '../components/notes/NoteVoice'
 import Sheet from '../components/Sheet'
 import { toast } from '../components/Toast'
+import { goBack } from '../lib/backCloses'
 import { isOffline } from '../lib/connection'
 import { fullDate } from '../lib/dates'
 import { notePoints } from '../lib/initiativeFilter'
+import { getInitiativeStyle } from '../lib/initiativeStyle'
+import { hue } from '../lib/kinds'
+import { noteTitle } from '../lib/noteText'
 import { plainText } from '../lib/plainText'
 import { sayError } from '../lib/plainWords'
 import { shareOrDownload } from '../lib/shareFile'
+import { before } from '../lib/trail'
 
 const PAUSE = 1200 // saved this long after the last key
 const SETTLED = 15_000 // and read (search, people) once nothing has been written for this long
@@ -74,7 +81,9 @@ function Writing({ note, spaceId, speak = false, onMade }: { note?: Interaction;
   const remove = useDeleteInteraction()
   const { data: taskData } = useTasks('all')
   const [start] = useState(() => split(note?.raw_text ?? ''))
-  const [title, setTitle] = useState(start.title)
+  // null: nobody has given this note a title, so it shows what it is about (lib/noteText.ts). It only becomes the note's own title, and part of
+  // its words, once it is changed here.
+  const [title, setTitle] = useState<string | null>(start.title || (note ? null : ''))
   const [space, setSpace] = useState<number | null>(spaceId)
   const [state, setState] = useState<State>('idle')
   const [sheet, setSheet] = useState<'more' | 'details' | 'delete' | null>(null)
@@ -198,26 +207,19 @@ function Writing({ note, spaceId, speak = false, onMade }: { note?: Interaction;
 
   const said = { idle: '', typing: isOffline() ? 'Saved when you leave' : 'Saving…', saving: 'Saving…', saved: 'Saved', failed: error ?? 'Not saved yet' }[state]
   const points = note && !summaryFollows.current ? notePoints(note.summary) : []
-  const extra = [...(note?.decisions ?? []).map((t) => ({ t, k: 'Decided' })), ...(note?.concerns ?? []).map((t) => ({ t, k: 'Concern' }))]
+  const decisions = note?.decisions ?? []
+  const concerns = note?.concerns ?? []
+  const named = note ? noteTitle({ ...note, raw_text: page.current.body }, (taskData?.tasks ?? []).filter((t) => t.interaction_id === note.id)) : ''
+  // The title says the only key point already.
+  const showPoints = points.length > 1 || (points.length === 1 && title !== null)
+  const inSpace = spaces?.find((s) => s.id === space) ?? null
+  const color = getInitiativeStyle(inSpace)?.color ?? hue('violet')
   const alsoIn = note?.also_in ?? []
 
   return (
     <div className="flex flex-1 flex-col">
       <header className="mb-2 flex h-11 items-center gap-1">
-        <button type="button" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/notes'))} aria-label="Back" className="pressable -ml-2 flex h-11 w-10 items-center justify-center text-text-muted">
-          <ChevronLeft size={24} strokeWidth={2} />
-        </button>
-        <label className="relative min-w-0">
-          <span className="sr-only">Space</span>
-          <select value={space ?? ''} onChange={(e) => move(e.target.value ? Number(e.target.value) : null)} className="h-9 max-w-44 truncate rounded-full bg-transparent px-2 text-[0.875rem] font-medium text-text-muted">
-            <option value="">Others</option>
-            {spaces?.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <BackLink to="/notes" label="Spaces" />
         <span className="flex-1" />
         {state === 'failed' ? (
           <button type="button" onClick={() => void save(true)} className="pressable min-w-0 truncate text-[0.8125rem] font-medium text-danger">
@@ -233,37 +235,69 @@ function Writing({ note, spaceId, speak = false, onMade }: { note?: Interaction;
         )}
       </header>
 
-      <textarea
-        value={title}
-        rows={1}
-        aria-label="Title"
-        placeholder={points[0] ?? 'Title'}
-        maxLength={200}
-        autoFocus={!note && !speak}
-        onChange={(e) => {
-          const v = e.target.value.replace(/\n/g, ' ')
-          setTitle(v)
-          page.current.title = v
-          touched()
-        }}
-        onKeyDown={(e) => {
-          if (e.key !== 'Enter') return
-          e.preventDefault()
-          document.querySelector<HTMLElement>('.note-body')?.focus()
-        }}
-        className="[field-sizing:content] w-full resize-none bg-transparent text-[1.75rem] leading-tight font-semibold tracking-[-0.02em] placeholder:text-text-faint focus:outline-none"
-      />
-      {note && <p className="mt-1 mb-3 text-[0.8125rem] text-text-faint">{[fullDate(note.date), note.added_by_name && `by ${note.added_by_name}`, alsoIn.length > 0 && `also in ${alsoIn.join(', ')}`].filter(Boolean).join(' · ')}</p>}
-      {((points.length > 1 || (points.length === 1 && !!title.trim())) || extra.length > 0) && (
-        <details open={points.length <= 5} className="mb-4 rounded-2xl bg-bg-elevated px-4 py-3">
-          <summary className="cursor-pointer text-[0.875rem] font-medium text-text-muted">Key points</summary>
-          <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-4 text-[0.9375rem] leading-snug marker:text-text-faint">
-            {points.map((p, i) => (
-              <li key={i}>{p}</li>
+      {/* The colour and icon of the space it is in, as on the space's own page. */}
+      <div className="mb-4 rounded-3xl px-4 pt-3.5 pb-4" style={{ background: `color-mix(in srgb, ${color} 15%, var(--sb-bg-card))` }}>
+        <label className="pressable relative -ml-1 inline-flex max-w-full items-center gap-2 rounded-full p-1 pr-2 text-[0.875rem] font-semibold focus-within:ring-2 focus-within:ring-accent/40">
+          {inSpace ? <SpaceIcon space={inSpace} size="xs" /> : <KindTile kind="note" size="xs" />}
+          <span className="truncate">{inSpace?.name ?? 'Others'}</span>
+          <ChevronDown size={15} strokeWidth={2.3} className="flex-shrink-0 text-text-muted" />
+          <select aria-label="Space" value={space ?? ''} onChange={(e) => move(e.target.value ? Number(e.target.value) : null)} className="absolute inset-0 w-full cursor-pointer opacity-0">
+            <option value="">Others</option>
+            {spaces?.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
             ))}
-            {extra.map((x, i) => (
-              <li key={`x${i}`}>
-                <span className="font-medium">{x.k}:</span> {x.t}
+          </select>
+        </label>
+        <textarea
+          value={title ?? named}
+          rows={1}
+          aria-label="Title"
+          placeholder="Title"
+          maxLength={200}
+          autoFocus={!note && !speak}
+          onChange={(e) => {
+            const v = e.target.value.replace(/\n/g, ' ')
+            setTitle(v)
+            page.current.title = v
+            touched()
+          }}
+          // A title wiped out goes back to what the note is about: a note is never without one.
+          onBlur={() => note && title !== null && !title.trim() && setTitle(null)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            document.querySelector<HTMLElement>('.note-body')?.focus()
+          }}
+          className="mt-2 block [field-sizing:content] w-full resize-none bg-transparent text-[1.5rem] leading-tight font-semibold tracking-[-0.02em] text-text placeholder:text-text-muted focus:outline-none"
+        />
+        {note && <p className="mt-1.5 text-[0.8125rem] text-text-muted">{[fullDate(note.date), note.added_by_name && `by ${note.added_by_name}`, alsoIn.length > 0 && `also in ${alsoIn.join(', ')}`].filter(Boolean).join(' · ')}</p>}
+      </div>
+
+      {(showPoints || decisions.length + concerns.length > 0) && (
+        <details open={points.length <= 5} className="group mb-5 rounded-2xl border border-border bg-bg-card px-4 py-3">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-[0.9375rem] font-semibold [&::-webkit-details-marker]:hidden">
+            <IconTile icon={Sparkles} color={color} size="xs" /> Key points
+            <span className="flex-1" />
+            <ChevronDown size={17} strokeWidth={2.2} className="text-text-muted group-open:rotate-180" />
+          </summary>
+          <ul className="mt-2.5 flex flex-col gap-2 text-[0.9375rem] leading-snug">
+            {showPoints &&
+              points.map((p, i) => (
+                <li key={i} className="flex gap-2.5">
+                  <span aria-hidden="true" className="flex h-[1.3rem] w-4 flex-shrink-0 items-center justify-center">
+                    <span className="h-[0.4375rem] w-[0.4375rem] rounded-full" style={{ background: color }} />
+                  </span>
+                  <span className="min-w-0">{p}</span>
+                </li>
+              ))}
+            {[...decisions.map((t) => ({ t, k: 'Decided', Icon: Check, c: 'green' })), ...concerns.map((t) => ({ t, k: 'Concern', Icon: TriangleAlert, c: 'sun' }))].map((x, i) => (
+              <li key={`x${i}`} className="flex gap-2.5">
+                <x.Icon aria-hidden="true" size={16} strokeWidth={2.6} className="mt-[0.15rem] flex-shrink-0" style={{ color: hue(x.c) }} />
+                <span className="min-w-0">
+                  <span className="font-semibold">{x.k}:</span> {x.t}
+                </span>
               </li>
             ))}
           </ul>
@@ -307,7 +341,9 @@ function Writing({ note, spaceId, speak = false, onMade }: { note?: Interaction;
               onSuccess: () => {
                 page.current = split(text.current) // nothing left to save on the way out
                 settled.current = text.current
-                navigate('/notes', { replace: true })
+                // Back to where it was opened from: its space, a person, a to-do.
+                if (before()) goBack()
+                else navigate('/notes', { replace: true })
               },
               onError: () => setSheet(null),
             })

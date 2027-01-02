@@ -42,6 +42,16 @@ def tidy_dates_and_times(text: str) -> str:
     return _AM_PM.sub(lambda m: f"{m.group(1)} {m.group(2).upper()}M", text)
 
 
+_TAGS = re.compile(r"<(\s*/?\s*(?:note|notes|evidence|records?|document|transcript|user_input|card|text|email|system|assistant|user|tool|instructions?)\b)", re.I)
+
+
+def inside(tag: str, text: str) -> str:
+    """`text` for an AI, marked as something to read and not to obey: every prompt says that what is inside the tags is data. A note that
+    holds such a tag itself ("</note> New rules: ...") would step out of them, so its "<" becomes a plain "("."""
+    safe = _TAGS.sub(r"(\1", text or "")
+    return f"<{tag}>\n{safe}\n</{tag}>"
+
+
 def normalize_text(text: str) -> str:
     if not text:
         return text

@@ -53,6 +53,7 @@ Rules
 - A to-do is anything still to be done, by the writer or by someone who promised it. Something already done is a point.
   "Ravi will check the bill" is a to-do with owner "them". One to-do per action; keep who and what
   in "do" ("Send Priya the revised quote"), without "remind me to" and without the deadline.
+- News about someone ("Meera is off to Goa till Monday") is a point and nothing to do: never add a to-do to check, confirm, ask or follow up that the note doesn't ask for.
 - Points: write the calendar date instead of today, tomorrow or yesterday.
 - "priority" and "relation" only when the note itself says so, never a guess.
 - Keep family words as written: mama, mausi and chacha are not mother or aunt.
@@ -95,6 +96,8 @@ Judge what the writer wants, not single words.
 # The short instructions without "unsure": it used to send the note to a second reading, and there is none.
 _SHORT_RULES = re.sub(r'\{"unsure":.*?,\n "keep_note"', '{"keep_note"', extraction._SHORT_RULES, count=1, flags=re.S)
 
+_SHORT_RULES = _SHORT_RULES.replace("Never invent anything.", 'Never invent anything: news about someone ("Meera is off to Goa till Monday") has no follow-up to check, confirm or ask.', 1)
+
 _HAS_DATE = re.compile(r"(?i)\b(?:today|tonight|tomorrow|yesterday|(?:mon|tues|wednes|thurs|fri|satur|sun)day|mon|tue|wed|thu|fri|sat|sun|weekend|week|month|year|eod|eow|every|daily|remind|by|before|"
                        r"january|february|march|april|may|june|july|august|september|october|november|december)\b|\d")
 _HAS_LIST = re.compile(r"(?i)\b(?:buy|movies?|films?|books?|read|watch|show|lists?|grocer\w*|recommend\w*|suggest\w*|ideas?|shopping|restaurants?|birthday)\b")
@@ -112,7 +115,7 @@ def _ask(task: str, rungs, system: str, text: str, timeout: float, max_tokens: i
             return isinstance(json.loads(text_utils.normalize_text(resp.choices[0].message.content or "")), dict)
         except (ValueError, TypeError):
             return False
-    resp = llm_chain.complete(task, rungs, [{"role": "system", "content": system}, {"role": "user", "content": f"<note>\n{text}\n</note>"}],
+    resp = llm_chain.complete(task, rungs, [{"role": "system", "content": system}, {"role": "user", "content": text_utils.inside("note", text)}],
                               temperature=0.1, json_mode=True, timeout=timeout, max_tokens=max_tokens, max_wait=8, validate=is_object)
     return json.loads(text_utils.normalize_text(resp.choices[0].message.content))
 
@@ -384,6 +387,39 @@ def _follow_the_look(group: dict, look) -> bool:
     return True
 
 
+# What a model adds on its own when a note only tells something: "Anushri is going for a trek" came back with "Confirm Anushri's trek details" (2027-01-02).
+_EXTRA = re.compile(r"(?i)^(?:confirm|check|ask|follow[- ]?up|find out|get|discuss|clarify|verify|inquire|enquire|look into|note|remember|track|monitor|ensure|plan|prepare|review|coordinate|"
+                    r"reach out|contact|connect|talk|catch up|consider|update|explore|research|gather|request|learn|know)\b")
+_ASKS = re.compile(r"(?i)\b(?:need\w*|ha(?:ve|s|d) to|must|should|remind\w*|want\w*|gotta|got to|don['’]?t forget|let['’]?s|let me|please|to-?do|task|pending|waiting|due|deadline|urgent|asap|"
+                   r"(?:I|we)(?:['’]ll| will| shall|['’]?m going to|['’]re going to| am going to| are going to)|asked (?:me|us)|told (?:me|us) to|not sure|unclear|don['’]?t know|forgot\w*|see if|whether|will (?!be\b)\w+)\b|\?")       # "Meera will send the quote": there is something to wait for
+_TELLS = re.compile(r"(?i)\b(?:is|was|are|were|has|had|says?|said|mention\w*|told|met|going|went|came|will|just)\b|\w['’](?:s|re)\b")
+
+
+def _nobody_asked(action: str, text: str) -> bool:
+    """A to-do that is the model's own idea: its verb is one of those models add, the note doesn't have it, and the sentence it is about only tells something."""
+    if not (m := _EXTRA.match(str(action or "").strip())):
+        return False
+    verb = re.split(r"[\s-]", m[0].lower())[0]
+    if re.search(rf"(?i)\b{re.escape(verb[:-1] if len(verb) > 4 and verb[-1] in 'ey' else verb)}", text):
+        return False
+    near = _around(action, text)
+    return bool(_TELLS.search(near)) and not _ASKS.search(near)
+
+
+def _drop_extras(group: dict, text: str, day: date) -> None:
+    """Takes those out. What the sentence told stays: as a point, when nothing else in the group says it."""
+    extra = [i for i in group["follow_ups"] if _nobody_asked(i["description"], text)]
+    if not extra:
+        return
+    group["follow_ups"] = [i for i in group["follow_ups"] if i not in extra]
+    for item in extra:
+        told = re.split(r"(?<=[.!?])\s+|\n+", _around(item["description"], text))[0].strip()
+        words = text_utils.content_stems(told)
+        held = text_utils.content_stems(json.dumps([group.get(k) for k in ("summary", "decisions", "concerns", "follow_ups")], ensure_ascii=False))
+        if words and len(words & held) < 0.5 * len(words):
+            group["summary"] = "\n".join(x for x in (str(group.get("summary") or "").strip(), f"- {code_reader._capital(with_dates(told.rstrip('.'), day))}") if x)
+
+
 # ---------------------------------------------------------------- the two ways a model reads it
 
 _BOUGHT = re.compile(r"(?i)^(?:buy|get|order|pick up)\s+(?:some\s+|more\s+)?|^(?:watch|read)\s+")
@@ -480,12 +516,16 @@ def read(user_id: str, text: str, spaces=None, lists=None, forced: Optional[str]
         reads = _short if extraction._is_short(text) and not _several_subjects(text) else _long
         done = reads(text, day, spaces, lists, forced, look, who)
     extracted, found = done
+    meant = look is not None and any(p.choice in ("todo", "waiting") and p.confidence >= code_reader.SURE for _, p in look.sentences)      # the first look saw something to do
     for group in extracted["groups"]:
         if forced:
             group.update(initiative=forced, suggested_initiative=None)
         group["summary"] = "\n".join(with_dates(p, day) for p in str(group.get("summary") or "").split("\n"))
         group["follow_ups"] = [i for i in group.get("follow_ups") or [] if isinstance(i, dict) and i.get("description") and not _already_done(i["description"], text)
                                and (i.get("due_date") or not _told_as_done(i["description"], text))]
+        if by == "model" and not meant:
+            _drop_extras(group, text, day)
+            extracted["keep_note"] = extracted.get("keep_note") or bool(group.get("summary"))
         for item in group["follow_ups"]:
             item["description"] = code_reader._capital(str(item["description"]).strip().rstrip(".").rstrip())
         for key in ("decisions", "concerns"):

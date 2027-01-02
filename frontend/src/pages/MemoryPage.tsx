@@ -1,16 +1,16 @@
-import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
 import { useMemory } from '../api/people'
 import FactRow from '../components/people/FactRow'
 import PageHeader from '../components/PageHeader'
 import { matchesAll, tokens } from '../lib/search'
+import { useKept } from '../lib/useTrail'
 
 // Every fact that is remembered, in plain sentences, by person. Tap one for the note it came from, to change it or forget it.
 export default function MemoryPage() {
   const { data, isError } = useMemory()
   const navigate = useNavigate()
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useKept('query', '')
   const words = tokens(query)
   const people = (data ?? [])
     .map((p) => ({ ...p, facts: p.facts.filter((f) => !words.length || matchesAll(words, [f.text, p.name, p.relation])) }))

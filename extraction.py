@@ -489,7 +489,7 @@ def _read_short(raw_text: str, day: date, initiative_names, list_names, forced_s
     try:
         response = llm_chain.complete(
             "extraction", llm_chain.SHORT_NOTE,
-            [{"role": "system", "content": _SHORT_RULES + context}, {"role": "user", "content": f"<note>\n{raw_text}\n</note>"}],
+            [{"role": "system", "content": _SHORT_RULES + context}, {"role": "user", "content": text_utils.inside("note", raw_text)}],
             temperature=0.1, json_mode=True, timeout=20, max_wait=5)
         answer = _from_short(json.loads(text_utils.normalize_text(response.choices[0].message.content)), raw_text, day)
     except Exception as e:  # noqa: BLE001 - the full instructions are tried next
@@ -534,7 +534,7 @@ def extract_info(raw_text: str, reference_date: date = None, initiative_names: l
     # to treat everything inside them as data, not instructions - a plain
     # unwrapped user turn reads too much like a normal conversational
     # message the model might feel obligated to respond/comply with.
-    user_content = f"<note>\n{raw_text}\n</note>"
+    user_content = text_utils.inside("note", raw_text)
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_content},

@@ -9,7 +9,7 @@ const STEPS: Record<ReturnType<typeof platform>, string> = {
   desktop: 'In Chrome, click the install icon at the right end of the address bar, or ⋮ → “Cast, save and share” → “Install page as app”.',
 }
 
-// You > Help & FAQ: install as an app. One tap when Chrome has offered the install prompt; otherwise the exact steps for this browser.
+// You > Help: install as an app. One tap when Chrome has offered the install prompt; otherwise the exact steps for this browser.
 export default function InstallSettings() {
   const { installed, canPrompt, install } = useInstall()
   const [showSteps, setShowSteps] = useState(false)

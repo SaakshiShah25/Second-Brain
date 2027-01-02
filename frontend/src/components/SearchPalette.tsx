@@ -7,11 +7,12 @@ import { useInitiatives } from '../api/initiatives'
 import { useLists } from '../api/lists'
 import { useNotes } from '../api/notes'
 import { useTasks } from '../api/tasks'
+import { useBackCloses } from '../lib/backCloses'
 import { notePoints } from '../lib/initiativeFilter'
 import { dueLabel } from '../lib/dates'
 import { matchesAll, rank, tokens } from '../lib/search'
 import { taskInitiativeId } from '../lib/taskOptions'
-import { useOpenSpace } from '../lib/useOpenSpace'
+import { placeOf, useOpenSpace } from '../lib/useOpenSpace'
 import { KindTile, SpaceIcon } from './IconTile'
 
 interface Hit {
@@ -38,6 +39,7 @@ export default function SearchPalette({ onClose }: { onClose: () => void }) {
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState(0)
   const list = useRef<HTMLDivElement>(null)
+  useBackCloses(onClose)
 
   const words = tokens(query)
   const spaceName = (id: number | null | undefined) => (id ? (initiatives.find((i) => i.id === id)?.name ?? 'Others') : 'Others')
@@ -85,7 +87,7 @@ export default function SearchPalette({ onClose }: { onClose: () => void }) {
           icon: t.item_list?.emoji ?? <span className="h-4 w-4 rounded-full border-2 border-text-faint" />,
           title: t.description,
           sub: [spaceName(taskInitiativeId(t)), t.item_list?.name, t.due_date ? dueLabel(t.due_date, t.due_time) : '', t.status === 'done' ? 'Done' : ''].filter(Boolean).join(' · '),
-          open: go(() => navigate(`/today?open=${t.id}`)),
+          open: go(() => navigate(placeOf(t))),
         }))
   const noteHits: Hit[] = !words.length
     ? []

@@ -1,11 +1,12 @@
 import { Check, Copy } from 'lucide-react'
 import { useState, type RefObject } from 'react'
+import { REPLY_BUTTON } from '../lib/replyButton'
+import { textToCopy } from '../lib/copyText'
 
-// Copies what is on screen, not the markdown behind it: `source` points at the rendered
-// message, so the plain-text copy reads like the message ("Category: Work", one line per
-// item, "- " for list items, no ** or _ marks) and a rich-text paste (Docs, Notes, Mail) keeps the bold and
-// the bullets. Without `source`, `text` is copied as it is.
-export default function CopyButton({ text, source }: { text: string; source?: RefObject<HTMLElement | null> }) {
+// Copies what is on screen, not the markdown behind it. `source` points at the rendered reply: pasted in Docs, Notes or Mail it keeps its
+// bold and its bullets, and pasted as plain text (WhatsApp, a text box) it keeps its lines and lists (lib/copyText.ts). Without `source`,
+// `text` is copied as it is. `label`: a small button with the word on it instead of only the icon.
+export default function CopyButton({ text, source, label = false }: { text: string; source?: RefObject<HTMLElement | null>; label?: boolean }) {
   const [copied, setCopied] = useState(false)
 
   if (!text.trim()) return null
@@ -13,17 +14,7 @@ export default function CopyButton({ text, source }: { text: string; source?: Re
   function readContent(): { plain: string; html: string | null } {
     const el = source?.current
     if (!el) return { plain: text, html: null }
-    // One line per paragraph / heading / list item, list items with a "- " (the bullet
-    // is drawn by CSS, so innerText alone would drop it).
-    const lines: string[] = []
-    el.querySelectorAll('p, li, h1, h2, h3, h4').forEach((node) => {
-      if (node.tagName === 'P' && node.closest('li')) return // already inside its list item
-      if (node.tagName === 'LI' && node.querySelector('li')) return // a parent item: its children are listed on their own
-      const line = (node as HTMLElement).innerText.replace(/\s+/g, ' ').trim()
-      if (line) lines.push(node.tagName === 'LI' ? `- ${line}` : line)
-    })
-    const plain = lines.join('\n')
-    return { plain: plain || text, html: el.innerHTML }
+    return { plain: textToCopy(el) || text, html: el.innerHTML }
   }
 
   async function handleCopy() {
@@ -58,6 +49,13 @@ export default function CopyButton({ text, source }: { text: string; source?: Re
     setTimeout(() => setCopied(false), 1500)
   }
 
+  if (label)
+    return (
+      <button type="button" onClick={handleCopy} className={REPLY_BUTTON}>
+        {copied ? <Check size={15} strokeWidth={2.4} className="text-success" /> : <Copy size={15} strokeWidth={2} />}
+        {copied ? 'Copied' : 'Copy'}
+      </button>
+    )
   return (
     <button
       type="button"

@@ -53,7 +53,7 @@ When a note mentions someone in your life, the App keeps a page for them: their 
 
 **Private spaces.** You can make a space Private. From then on nothing in it, and nothing you write or ask inside it, is sent to an AI provider or shown to an app you connected. It is stored encrypted on our server like everything else. What was sent to an AI provider before you made the space Private cannot be called back, and a message you write on Home without choosing the space first is read by an AI provider to work out where it belongs. Someone you share a Private space with sees what is in it.
 
-**Emails.** If you switch on reminders by email, the wording and date of those to-dos are sent through our email provider, Resend, to the address you sign in with, and stay in your mailbox like any email. What is in a Private space is not written in them.
+**Emails.** If you switch on reminders by email or the daily brief by email, the wording and date of the to-dos in them are sent through our email provider, Resend, to the address you sign in with, and stay in your mailbox like any email. What is in a Private space is not written in them.
 
 **On your device.** So that the App works without a connection, it keeps an encrypted copy of your notes, to-dos, lists and people in your browser or phone. Signing out deletes that copy. What you added offline and could not be sent yet stays there, encrypted, until you sign in on that device again. Spaces of the kind "On this phone" exist only on your device: we never receive them, cannot restore them, and they are lost if you lose the device, remove the App or clear its data without having made a backup.
 

@@ -444,6 +444,16 @@ body {
   .step-hint { animation: none; }
 }
 
+/* Tiles that can change places, while one of them is held (SpaceGrid). */
+@keyframes tile-stir {
+  0%, 100% { transform: rotate(-0.5deg); }
+  50% { transform: rotate(0.5deg); }
+}
+.tile-stir { animation: tile-stir 0.34s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .tile-stir { animation: none; }
+}
+
 /* The bell on the alarm card: a quick shake, like a ringing bell. */
 @keyframes alarm-ring {
   0%, 100% { transform: rotate(0); }
@@ -687,8 +697,17 @@ body {
     background-color: transparent;
   }
 }
+/* Over the row, not behind it: a row that can be swiped has a ground of its own. */
 .row-flash {
-  animation: row-flash 2.6s ease-out;
+  position: relative;
+}
+.row-flash::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  animation: row-flash 2.9s ease-out;
 }
 @keyframes added-in {
   from {
@@ -704,9 +723,12 @@ body {
   animation: added-in 0.22s ease-out;
 }
 @media (prefers-reduced-motion: reduce) {
-  .row-flash,
-  .added-in {
+  .added-in,
+  .row-flash::after {
     animation: none;
+  }
+  .row-flash::after {
+    background-color: color-mix(in srgb, var(--sb-accent) 22%, transparent);
   }
 }
 

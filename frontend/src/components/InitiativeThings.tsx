@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useNavigationType } from 'react-router-dom'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Check, ChevronDown, Pencil, Trash2 } from 'lucide-react'
 import { useUpdateList, useDeleteList } from '../api/lists'
@@ -6,6 +7,8 @@ import { useDeleteItem, useOrderTasks, useUpdateTaskStatus } from '../api/tasks'
 import type { ItemList, Task } from '../api/types'
 import { todayIso } from '../lib/items'
 import { DUE_GROUPS, dueGroup, inListOrder, inOrder, moveIn } from '../lib/order'
+import { useSeenOpen } from '../lib/useSeenOpen'
+import Celebrate from './Celebrate'
 import ConfirmDialog from './ConfirmDialog'
 import DragToSpace, { Sortable } from './DragToSpace'
 import ItemRow from './ItemRow'
@@ -14,12 +17,38 @@ import AddToSpace from './AddToSpace'
 import QuickAdd from './QuickAdd'
 import { toast } from './Toast'
 import { KindTile } from './IconTile'
+import { useKept } from '../lib/useTrail'
 
 type Handlers = {
   onToggle: (t: Task) => void
   onOpen: (t: Task) => void
   onDelete?: (t: Task) => void
   onSwipeRemove?: (t: Task) => void
+}
+
+const doneOf = (tasks: Task[]) => tasks.map((t) => ({ id: t.id, done: t.status === 'done' }))
+
+// How far a list is, told apart at a glance: a green tick when all of it is done, a ring that fills up while it is being worked through,
+// and only a quiet word when there is nothing on it.
+function ListState({ left, done }: { left: number; done: number }) {
+  if (!left && !done) return <span className="flex-shrink-0 text-[0.8125rem] text-text-faint">Empty</span>
+  if (!left) {
+    return (
+      <span className="flex flex-shrink-0 items-center gap-1 rounded-full bg-success/15 py-0.5 pr-2.5 pl-1.5 text-[0.8125rem] font-semibold text-success">
+        <Check size={14} strokeWidth={3} /> All done
+      </span>
+    )
+  }
+  const round = 2 * Math.PI * 6
+  return (
+    <span className="flex flex-shrink-0 items-center gap-1.5 text-[0.8125rem] font-medium text-text tabular-nums">
+      <svg width="16" height="16" viewBox="0 0 16 16" className="-rotate-90" aria-hidden="true">
+        <circle cx="8" cy="8" r="6" fill="none" strokeWidth="2.5" className="stroke-border-strong" />
+        {done > 0 && <circle cx="8" cy="8" r="6" fill="none" strokeWidth="2.5" strokeLinecap="round" stroke="var(--sb-success)" strokeDasharray={`${(round * done) / (done + left)} ${round}`} />}
+      </svg>
+      {done ? `${left} left` : `${left} ${left === 1 ? 'item' : 'items'}`}
+    </span>
+  )
 }
 
 // One list: its name (renamable while the lists are being edited), a small + that adds an entry to it - and keeps the
@@ -30,6 +59,8 @@ function ListBlock({
   spaceId,
   editing,
   onDeleteList,
+  startOpen,
+  flashId,
   ...row
 }: Handlers & {
   list: { id: number; name: string }
@@ -37,14 +68,21 @@ function ListBlock({
   spaceId: number | null
   editing: boolean
   onDeleteList: () => void
+  startOpen: boolean
+  flashId: number | null
 }) {
   // Closed until it is tapped: a space with ten lists is ten lines, not a wall of entries.
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useKept(`list${list.id}`, startOpen)
+  useEffect(() => {
+    if (startOpen) setOpen(true) // its entries may arrive after the list
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startOpen])
   const updateList = useUpdateList()
   const left = items.filter((t) => t.status === 'open').length
   const done = items.length - left
   return (
     <section aria-label={list.name}>
+      <Celebrate items={doneOf(items)} />
       <div className="flex min-h-12 items-center gap-1 pr-2 pl-3.5">
         {editing ? (
           <>
@@ -68,8 +106,8 @@ function ListBlock({
         <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={editing ? `Open ${list.name}` : undefined} className={`pressable flex min-h-12 min-w-0 items-center gap-2 pr-1.5 text-left ${editing ? '' : 'flex-1'}`}>
           {!editing && (
             <>
-              <h3 className={`min-w-0 flex-1 truncate text-[0.9375rem] ${open ? 'font-semibold' : 'font-medium'}`}>{list.name}</h3>
-              <span className="flex-shrink-0 text-[0.8125rem] text-text-muted tabular-nums">{items.length === 0 ? 'Empty' : left === 0 ? 'All done' : done ? `${left} left` : `${left} ${left === 1 ? 'item' : 'items'}`}</span>
+              <h3 className={`min-w-0 flex-1 truncate text-[0.9375rem] ${open ? 'font-semibold' : 'font-medium'} ${items.length && left === 0 ? 'text-text-muted' : ''}`}>{list.name}</h3>
+              <ListState left={left} done={done} />
             </>
           )}
           <ChevronDown size={18} strokeWidth={2} className={`flex-shrink-0 text-text-faint transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -80,7 +118,7 @@ function ListBlock({
           <div className="divide-y divide-border">
             <SortableContext items={items.map((t) => t.id)} strategy={verticalListSortingStrategy}>
             {items.map((t) => (
-              <Sortable key={t.id} task={t} group={`list${list.id}`}>
+              <Sortable key={t.id} task={t} group={`list${list.id}`} flash={t.id === flashId}>
                 <ItemRow task={t} compactDate onToggle={row.onToggle} onOpen={row.onOpen} onDelete={editing ? row.onDelete : undefined} onSwipeRemove={row.onSwipeRemove} swipe={false} />
               </Sortable>
             ))}
@@ -107,6 +145,7 @@ export default function InitiativeThings({
   spaceId = null,
   spaceName = 'this space',
   only,
+  at,
   short = false,
 }: {
   items: Task[]
@@ -115,6 +154,8 @@ export default function InitiativeThings({
   spaceName?: string
   // Which part of the space is open.
   only: 'todos' | 'lists'
+  // The one thing to show: scrolled to, glowing, its list open.
+  at?: number
   // On the space's own page: only the first few lists, with a way to see all of them.
   short?: boolean
 }) {
@@ -124,7 +165,10 @@ export default function InitiativeThings({
   const order = useOrderTasks()
   const [openId, setOpenId] = useState<number | null>(null)
   // The to-do just added: it glows for a moment, is scrolled into view and named in a toast, so you can see where it went.
-  const [flashId, setFlashId] = useState<number | null>(null)
+  // So does the one tapped somewhere else (a chat answer, the search), which is why this part was opened (not when coming back to it).
+  const shownNow = useNavigationType() === 'POP' ? undefined : at
+  const [flashId, setFlashId] = useState<number | null>(shownNow ?? null)
+  const openList = items.find((t) => t.id === shownNow)?.list_id
   useEffect(() => {
     if (flashId === null) return
     const timer = window.setTimeout(() => setFlashId(null), 3000)
@@ -132,12 +176,12 @@ export default function InitiativeThings({
   }, [flashId])
   useEffect(() => {
     if (flashId === null) return
-    document.querySelector(`[data-task-id="${flashId}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
-  }, [flashId, items])
+    document.querySelector(`[data-task-id="${flashId}"]`)?.scrollIntoView({ block: flashId === at ? 'center' : 'nearest', inline: 'nearest', behavior: 'smooth' })
+  }, [flashId, items, at])
   const [editLists, setEditLists] = useState(false)
   const [allLists, setAllLists] = useState(false)
   // To-dos you just ticked stay where they were, struck through, until you swipe them away (or leave the page).
-  const [justDone, setJustDone] = useState<Set<number>>(new Set())
+  const justDone = useSeenOpen(items.map((t) => ({ id: t.id, open: t.status === 'open' })))
   const [removing, setRemoving] = useState<{ id: number; name: string; count: number } | null>(null)
   const active = items.find((t) => t.id === openId) ?? null
   const todos = items.filter((t) => (t.status === 'open' || justDone.has(t.id)) && !t.list_id).sort(inOrder(todayIso()))
@@ -153,9 +197,7 @@ export default function InitiativeThings({
   }
   const row: Handlers = {
     onToggle: (t) => {
-      const finishing = t.status !== 'done'
-      if (!t.repeat) setJustDone((prev) => new Set(finishing ? prev.add(t.id) : [...prev].filter((id) => id !== t.id)))
-      updateStatus.mutate({ taskId: t.id, status: finishing ? 'done' : 'open', repeats: !!t.repeat })
+      updateStatus.mutate({ taskId: t.id, status: t.status === 'done' ? 'open' : 'done', repeats: !!t.repeat })
     },
     onOpen: (t) => setOpenId(t.id),
     onDelete: (t) => deleteItem.mutate(t.id),
@@ -183,9 +225,10 @@ export default function InitiativeThings({
         <div key={g.title} className="mb-5">
           {!(filled.length === 1 && g.title === 'No date') && (
             <h2 className={`mb-1.5 px-1 text-[0.875rem] font-semibold ${g.title === 'Overdue' ? 'text-danger' : 'text-text-muted'}`}>
-              {g.title} <span className="font-medium text-text-faint tabular-nums">{g.rows.length}</span>
+              {g.title} <span className="font-medium text-text-faint tabular-nums">{g.rows.filter((t) => t.status === 'open').length || 'done'}</span>
             </h2>
           )}
+          <Celebrate items={doneOf(g.rows)} />
           <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
             <SortableContext items={g.rows.map((t) => t.id)} strategy={verticalListSortingStrategy}>
             {g.rows.map((t) => (
@@ -202,7 +245,7 @@ export default function InitiativeThings({
     </section>
   )
   const rows = [...lists.entries()]
-  const shown = short && !allLists && !editLists && rows.length > SHORT + 1 ? rows.slice(0, SHORT) : rows
+  const shown = short && !allLists && !editLists && !openList && rows.length > SHORT + 1 ? rows.slice(0, SHORT) : rows
   const listsNode = (
     <section key="lists" aria-label="Lists" className="overflow-hidden rounded-2xl border border-border bg-bg-card">
       <div className="flex min-h-12 items-center gap-2 pr-2 pl-3.5">
@@ -222,7 +265,7 @@ export default function InitiativeThings({
       {rows.length === 0 && <p className="border-t border-border px-3.5 py-3 text-[0.875rem] text-text-muted">No lists yet. Tap + to start one, a reading list say.</p>}
       <div className="divide-y divide-border border-t border-border empty:hidden">
         {shown.map(([id, l]) => (
-          <ListBlock key={id} list={{ id, name: l.name }} items={l.items} spaceId={spaceId} editing={editLists} onDeleteList={() => setRemoving({ id, name: l.name, count: l.items.length })} {...row} />
+          <ListBlock key={id} startOpen={id === openList} flashId={flashId} list={{ id, name: l.name }} items={l.items} spaceId={spaceId} editing={editLists} onDeleteList={() => setRemoving({ id, name: l.name, count: l.items.length })} {...row} />
         ))}
         {shown.length < rows.length && (
           <button type="button" onClick={() => setAllLists(true)} className="pressable flex min-h-12 w-full items-center px-3.5 text-[0.875rem] font-medium text-accent">

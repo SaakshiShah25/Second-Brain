@@ -13,18 +13,21 @@ import { InitiativeView } from '../components/InitiativePage'
 import NewSpaceSheet from '../components/NewSpaceSheet'
 import SpaceGrid from '../components/SpaceGrid'
 import SpaceTile, { NewTile, spaceCounts, spaceStats } from '../components/SpaceTile'
+import { useSeenOpen } from '../lib/useSeenOpen'
 import ItemRow from '../components/ItemRow'
 import OnThisPhone, { PhoneHits, usePhoneHitCount } from '../components/phone/OnThisPhone'
 import SharedWithYou from '../components/sharing/SharedWithYou'
 import ItemSheet from '../components/ItemSheet'
 import { NoteRows } from '../components/SpaceNotes'
 import PageHeader from '../components/PageHeader'
+import TodayIs from '../components/TodayIs'
 import { useConnection } from '../lib/connection'
-import { useInitiativeFilter } from '../lib/initiativeFilter'
+import { SPACE_PARTS, useInitiativeFilter } from '../lib/initiativeFilter'
 import { matchesAll, rank, tokens } from '../lib/search'
 import { taskInitiativeId } from '../lib/taskOptions'
 import { useIsDesktop } from '../lib/useIsDesktop'
 import { KindTile, SpaceIcon } from '../components/IconTile'
+import { useKept } from '../lib/useTrail'
 
 // Spaces: everything is organised by initiative (a "space"), not by date - its notes, to-dos and things
 // it collects. Each space reads as
@@ -41,7 +44,7 @@ export default function NotesPage() {
   const { data: taskData } = useTasks('all')
   const { data: allLists } = useLists()
   const [filter, setFilter] = useInitiativeFilter()
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useKept('query', '')
 
   // Notes grouped by initiative id, 0 = Others.
   const groups = useMemo(() => {
@@ -97,10 +100,11 @@ export default function NotesPage() {
   const listHits = words.length
     ? (allLists ?? []).filter((l) => inFocus(l.initiative_id) && matchesAll(words, [l.name, spaceName(l.initiative_id)])).sort((a, b) => rank(words, b.name) - rank(words, a.name))
     : []
+  const justDone = useSeenOpen((taskData?.tasks ?? []).map((t) => ({ id: t.id, open: t.status === 'open' }))) // ticked while looking: they keep their place
   const itemHits = words.length
     ? (taskData?.tasks ?? [])
         .filter((t) => inFocus(taskInitiativeId(t)) && matchesAll(words, [t.description, t.detail, t.item_list?.name, spaceName(taskInitiativeId(t))]))
-        .sort((a, b) => (a.status === b.status ? 0 : a.status === 'open' ? -1 : 1) || rank(words, b.description) - rank(words, a.description))
+        .sort((a, b) => Number(a.status === 'done' && !justDone.has(a.id)) - Number(b.status === 'done' && !justDone.has(b.id)) || rank(words, b.description) - rank(words, a.description))
     : []
   const searchResults = words.length
     ? (notes ?? []).filter((n) => inFocus(n.initiative_id) && matchesAll(words, [n.summary, n.raw_text, n.initiative?.name, n.initiative_id ? undefined : 'others']))
@@ -113,7 +117,6 @@ export default function NotesPage() {
   const goToSpace = (id: number | null | undefined) => {
     setFilter(id ? id : -1)
     setQuery('')
-    document.getElementById('app-scroll')?.scrollTo({ top: 0 })
   }
   const heading = (text: string, n: number) => (
     <h3 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">
@@ -192,7 +195,6 @@ export default function NotesPage() {
                 onClick={() => {
                   setFilter(null)
                   setQuery('')
-                  document.getElementById('app-scroll')?.scrollTo({ top: 0 })
                 }}
                 className="pressable flex min-h-11 flex-shrink-0 items-center gap-1.5 rounded-[1.4rem] border border-border-strong bg-bg-card px-3.5 text-[0.9375rem] font-semibold shadow-card lg:hidden"
               >
@@ -230,6 +232,7 @@ export default function NotesPage() {
       {!inSpace && (
         <PageHeader
           title="Spaces"
+          subtitle={<TodayIs />}
           actions={
             <button type="button" onClick={() => navigate('/links')} className="pressable flex h-10 items-center gap-1.5 rounded-full px-3 text-[0.9375rem] font-medium text-text-muted">
               <Link2 size={18} strokeWidth={2} /> Links
@@ -326,7 +329,8 @@ export default function NotesPage() {
         <>
         <InitiativeView
           key={focusId}
-          onCollapse={() => setFilter(null)}
+          part={SPACE_PARTS.find((p) => p === searchParams.get('part')) ?? null}
+          at={Number(searchParams.get('at')) || undefined}
           initiative={focusInitiative}
           notes={(groups.get(focusId) ?? empty).notes}
           items={itemGroups.get(focusId) ?? []}
@@ -345,10 +349,7 @@ export default function NotesPage() {
               notes={groups.get(b.id)?.notes ?? []}
               items={itemGroups.get(b.id) ?? []}
               lists={listCount(b.id)}
-              onOpen={() => {
-                setFilter(b.id === 0 ? -1 : b.id)
-                document.getElementById('app-scroll')?.scrollTo({ top: 0 })
-              }}
+              onOpen={() => setFilter(b.id === 0 ? -1 : b.id)}
             />
           )}
         />

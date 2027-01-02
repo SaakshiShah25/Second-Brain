@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, CalendarCheck, MapPin, MessageCircle, SquarePen, TextAlignStart, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ArrowDown, CalendarCheck, MapPin, SquarePen, TextAlignStart, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { stopMessage, useChat, useInvalidateOnCapture, whatBecameOf } from '../api/chat'
@@ -30,6 +30,7 @@ import { useChatSession } from '../chat/ChatSessionContext'
 import { deleteCapture } from '../lib/undoCapture'
 import { useVoiceInput } from '../lib/useVoiceInput'
 import { splitLeadingMention } from '../lib/mention'
+import { openHistory } from '../lib/openHistory'
 import { isOffline } from '../lib/connection'
 import { useUsageMode } from '../lib/usageMode'
 import { groupChatByDay } from '../lib/chatDays'
@@ -38,35 +39,33 @@ import { useNotes } from '../api/notes'
 import { getInitiativeStyle } from '../lib/initiativeStyle'
 import { LONG } from '../lib/conversations'
 import { type Kind } from '../lib/kinds'
-import IconTile, { KindTile } from '../components/IconTile'
+import { KindTile } from '../components/IconTile'
+import { landingNow, topNow } from '../lib/trail'
 
-const RESTED = 3 * 3600_000 // a chat left alone this long doesn't greet you when you come back; it is one tap away
+const RESTED = 3 * 3600_000 // a chat left alone this long doesn't greet you when you come back: a new one does, and the old one is in the panel
+let lookedAt = { chat: '', at: 0 } // the chat last on screen, and when: an old one opened again on purpose is still there after a look at another page
 
 // The chips sit over the scrolling chat: a see-through tint lets the words behind show through,
 // so the tint is mixed into the page colour to make an opaque one.
 const SOLID_CHIP = { background: 'color-mix(in srgb, var(--sb-accent) 14%, var(--sb-bg))' }
 
-// The conversation so far goes to the AI with a question. What came out of a Private space, or went into one, stays out of it,
-// together with the message that brought it up.
-function openHistory(messages: ChatMessage[], privateIds: Set<number>) {
-  const closed = messages.map((m) => !!m.private || !!m.waiting || !!m.capture?.parts.some((p) => p.initiative_id !== null && privateIds.has(p.initiative_id)))
-  return messages.filter((m, i) => !closed[i] && !(m.role === 'user' && closed[i + 1])).map(({ role, content }) => ({ role, content }))
-}
-
 // Home, and the one chat for everything. A space can be attached to it: what is said is then saved there, and answered from there first.
 export default function ChatPage() {
-  const { current, messages, setMessages, space: spaceId, setSpace, start, chats: allChats, open } = useChatSession()
-  const last = allChats.find((c) => c.count > 0)
+  const { current, messages, setMessages, space: spaceId, setSpace, start } = useChatSession()
   const [params, setParams] = useSearchParams()
   const pageRef = useRef<HTMLDivElement>(null)
   const drawerRef = useRef<HTMLElement>(null)
   const scrimRef = useRef<HTMLDivElement>(null)
   const [showChats, setShowChats] = useSwipeDrawer(pageRef, drawerRef, scrimRef)
   const { count: todayCount } = useMyToday()
-  const [rested, setRested] = useState(() => {
+  // Before anything is drawn, so that the old chat never shows for a moment. What is written next then starts a chat of its own.
+  useLayoutEffect(() => {
     const last = messages[messages.length - 1]?.at
-    return !!last && Date.now() - new Date(last).getTime() > RESTED
-  })
+    const justOpen = lookedAt.chat === current.id && Date.now() - lookedAt.at < RESTED
+    if (last && !justOpen && Date.now() - new Date(last).getTime() > RESTED) start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => () => void (lookedAt = { chat: current.id, at: Date.now() }), [current.id])
   const { state: handed } = useLocation() as { state: { draft?: string } | null }
   const [inputText, setInputText] = useState(handed?.draft ?? '') // words shared from another app (SharePage)
   // A starter's example, shown in the empty box until it is used, replaced or closed.
@@ -114,11 +113,15 @@ export default function ChatPage() {
   // scrollIntoView on the anchor - the composer is sticky over the bottom
   // of that container, so aligning the anchor to the viewport's bottom
   // edge would leave the newest message hidden behind it.
+  const left = useRef(landingNow() === 'back' && topNow() > 0 ? 0 : -1) // come back to: it stays where it was until something new is said
   useEffect(() => {
-    if ((messages.length === 0 || rested) && !isBusy) return
+    if (messages.length === 0 && !isBusy) return
+    if (left.current === 0) left.current = messages.length
+    if (left.current === messages.length && !isBusy) return
+    left.current = -1
     const scroller = scrollAnchorRef.current?.closest('#app-scroll')
     scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
-  }, [messages, isBusy, rested])
+  }, [messages, isBusy])
 
   // A long conversation: once you have scrolled well away from the bottom, a round arrow jumps back to the box.
   const [awayFromBottom, setAwayFromBottom] = useState(false)
@@ -140,7 +143,6 @@ export default function ChatPage() {
   }
 
   function appendMessage(role: 'user' | 'assistant', content: string, extras: Partial<ChatMessage> = {}) {
-    setRested(false)
     setMessages((prev) => [...prev, { role, content, at: new Date().toISOString(), ...extras }])
   }
 
@@ -238,7 +240,7 @@ export default function ChatPage() {
         profiles: queryClient.getQueriesData<PersonProfile>({ queryKey: ['people'] }).flatMap(([, p]) => (p?.person && p.facts ? [p] : [])),
       }
       appendMessage('user', text, { private: true })
-      appendMessage('assistant', answerOffline(text, on, todayIso(), spaceId ?? toSpace), { status: true, private: true, saveAsNote: text })
+      appendMessage('assistant', answerOffline(text, on, todayIso(), spaceId ?? toSpace), { status: true, answer: true, private: true, saveAsNote: text })
       return
     }
     const op = makeOp('message', text, { text, initiative_id: space, space_id: spaceId || null, as_note: asNote, geo_lat: pendingLocation?.lat ?? null, geo_lng: pendingLocation?.lng ?? null }, { chat: null })
@@ -356,7 +358,6 @@ export default function ChatPage() {
     }
     if (arrived.current) return
     if (from !== null) {
-      setRested(false)
       setSpace(Number(from) || null)
     }
     if ((from !== null ? Number(from) : spaceId) && !spacesKnown) return // is it a Private one? Not a word is recorded before that is known
@@ -380,12 +381,11 @@ export default function ChatPage() {
 
   const hasPending = false
   const showTyping = isBusy && !hasPending && !isRecording && !voice.isTranscribing
-  const isEmpty = (messages.length === 0 || rested) && !isBusy && current.messages !== null
+  const isEmpty = messages.length === 0 && !isBusy && current.messages !== null
 
   function newChat() {
     setExample(null)
     start()
-    setRested(false)
     setInputText('')
     document.getElementById('app-scroll')?.scrollTo({ top: 0 })
   }
@@ -443,37 +443,19 @@ export default function ChatPage() {
               <Greeting />
               <p className="mt-1.5 text-[0.9375rem] text-text-muted">Say or write anything. It finds its own place.</p>
             </div>
-            {last && (
-              <button
-                type="button"
-                onClick={() => {
-                  open(last.id)
-                  setRested(false)
-                }}
-                className="pressable mb-3 flex min-h-14 w-full items-center gap-3.5 rounded-2xl border border-border px-4 py-2.5 text-left"
-              >
-                <IconTile icon={MessageCircle} size="sm" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[0.8125rem] text-text-muted">Carry on with</span>
-                  <span className="block truncate text-[0.9375rem] font-medium">{last.title || 'Your last chat'}</span>
-                </span>
-              </button>
-            )}
-            {!last && (
-              <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
-                {starters.map(({ kind, title, body, onClick }) => (
-                  <li key={title}>
-                    <button type="button" onClick={onClick} disabled={isBusy} className="pressable flex w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-50">
-                      <KindTile kind={kind} />
-                      <span className="min-w-0">
-                        <span className="block text-[0.9375rem] font-medium">{title}</span>
-                        <span className="block truncate text-[0.8125rem] text-text-muted">{body}</span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
+              {starters.map(({ kind, title, body, onClick }) => (
+                <li key={title}>
+                  <button type="button" onClick={onClick} disabled={isBusy} className="pressable flex w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-50">
+                    <KindTile kind={kind} />
+                    <span className="min-w-0">
+                      <span className="block text-[0.9375rem] font-medium">{title}</span>
+                      <span className="block truncate text-[0.8125rem] text-text-muted">{body}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 
@@ -618,7 +600,6 @@ export default function ChatPage() {
         onClose={() => setShowChats(false)}
         onPick={() => {
           setShowChats(false)
-          setRested(false)
         }}
         panel={drawerRef}
         scrim={scrimRef}

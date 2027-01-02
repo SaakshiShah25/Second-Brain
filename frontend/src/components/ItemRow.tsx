@@ -3,7 +3,7 @@ import { Bell, Check, Flag, Repeat as RepeatIcon, Trash2, TriangleAlert } from '
 import type { Task } from '../api/types'
 import { datedLabel, dueLabel, isoLocal, midSentence, timeLabel } from '../lib/dates'
 import { isOverdue, repeatLabel } from '../lib/items'
-import { bellLabel, reminderComing } from '../lib/dueReminder'
+import { bellLabel, reminderComing, reminderShort } from '../lib/dueReminder'
 import { PRIORITIES, priorityOf } from '../lib/taskOptions'
 import { remindedOnly, timeSlot, timeToday } from '../lib/timeline'
 import ConfirmDialog from './ConfirmDialog'
@@ -67,6 +67,11 @@ export default function ItemRow({
       : dueLabel(task.due_date, task.due_time)
     : ''
   const facts = [
+    done ? (
+      <span key="done" className="flex-shrink-0 font-medium whitespace-nowrap text-success">
+        Completed
+      </span>
+    ) : null,
     priority === 'high' && !done ? (
       <span key="p" className="flex flex-shrink-0 items-center gap-1 whitespace-nowrap font-medium" style={{ color: priorityColor }}>
         <Flag size={12} strokeWidth={2.4} fill="currentColor" />
@@ -79,15 +84,21 @@ export default function ItemRow({
       </span>
     ) : null,
     // Always says "Due", so it can't be mistaken for the reminder.
-    when && !timeline ? (
+    when && !timeline && !done ? (
       <span key="d" className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap ${overdue ? 'font-medium text-danger' : ''}`}>
         {overdue && <TriangleAlert size={12} strokeWidth={2.2} />}
         Due {midSentence(when)}
       </span>
     ) : null,
+    // The bell at the end of the row says that one is coming; this says when, unless it simply rings at the due time.
+    !timeline && !done && reminderShort(task) ? (
+      <span key="m" className="flex-shrink-0 whitespace-nowrap">
+        Reminds you {reminderShort(task)}
+      </span>
+    ) : null,
     task.assignee_name ? (
       <span key="w" className="flex-shrink-0 whitespace-nowrap">
-        For {task.assignee_name}
+        Owner: {task.assignee_name}
       </span>
     ) : null,
     task.repeat ? (
@@ -146,8 +157,9 @@ export default function ItemRow({
         </span>
         {task.detail && !done && <span className="mt-0.5 line-clamp-1 block text-[0.8125rem] text-text-muted">{task.detail}</span>}
         {facts.length > 0 && (
-          <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-text-muted">
-            {facts.flatMap((f, i) => (i === 0 ? [f] : [<span key={`s${i}`} className="text-text-faint">·</span>, f]))}
+          <span className={`mt-1 flex min-w-0 flex-wrap items-center gap-y-0.5 text-[0.8125rem] text-text-muted ${timeline ? 'gap-x-1.5' : 'gap-x-2.5'}`}>
+            {/* Elsewhere than on Today the line can wrap, and a dot would be left hanging at its end: there the gap alone separates. */}
+            {facts.flatMap((f, i) => (i === 0 || !timeline ? [f] : [<span key={`s${i}`} className="text-text-faint">·</span>, f]))}
           </span>
         )}
       </button>

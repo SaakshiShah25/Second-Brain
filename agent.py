@@ -560,7 +560,7 @@ def _write(rt: "_Run", question: str, convo: str, pack: str, looked_up_tasks: bo
         "answer", llm_chain.ANSWER_WHOLE if whole else llm_chain.ANSWER,
         [{"role": "system", "content": (_WHOLE_PROMPT if whole else _ANSWER_PROMPT) + (lookups.ADD_UP if add else "")},
          {"role": "user", "content": (f"Recent conversation:\n{convo}\n\n" if convo else "")
-                                     + f"<evidence>\n{pack}\n</evidence>\n\nToday is {today.isoformat()} ({today.strftime('%A')}).\n"
+                                     + text_utils.inside("evidence", pack) + f"\n\nToday is {today.isoformat()} ({today.strftime('%A')}).\n"
                                      f"User's question: {question}" + (f"\n({meant})" if meant else "")}],
         temperature=0.3, json_mode=True, timeout=40, max_wait=6,
     )
@@ -948,7 +948,7 @@ def answer_about_person(user_id: str, person_id: int, question: str) -> Optional
     resp = llm_chain.complete(
         "answer", llm_chain.ANSWER,
         [{"role": "system", "content": _ANSWER_PROMPT},
-         {"role": "user", "content": f"<evidence>\n{pack_text}\n</evidence>\n\n"
+         {"role": "user", "content": text_utils.inside("evidence", pack_text) + "\n\n"
                                      f"The user is asking about {name}, so every he/she/they/him/her in the question means {name}.\n"
                                      f"User's question: {question}"}],
         temperature=0.3, json_mode=True, timeout=40, max_wait=6,

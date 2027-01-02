@@ -235,7 +235,7 @@ def describe(text: str, on_ai=None, today: Optional[date] = None) -> Optional[di
         on_ai()
     reply = llm_chain.complete("card", llm_chain.SHORT_NOTE, [
         {"role": "system", "content": _DESCRIBE},
-        {"role": "user", "content": f"<card>\n{text[:300]}\n</card>\nToday is {today.isoformat()}."}], temperature=0.1, json_mode=True, timeout=20)
+        {"role": "user", "content": text_utils.inside("card", text[:300]) + f"\nToday is {today.isoformat()}."}], temperature=0.1, json_mode=True, timeout=20)
     try:
         return clean(json.loads(text_utils.normalize_text(reply.choices[0].message.content)))
     except (json.JSONDecodeError, TypeError):

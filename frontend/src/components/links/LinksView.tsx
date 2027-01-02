@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { useNavigationType } from 'react-router-dom'
 import { Play, Plus } from 'lucide-react'
 import { useSaveLink } from '../../api/documents'
 import { useInitiatives } from '../../api/initiatives'
@@ -16,14 +17,14 @@ import LinkSheet from './LinkSheet'
 const CHIP = 'pressable h-9 flex-shrink-0 rounded-full px-3.5 text-[0.875rem] font-medium'
 
 // Saved links, of one space or of all of them. Paste one to add it; videos and songs play right here.
-export default function LinksView({ spaceId }: { spaceId?: number }) {
+export default function LinksView({ spaceId, at }: { spaceId?: number; at?: number }) {
   const { data } = useTasks('all')
   const { data: spaces } = useInitiatives()
   const save = useSaveLink()
   const [text, setText] = useState('')
   const [tag, setTag] = useState<string | null>(null)
   const [showDone, setShowDone] = useState(false)
-  const [openId, setOpenId] = useState<number | null>(null)
+  const [openId, setOpenId] = useState<number | null>(useNavigationType() === 'POP' ? null : (at ?? null)) // the one that was tapped elsewhere
   const mine = (data?.tasks ?? []).filter((t): t is Task => isSavedLink(t) && (spaceId === undefined || (taskInitiativeId(t) ?? 0) === spaceId))
   const tags = [...new Set(mine.flatMap((t) => t.link!.tags ?? []))].sort((a, b) => a.localeCompare(b))
   const doneCount = mine.filter((t) => t.status === 'done').length

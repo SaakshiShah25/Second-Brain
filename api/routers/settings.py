@@ -9,7 +9,7 @@ get_user_preference()/update_user_preference() and schema.sql section 18.
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 import billing
@@ -22,6 +22,7 @@ import meetings
 import people
 import push_notify
 from api.auth import get_current_user_id
+from api.rate_limit import limiter
 from api.schemas import EmailPrefUpdate, UserPreferenceUpdate
 
 router = APIRouter()
@@ -44,7 +45,7 @@ def _with_server(user_id: str, prefs: dict) -> dict:
 
 @router.put("/email")
 def update_email(body: EmailPrefUpdate, user_id: str = Depends(get_current_user_id)):
-    if not email_reminders.ready():
+    if not db.email_reminders_supported():
         raise HTTPException(503, "Emails aren't set up on this server yet.")
     fields = {}
     if body.morning_on is not None:
@@ -61,6 +62,22 @@ def update_email(body: EmailPrefUpdate, user_id: str = Depends(get_current_user_
     if fields:
         db.set_email_pref(user_id, **fields)
     return email_reminders.public(user_id)
+
+
+@router.post("/email/test")
+@limiter.limit("5/hour")
+def send_brief_now(request: Request, user_id: str = Depends(get_current_user_id)):
+    """Today's brief, now, to the person's own confirmed address."""
+    if not email_reminders.ready():
+        raise HTTPException(503, "This copy of the app can't send emails.")
+    try:
+        sent = email_reminders.send_now(user_id)
+    except Exception as e:  # noqa: BLE001
+        print(f"[warn] a brief asked for now couldn't be sent: {type(e).__name__}")
+        raise HTTPException(502, "The email couldn't be sent just now. Please try again later.") from e
+    if not sent:
+        raise HTTPException(409, "Confirm your email address first, then try again.")
+    return {"ok": True}
 
 
 @router.patch("")

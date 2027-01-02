@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
 import { Check, ChevronDown, ChevronRight, FilePlus2, Lock, Plus, Search, Trash2, X } from 'lucide-react'
 import { useAddBundle, useBundles, useDeleteBundle, useDocuments, useSearchDocuments, type BundleState, type DocumentItem } from '../api/documents'
 import Button from '../components/Button'
@@ -14,20 +13,22 @@ import PageHeader from '../components/PageHeader'
 import Sheet from '../components/Sheet'
 import { daysUntil, DOCUMENT_CATEGORIES, EXPIRING_SOON_DAYS } from '../lib/documentCategories'
 import { docName } from '../lib/documentShare'
+import { useKept } from '../lib/useTrail'
+import { useAsked } from '../lib/useAsked'
 
 // Everything kept: ask for files by name, see what is about to expire, and what a visa or a loan still needs.
 export default function DocumentsPage() {
   const { data, isLoading, isError, refetch } = useDocuments()
   const { data: checklists } = useBundles()
-  const [params, setParams] = useSearchParams()
+  const [openId, setOpenId] = useAsked()
   const search = useSearchDocuments()
   const [words, setWords] = useState('')
-  const [category, setCategory] = useState<string | null>(null)
+  const [category, setCategory] = useKept<string | null>('category', null)
   const [uploading, setUploading] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const all = data?.documents ?? []
-  const opened = all.find((d) => d.id === Number(params.get('open')))
-  const open = (id: number | null) => setParams(id ? { open: String(id) } : {}, { replace: true })
+  const opened = all.find((d) => d.id === Number(openId))
+  const open = (id: number | null) => setOpenId(id ? String(id) : null)
   const kinds = DOCUMENT_CATEGORIES.filter((c) => all.some((d) => d.category === c.name))
   const soon = all.filter((d) => (daysUntil(d.expiry_date) ?? 999) <= EXPIRING_SOON_DAYS).sort((a, b) => a.expiry_date!.localeCompare(b.expiry_date!))
   const shown = all.filter((d) => !category || d.category === category)

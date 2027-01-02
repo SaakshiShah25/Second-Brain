@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
-import { ArrowRight, Check, ChevronLeft } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { ArrowRight, Check } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useNow } from '../api/boards'
 import { useEditTask } from '../api/tasks'
+import BackLink from '../components/BackLink'
+import Celebrate from '../components/Celebrate'
 import DayRows from '../components/DayRows'
 import NowCards from '../components/NowCards'
 import QuickAdd from '../components/QuickAdd'
@@ -20,7 +22,6 @@ const ELSE = ['document', 'person_date', 'todo_date', 'meeting']
 // papers running out, something to rediscover) is under it, or beside it on a laptop.
 export default function MyTodayPage() {
   const d = useMyToday()
-  const navigate = useNavigate()
   const { data: near } = useNow()
   const edit = useEditTask()
   const shown = new Set([...d.late, ...d.timed, ...d.loose, ...d.important, ...d.tomorrow].map((x) => x.task?.id))
@@ -28,6 +29,7 @@ export default function MyTodayPage() {
   const free = d.loaded && d.count === 0
   const date = d.now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
 
+  const todosOf = (things: DayThing[]) => things.flatMap((x) => (x.task && !x.later && x.kind !== 'birthday' ? [{ id: x.task.id, done: x.task.status === 'done' }] : []))
   const section = (title: string, things: DayThing[], { showDate = false, action, danger = false, big = false }: { showDate?: boolean; action?: ReactNode; danger?: boolean; big?: boolean } = {}) =>
     things.length > 0 && (
       <section className="mb-6" aria-label={title}>
@@ -35,12 +37,13 @@ export default function MyTodayPage() {
           <h2 className={`text-[1.0625rem] font-semibold ${danger ? 'text-danger' : ''}`}>{title}</h2>
           {action}
         </div>
-        <DayRows things={things} showDate={showDate} big={big} />
+        {!big && <Celebrate items={todosOf(things)} />}
+        <DayRows things={things} showDate={showDate} big={big} onTick={d.tick} />
       </section>
     )
 
   // A repeating one is ticked, not moved: moving it would move every later turn too.
-  const movable = d.late.filter((x) => !x.task!.repeat)
+  const movable = d.late.filter((x) => !x.task!.repeat && x.task!.status !== 'done')
   function moveToToday() {
     for (const { task } of movable) edit.mutate({ taskId: task!.id, ...dueChange(task!, { due_date: todayIso(), due_time: null }).fields })
     toast(movable.length === 1 ? 'Moved to today' : `${movable.length} moved to today`)
@@ -48,10 +51,9 @@ export default function MyTodayPage() {
 
   return (
     <div>
+      <Celebrate items={todosOf([...d.late, ...d.timed, ...d.loose])} />
       <header className="mb-5">
-        <button type="button" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))} aria-label="Back" className="pressable -ml-2 flex h-11 w-10 items-center justify-center text-text-muted lg:hidden">
-          <ChevronLeft size={24} strokeWidth={2} />
-        </button>
+        <BackLink to="/" label="Home" className="lg:hidden" />
         <p className="text-[0.9375rem] font-medium text-accent">{date}</p>
         <h1 className="font-display text-[2rem] leading-[1.15] font-semibold tracking-[-0.03em]">My today</h1>
         {d.loaded && <p className="mt-1.5 text-[1.0625rem] text-text-muted">{daySentence(d)}</p>}
@@ -67,7 +69,7 @@ export default function MyTodayPage() {
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-10">
         <div>
-          {d.next && section(`Next, ${until(d.next.time!, d.now)}`, [d.next], { big: true })}
+          {d.next && section(d.next.task?.status === 'done' ? 'Next' : `Next, ${until(d.next.time!, d.now)}`, [d.next], { big: true })}
           {free && (
             <div className="mb-6 rounded-2xl bg-bg-elevated px-5 py-8 text-center">
               <span className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-success text-bg">

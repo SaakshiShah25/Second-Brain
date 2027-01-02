@@ -53,7 +53,7 @@ export default function DueReminderSheet({ task, onClose }: { task: Task; onClos
   const { offline, unreachable } = useConnection()
   const emailZone = useEmailChoice()
   // Not for what repeats every few hours, and not for one given to somebody else: the reminder is theirs.
-  const canEmail = !!settings?.email && !offline && !unreachable && !task.assignee && !/^hours:/.test(task.repeat ?? '') && (reminderComing(task) || !!task.remind_email)
+  const canEmail = !!settings?.email && settings.email.sends !== false && !offline && !unreachable && !task.assignee && !/^hours:/.test(task.repeat ?? '') && (reminderComing(task) || !!task.remind_email)
   async function toggleEmail() {
     if (task.remind_email) return save({ remind_email: false })
     if (settings?.email?.timezone !== deviceTimeZone()) await emailZone.mutateAsync({ timezone: deviceTimeZone() }).catch(() => {}) // so it comes by the clock here

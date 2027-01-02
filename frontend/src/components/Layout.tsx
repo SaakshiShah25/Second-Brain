@@ -13,7 +13,7 @@ import NotificationPrompt from './NotificationPrompt'
 import AlarmOverlay from './AlarmOverlay'
 import Sheet from './Sheet'
 import { useInitiatives } from '../api/initiatives'
-import { setInitiativeFilter, useInitiativeFilter } from '../lib/initiativeFilter'
+import { useInitiativeFilter } from '../lib/initiativeFilter'
 import { useOpenSpace } from '../lib/useOpenSpace'
 import SearchPalette from './SearchPalette'
 import { useAuth } from '../auth/AuthContext'
@@ -21,6 +21,7 @@ import { useTasks } from '../api/tasks'
 import { openCountsByInitiative } from '../lib/items'
 import { savedName } from '../lib/displayName'
 import { isDesktopNow, useIsDesktop } from '../lib/useIsDesktop'
+import { useTrail } from '../lib/useTrail'
 import { SpaceIcon } from './IconTile'
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.userAgent)
@@ -232,6 +233,7 @@ export default function Layout() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [])
+  useTrail(user?.id)
   const { pathname, search } = useLocation()
   const navigate = useNavigate()
   const [help, setHelp] = useState(false)
@@ -239,8 +241,8 @@ export default function Layout() {
   // Every time the app opens it starts on Home with Spaces showing all its tiles - never wherever it was left. Only a
   // bare tab address is sent Home; a link that opens something specific (a notification, ?open=<id>) is left alone.
   useEffect(() => {
-    setInitiativeFilter(null, 'spaces')
-    if ((pathname === '/today' || pathname === '/notes' || pathname === '/calendar' || pathname === '/my-today' || pathname === '/you') && !search) navigate('/', { replace: true })
+    const bare = !search || (pathname === '/notes' && !/[?&](open|at)=/.test(search))
+    if ((pathname === '/today' || pathname === '/notes' || pathname === '/calendar' || pathname === '/my-today' || pathname === '/you') && bare) navigate('/', { replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   // If task reminders are on, tell the server this device's current time zone each time the app opens.
@@ -285,7 +287,6 @@ export default function Layout() {
                 to={tab.to}
                 end={tab.end}
                 data-tour-nav={tab.to}
-                onClick={() => tab.to === '/notes' && setInitiativeFilter(null, 'spaces')}
                 className={({ isActive }) =>
                   `pressable flex h-11 items-center gap-3 rounded-xl px-3 text-[0.9375rem] ${isActive || (tab.also.test(pathname) && pathname !== '/my-today') ? 'bg-accent-soft font-semibold text-accent' : 'text-text-muted hover:bg-bg-hover'}`
                 }
@@ -373,7 +374,6 @@ export default function Layout() {
                   // Read by Tour.tsx to spotlight this exact tab while it's
                   // describing this section.
                   data-tour-nav={tab.to}
-                  onClick={() => tab.to === '/notes' && setInitiativeFilter(null, 'spaces')}
                   className="pressable flex flex-1 flex-col items-center justify-center gap-1"
                 >
                   {({ isActive: exact }) => {

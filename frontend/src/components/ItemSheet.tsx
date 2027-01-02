@@ -8,7 +8,6 @@ import { useSharing } from '../api/sharing'
 import type { Task } from '../api/types'
 import { dueLabel, shortDate, timeLabel } from '../lib/dates'
 import { dueChange, momentLabel, reminderComing, reminderMoment, shiftDays, todayIso } from '../lib/dueReminder'
-import { notePoints } from '../lib/initiativeFilter'
 import { isOverdue, REPEAT_OPTIONS, repeatLabel } from '../lib/items'
 import { sayError } from '../lib/plainWords'
 import { findUrl, isSavedLink, lift, siteOf, urlsIn } from '../lib/taskLink'
@@ -105,6 +104,7 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
   const categoryId = taskInitiativeId(task)
   const space = initiatives.find((i) => i.id === categoryId) ?? null
   const categoryName = space?.name ?? 'Others'
+  const listsHere = lists.filter((l) => l.id === task.list_id || (l.initiative_id ?? null) === categoryId) // those of its own space
   const prio = PRIORITIES.find((p) => p.value === priority)!
   const isTodo = !task.list_id
   const done = task.status === 'done'
@@ -300,7 +300,19 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
         )}
 
         {isTodo && (
-          <div className="no-scrollbar -mx-5 mt-4 flex gap-2 overflow-x-auto px-5" role="group" aria-label="When">
+          <div className="mt-4 flex min-h-8 items-center gap-2">
+            <CalendarDays size={17} strokeWidth={2} className={`flex-shrink-0 ${task.due_date ? 'text-accent' : 'text-text-faint'}`} />
+            <h3 className="text-[0.9375rem] font-medium">Due date</h3>
+            <span className="min-w-0 flex-1 truncate text-right text-[0.875rem] text-text-muted">{task.due_date ? dueLabel(task.due_date, task.due_time) : 'None'}</span>
+            {task.due_date && (
+              <button type="button" onClick={() => setDue(null)} aria-label="Remove the due date" className="pressable -mr-1.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-text-faint">
+                <X size={16} strokeWidth={2.2} />
+              </button>
+            )}
+          </div>
+        )}
+        {isTodo && (
+          <div className="mt-1.5 flex flex-wrap gap-2" role="group" aria-label="Due date">
             {day('Today', today)}
             {day('Tomorrow', tomorrow)}
             <label className={`relative flex h-9 flex-shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[0.875rem] font-medium focus-within:ring-2 focus-within:ring-accent/40 ${otherDay ? 'border-accent bg-accent text-accent-contrast' : 'border-border-strong'}`}>
@@ -314,11 +326,6 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
                 {time ? timeLabel(time) : 'Add a time'}
                 <input type="time" aria-label="Due time" value={time} onClick={openPicker} onChange={(e) => setDue(task.due_date, e.target.value || null)} className={OVER} />
               </label>
-            )}
-            {task.due_date && (
-              <button type="button" onClick={() => setDue(null)} className="pressable h-9 flex-shrink-0 px-2 text-[0.875rem] text-text-muted">
-                No date
-              </button>
             )}
           </div>
         )}
@@ -337,14 +344,14 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
               </select>
             </Line>
           )}
-          <Line icon={List} label="List" value={task.item_list?.name ?? 'To-dos'} set={!isTodo}>
+          {(!isTodo || listsHere.length > 0) && <Line icon={List} label={isTodo ? 'Move to a list' : 'List'} value={task.item_list?.name ?? 'None'} set={!isTodo}>
             <select aria-label="List" value={task.list_id ?? ''} onChange={(e) => save({ list_id: e.target.value ? Number(e.target.value) : null })} className={OVER}>
-              <option value="">To-dos</option>
-              {lists.map((l) => (
+              <option value="">{isTodo ? 'None' : 'None: make it a to-do'}</option>
+              {listsHere.map((l) => (
                 <option key={l.id} value={l.id}>{l.emoji ? `${l.emoji} ` : ''}{l.name}</option>
               ))}
             </select>
-          </Line>
+          </Line>}
           {!task.link && open !== 'link' && <Line icon={Link2} label="Link" value="Add" onClick={() => setOpen('link')} />}
           {open === 'link' && (
             <form
@@ -359,8 +366,8 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
               <Button type="submit" variant="primary" disabled={!address.trim().includes('.')}>Add</Button>
             </form>
           )}
-          {isTodo && sharing?.ready && <Line icon={User} label="For" value={task.assignee ? (task.assignee_name ?? 'Someone else') : 'Me'} set={!!task.assignee} onClick={() => setOpen('assign')} />}
-          {task.interaction && <Line icon={NotebookText} label="From a note" value={notePoints(task.interaction.summary).join(' · ') || 'Open it'} set onClick={() => navigate(`/note/${task.interaction!.id}`)} />}
+          {isTodo && sharing?.ready && <Line icon={User} label="Owner" value={task.assignee ? (task.assignee_name ?? 'Someone else') : 'Me'} set={!!task.assignee} onClick={() => setOpen('assign')} />}
+          {task.interaction && <Line icon={NotebookText} label="From a note" value="Open" set onClick={() => navigate(`/note/${task.interaction!.id}`)} />}
         </div>
 
         {failed && <p className="mt-3 text-[0.8125rem] text-danger">{sayError(editTask.error ?? updateFields.error, "Couldn't save that change - please try again.")}</p>}
@@ -376,7 +383,7 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
 
       {open === 'assign' && <AssignSheet task={task} onClose={() => setOpen(null)} />}
       {open === 'reminder' && <DueReminderSheet task={task} onClose={() => setOpen(null)} />}
-      {open === 'space' && <CategorySheet title="Which space does this belong to?" currentId={categoryId} onClose={() => setOpen(null)} onPick={async (id) => void (await move(task, id))} />}
+      {open === 'space' && <CategorySheet title="Which space does this belong to?" currentId={categoryId} onClose={() => setOpen(null)} onPick={async (id, name) => void (await move(task, id, name))} />}
       {movePrompt}
 
       {open === 'delete' && (

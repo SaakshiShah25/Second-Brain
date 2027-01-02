@@ -29,6 +29,7 @@ import entitlements
 import gemini_client
 import kinship
 import llm_budget
+import text_utils
 import people
 import wording
 from date_utils import calendar_dates, to_valid_date, users_today
@@ -320,7 +321,7 @@ def _by_ai(data: bytes, mime_type: str, file_name: str, words: str) -> Optional[
         if text:
             resp = llm_budget.chat(FAST_MODEL_NAME, reasoning_effort="low", temperature=0, response_format={"type": "json_object"},
                                    messages=[{"role": "system", "content": _PROMPT},
-                                             {"role": "user", "content": f"{about}\n<document>\n{text[:6000]}\n</document>"}])
+                                             {"role": "user", "content": about + "\n" + text_utils.inside("document", text[:6000])}])
             raw = resp.choices[0].message.content
         elif mime_type in _SEEN_BY_GEMINI and reads_pictures():
             resp = requests.post(gemini_client.GEMINI_URL, headers={"x-goog-api-key": os.environ["DOCUMENT_AI_KEY"]}, timeout=60, json={

@@ -18,7 +18,8 @@ export default function CategorySheet({
 }: {
   title: string
   currentId: number | null
-  onPick: (id: number | null) => Promise<void> | void
+  // The name too: a space made here a moment ago isn't in anybody's list of spaces yet.
+  onPick: (id: number | null, name: string | null) => Promise<void> | void
   onClose: () => void
 }) {
   const { data: initiatives = [] } = useInitiatives()
@@ -36,7 +37,7 @@ export default function CategorySheet({
     setBusy(true)
     setError('')
     try {
-      await onPick(id)
+      await onPick(id, initiatives.find((i) => i.id === id)?.name ?? null)
       onClose()
     } catch {
       setError("Couldn't change that - please try again.")
@@ -51,7 +52,7 @@ export default function CategorySheet({
     setError('')
     try {
       const made = await createInitiative.mutateAsync({ name: clean })
-      await onPick(made.id)
+      await onPick(made.id, made.name)
       onClose()
     } catch (e) {
       setError(sayError(e, "Couldn't create that space."))

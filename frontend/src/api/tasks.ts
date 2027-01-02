@@ -159,6 +159,7 @@ export function useUpdateTaskStatus() {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] })
       queryClient.invalidateQueries({ queryKey: ['lists'] })
+      queryClient.invalidateQueries({ queryKey: ['people'] }) // what is open and coming up with someone
     },
   })
 }

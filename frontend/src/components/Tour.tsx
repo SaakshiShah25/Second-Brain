@@ -75,7 +75,7 @@ const STEPS: Step[] = [
   {
     icon: SettingsIcon,
     title: 'You',
-    description: 'My memory, my people, my meetings, my documents: everything that is yours. Settings is here too: reminders, app lock, theme, Help & FAQ and this tour again.',
+    description: 'My memory, my people, my meetings, my documents: everything that is yours. Settings is here too: reminders, app lock, theme, Help and this tour again.',
     path: '/you',
     demo: 'settings',
   },

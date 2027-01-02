@@ -330,8 +330,17 @@ async def _handle_command(user_id: str, body: ChatRequest, request: Request, cmd
     return result
 
 
+def _own_spaces(user_id: str, body: ChatRequest) -> None:
+    """The space a message names must be this person's. Refused, not ignored: a Private space deleted meanwhile would otherwise send its
+    message to the AI."""
+    for space_id in {body.initiative_id, body.space_id} - {None}:
+        if not db.get_initiative(user_id, space_id):
+            raise HTTPException(404, "That space no longer exists. Pick another one and send it again.")
+
+
 @router.post("")
 async def chat(body: ChatRequest, request: Request, user_id: str = Depends(get_current_user_id)):
+    await run_in_threadpool(_own_spaces, user_id, body)
     with date_utils.their_day(body.today):
         return await _chat(body, request, user_id)
 
@@ -620,6 +629,7 @@ async def chat_stream(body: ChatRequest, request: Request, user_id: str = Depend
     spinner for however long extraction happens to take. Ends with exactly
     one `result` event (the same JSON body chat() would have returned) or
     one `error` event. chat() itself stays as-is for any other caller."""
+    await run_in_threadpool(_own_spaces, user_id, body)
     return StreamingResponse(
         _chat_stream_body(body, request, user_id),
         media_type="text/event-stream",

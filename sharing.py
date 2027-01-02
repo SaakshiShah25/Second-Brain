@@ -407,7 +407,7 @@ def ask(user_id: str, space_id: int, question: str, today: Optional[date] = None
     asker, everyone = inside.get(user_id, "Someone"), ", ".join([owner, *inside.values()])
     said = llm_chain.complete("answer", llm_chain.ANSWER, [
         {"role": "system", "content": _PROMPT.format(space=room.name, people=everyone, asker=asker, today=(today or date.today()).strftime("%A %d %B %Y"))},
-        {"role": "user", "content": "<records>\n" + "\n\n".join(lines) + f"\n</records>\n\n{asker} asks: {question}"}], temperature=0.2, timeout=40, max_wait=6)
+        {"role": "user", "content": text_utils.inside("records", "\n\n".join(lines)) + f"\n\n{asker} asks: {question}"}], temperature=0.2, timeout=40, max_wait=6)
     return {"answer": text_utils.normalize_text(said.choices[0].message.content), "notes": [n["id"] for n in notes[:3]]}
 
 

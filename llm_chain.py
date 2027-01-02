@@ -27,11 +27,13 @@ so nvidia_client.py keeps itself under 30 a minute and skips a model that just f
 """
 
 import time
+from concurrent.futures import FIRST_COMPLETED, wait
 from types import SimpleNamespace
 from typing import NamedTuple, Optional
 
 from groq import RateLimitError
 
+import access
 import llm_budget
 import nvidia_client
 from llm_client import MODEL_NAME, FAST_MODEL_NAME
@@ -186,6 +188,32 @@ def call(rung: Rung, messages: list, *, temperature: float = 0.2, json_mode: boo
         if "404" in str(e) or "not found" in str(e).lower() or "decommission" in str(e).lower():
             _broken[rung.model] = time.monotonic() + _BROKEN_SECONDS
         raise
+
+
+def quickest(task: str, rungs, messages: list, *, head_start: float = 2.5, **options):
+    """For an answer somebody is watching the screen for. The first rung is asked; when it has failed, or hasn't answered after `head_start`
+    seconds, the next one is asked as well, and the first good answer wins. A free model that is busy then costs seconds, not its whole timeout."""
+    pool, waiting, left, last = access.Pool(max_workers=len(rungs)), set(), list(rungs), None
+    try:
+        while left or waiting:
+            rung = next((r for r in left if available(r)), None)
+            if rung:
+                left = left[left.index(rung) + 1:]
+                waiting.add(pool.submit(call, rung, messages, **options))
+            else:
+                left = []
+            done, waiting = wait(waiting, timeout=head_start if left else None, return_when=FIRST_COMPLETED)
+            for got in done:
+                try:
+                    return got.result()
+                except Exception as e:  # noqa: BLE001 - any failure hands over to the next model
+                    last = e
+                    print(f"[warn] {task}: a model failed ({type(e).__name__}) - trying the next one.")
+    finally:
+        pool.shutdown(wait=False)
+    if isinstance(last, RateLimitError):
+        raise last
+    raise LLMUnavailable(task)
 
 
 def complete(task: str, rungs, messages: list, *, temperature: float = 0.2, json_mode: bool = False,

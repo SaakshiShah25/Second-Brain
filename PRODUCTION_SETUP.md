@@ -236,6 +236,7 @@ Today one key (`ENCRYPTION_KEY`) opens everybody's text. With this on, each pers
 
 - [ ] Run `scripts/migration_67_next_version.sql`. Until then the app works, but chats stay on the device they were written on, names go to AI providers as written, and My context, plan requests, Gmail, Slack and Drive search are off.
 - [ ] Run `scripts/migration_68_todo_order.sql`. Until then the app works, but to-dos and list entries can't be dragged into another order (cards and spaces can).
+- [ ] Run `scripts/migration_69_lock_direct_access.sql` (**security, run it first**). It closes the tables to the website's public key, so only the app's server can read or write them. It changes no data; its last lines list what is still open, which must be nothing.
 - Names are hidden from AI for everybody once it has run. Search vectors made before then were made with the real names; they are replaced as notes are changed, and looking for a name goes by the words meanwhile, so nothing needs rebuilding.
 - **Check NVIDIA's terms.** The free NVIDIA endpoints are meant for trying models out. Read what they say about keeping or using what is sent, and about real users, before inviting more people. The privacy page doesn't promise anything on NVIDIA's behalf.
 

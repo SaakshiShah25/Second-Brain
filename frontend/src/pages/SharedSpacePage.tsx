@@ -5,8 +5,11 @@ import { roomFile, useRoom, useRoomChanges, type Room, type RoomNote, type RoomT
 import Button from '../components/Button'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { Input, Label, Select, Textarea } from '../components/fields'
+import TodayIs from '../components/TodayIs'
 import PageHeader from '../components/PageHeader'
 import Segmented from '../components/Segmented'
+import { useSeenOpen } from '../lib/useSeenOpen'
+import Celebrate from '../components/Celebrate'
 import RoomTodoRow from '../components/sharing/RoomTodoRow'
 import Sheet from '../components/Sheet'
 import { toast } from '../components/Toast'
@@ -49,7 +52,10 @@ export default function SharedSpacePage() {
       <div className="mb-4 rounded-2xl border border-border bg-bg-card p-4">
         <div className="flex items-center gap-2.5">
           <SpaceIcon space={room} />
-          <h1 className="min-w-0 flex-1 truncate text-[1.125rem] font-semibold tracking-tight">{room.name}</h1>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-[1.125rem] leading-snug font-semibold tracking-tight">{room.name}</h1>
+            <TodayIs className="block truncate text-[0.8125rem] leading-snug text-text-muted" />
+          </div>
           <button type="button" onClick={() => setLeaving(true)} aria-label="Leave this space" className="pressable flex h-9 w-9 items-center justify-center rounded-full text-text-muted">
             <LogOut size={18} strokeWidth={2} />
           </button>
@@ -133,8 +139,9 @@ function Todos({ room, changes, edits }: { room: Room; changes: Changes; edits: 
   const [openId, setOpenId] = useState<number | null>(null)
   const [where, setWhere] = useState<number | null>(null)
   const open = room.todos.find((t) => t.id === openId)
+  const justDone = useSeenOpen(room.todos.map((t) => ({ id: t.id, open: !t.done }))) // these keep their place
   const groups = [{ id: null as number | null, name: 'To-dos' }, ...room.lists.map((l) => ({ id: l.id as number | null, name: `${l.emoji ? `${l.emoji} ` : ''}${l.name}` }))]
-    .map((g) => ({ ...g, items: room.todos.filter((t) => t.list_id === g.id).sort((a, b) => Number(a.done) - Number(b.done)) }))
+    .map((g) => ({ ...g, items: room.todos.filter((t) => t.list_id === g.id).sort((a, b) => Number(a.done && !justDone.has(a.id)) - Number(b.done && !justDone.has(b.id))) }))
   return (
     <>
       {edits && (
@@ -150,6 +157,7 @@ function Todos({ room, changes, edits }: { room: Room; changes: Changes; edits: 
       {groups.filter((g) => g.items.length > 0).map((g) => (
         <section key={g.id ?? 0} className="mb-5" aria-label={g.name}>
           {groups.length > 1 && <h3 className={HEADING}>{g.name}</h3>}
+          <Celebrate items={g.items} />
           <div className={CARD}>
             {g.items.map((t) => (
               <RoomTodoRow key={t.id} todo={t} canTick={edits} onTick={() => changes.changeTodo.mutate({ todoId: t.id, done: !t.done }, { onError: failed, onSuccess: () => { if (t.repeat && !t.done) toast('Done for now. It comes back on its next date.') } })} onOpen={() => setOpenId(t.id)} />
@@ -170,7 +178,7 @@ function TodoSheet({ todo, room, changes, edits, onClose }: { todo: RoomTodo; ro
     return (
       <Sheet onClose={onClose} title={todo.text} drawer>
         {todo.detail && <p className="mb-3 whitespace-pre-wrap text-[0.9375rem] leading-relaxed">{todo.detail}</p>}
-        <p className="text-[0.875rem] text-text-muted">Added by {todo.by}{todo.list_id ? '' : ` · for ${todo.for_you ? 'you' : todo.assignee_name}`}{todo.due_date ? ` · due ${friendlyDate(todo.due_date)}` : ''}</p>
+        <p className="text-[0.875rem] text-text-muted">Added by {todo.by}{todo.list_id ? '' : ` · owner: ${todo.for_you ? 'you' : todo.assignee_name}`}{todo.due_date ? ` · due ${friendlyDate(todo.due_date)}` : ''}</p>
         {todo.url && <a href={todo.url} target="_blank" rel="noreferrer noopener" className="mt-3 inline-block text-[0.9375rem] font-medium text-link">Open the link</a>}
       </Sheet>
     )
@@ -193,7 +201,7 @@ function TodoSheet({ todo, room, changes, edits, onClose }: { todo: RoomTodo; ro
           {!todo.list_id && (
             <>
               <div>
-                <Label>Who does it</Label>
+                <Label>Owner</Label>
                 <Select value={form.assignee} onChange={(e) => setForm({ ...form, assignee: e.target.value })}>
                   {room.people.map((p) => <option key={p.id} value={p.id}>{p.id === room.you ? `${p.name} (you)` : p.name}</option>)}
                 </Select>

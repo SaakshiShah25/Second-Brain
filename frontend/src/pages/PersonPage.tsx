@@ -1,6 +1,5 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
 import { History, MessageCircleQuestion, MoreHorizontal, Pencil, Plus, Sparkles, Trash2, Unlink, UsersRound, X, type LucideProps } from 'lucide-react'
 import {
   useAddFact,
@@ -11,31 +10,36 @@ import {
   useUnlinkPerson,
   useUpdatePerson,
 } from '../api/people'
-import { useNotes } from '../api/notes'
-import { useUpdateTaskStatus } from '../api/tasks'
+import { useTasks } from '../api/tasks'
 import type { PersonFact, PersonRow } from '../api/types'
-import { dueLabel, friendlyDate } from '../lib/dates'
+import { friendlyDate } from '../lib/dates'
 import { notePoints } from '../lib/initiativeFilter'
 import { aboutLine } from '../lib/contacts'
 import { itemPath } from '../lib/items'
-import { noteItems } from '../lib/noteSections'
+import { noteHead } from '../lib/noteText'
 import Avatar, { personColor } from '../components/Avatar'
+import Celebrate from '../components/Celebrate'
+import Tick from '../components/Tick'
+import TodoWords from '../components/people/TodoWords'
+import { useComingUp } from '../lib/useComingUp'
+import { useSeenOpen } from '../lib/useSeenOpen'
 import Button from '../components/Button'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EmptyState from '../components/EmptyState'
-import InteractionCard from '../components/InteractionCard'
 import AskAboutPerson from '../components/people/AskAboutPerson'
 import ComingUp from '../components/people/ComingUp'
 import FactRow from '../components/people/FactRow'
 import LastConversationSheet from '../components/people/LastConversation'
 import SummarySheet from '../components/people/SummarySheet'
 import { ListGroup, ListRow } from '../components/ListGroup'
+import { NoteRow } from '../components/SpaceNotes'
 import PageHeader from '../components/PageHeader'
 import Sheet from '../components/Sheet'
 import { toast } from '../components/Toast'
 import { Input, Label } from '../components/fields'
 import { sayError } from '../lib/plainWords'
 import { KindTile } from '../components/IconTile'
+import { useKept } from '../lib/useTrail'
 
 // One person, laid out like a contact card: who they are, four things to do, then what is known, what is open and the notes.
 // Asking, the recap and adding something open in a sheet, so the page itself stays quiet.
@@ -194,17 +198,20 @@ function OnePerson({ id }: { id: number }) {
   const { data, isLoading, isError } = usePerson(id)
   const unlink = useUnlinkPerson()
   const remove = useRemovePerson()
-  const setStatus = useUpdateTaskStatus()
-  const queryClient = useQueryClient()
-  const { data: allNotes } = useNotes()
-  const [noteId, setNoteId] = useState<number | null>(null)
-  const openNote = allNotes?.find((n) => n.id === noteId) ?? null
+  const { data: everyTask } = useTasks('all')
+  const live = new Map(everyTask?.tasks.map((t) => [t.id, t])) // ticked a moment ago, before the person is read again
+  const tasks = (data?.tasks ?? []).map((t) => live.get(t.id) ?? t)
+  const coming = useComingUp(data?.upcoming ?? [])
+  const comingNow = new Set(coming.rows.map((e) => e.task_id))
+  // What was ticked here keeps its place, with its green tick. One ticked under "Coming up" keeps it there.
+  const ticked = useSeenOpen(tasks.filter((t) => !comingNow.has(t.id)).map((t) => ({ id: t.id, open: t.status === 'open' })))
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const [everyFact, setEveryFact] = useState(false)
-  const [everyNote, setEveryNote] = useState(false)
-  const [earlier, setEarlier] = useState(false)
+  const [everyFact, setEveryFact] = useKept('facts', false)
+  const [everyNote, setEveryNote] = useKept('notes', false)
+  const [earlier, setEarlier] = useKept('earlier', false)
   const [unlinking, setUnlinking] = useState(false) // "this isn't about them": a cross on every note and to-do
   const close = () => setDialog(null)
+  const openNote = (note: number) => navigate(`/note/${note}`)
 
   if (!data) {
     return (
@@ -218,9 +225,9 @@ function OnePerson({ id }: { id: number }) {
 
   const { person } = data
   const first = person.name.split(' ')[0]
-  const upcoming = data.upcoming ?? []
+  const upcoming = coming.rows
   const comingTasks = new Set(upcoming.map((e) => e.task_id))
-  const open = data.tasks.filter((t) => t.status === 'open' && (unlinking || !comingTasks.has(t.id))) // one that is coming up is already there
+  const open = tasks.filter((t) => (t.status === 'open' || ticked.has(t.id)) && (unlinking || !comingTasks.has(t.id))) // one that is coming up is already there
   // a birthday or anniversary that is a remembered fact already shows there (and can be edited); only other yearly reminders are listed here
   const factReminders = new Set(data.facts.map((f) => f.task_id).filter((x) => x != null))
   const reminders = data.dates.filter((d) => d.task_id != null && !d.from_fact && !factReminders.has(d.task_id) && !comingTasks.has(d.task_id))
@@ -229,24 +236,27 @@ function OnePerson({ id }: { id: number }) {
   const about = aboutLine(person)
   const facts = everyFact ? data.facts : data.facts.filter((f) => !inHeader(f)).slice(0, FEW_FACTS)
   const notes = everyNote || unlinking ? data.notes : data.notes.slice(0, FEW_NOTES)
-  const lineOf = (n: (typeof data.notes)[number]) => {
-    const full = allNotes?.find((x) => x.id === n.id)
-    const points = full ? noteItems(full).map((item) => item.text) : notePoints(n.summary)
-    return points.find((p) => p.toLowerCase().includes(first.toLowerCase())) ?? points[0] ?? n.raw_text
+  // Called what it is called in its space; the line under it is the one about this person, when there is one.
+  const headOf = (n: (typeof data.notes)[number]) => {
+    const { title, preview } = noteHead(n, everyTask?.tasks.filter((t) => t.interaction_id === n.id))
+    const about = [...notePoints(n.summary), ...n.decisions, ...n.concerns].find((p) => p !== title && p.toLowerCase().includes(first.toLowerCase()))
+    return { title, preview: about ?? preview }
   }
 
   return (
+    <>
+      <PageHeader
+        backTo="/people"
+        backLabel="People"
+        name={person.name}
+        actions={
+          <button type="button" onClick={() => setDialog('menu')} aria-label="More" className="pressable -mr-2 flex h-11 w-11 items-center justify-center rounded-full text-link">
+            <MoreHorizontal size={24} strokeWidth={2} />
+          </button>
+        }
+      />
     <div className="flex flex-col gap-5">
       <div>
-        <PageHeader
-          backTo="/people"
-          backLabel="People"
-          actions={
-            <button type="button" onClick={() => setDialog('menu')} aria-label="More" className="pressable -mr-2 flex h-11 w-11 items-center justify-center rounded-full text-link">
-              <MoreHorizontal size={24} strokeWidth={2} />
-            </button>
-          }
-        />
         <div className="flex flex-col items-center rounded-3xl px-4 py-5 text-center" style={{ background: `color-mix(in srgb, ${personColor(person.id)} 14%, var(--sb-bg-card))` }}>
           <Avatar id={person.id} name={person.name} size="lg" />
           <h1 className="mt-3 font-display text-[1.375rem] leading-tight font-semibold tracking-[-0.02em]">{person.name}</h1>
@@ -262,7 +272,7 @@ function OnePerson({ id }: { id: number }) {
 
       {upcoming.length > 0 && (
         <Section title="Coming up">
-          <ComingUp upcoming={upcoming} />
+          <ComingUp upcoming={upcoming} onTick={coming.keep} />
         </Section>
       )}
 
@@ -270,7 +280,7 @@ function OnePerson({ id }: { id: number }) {
         <Section title="About">
           <ul className="divide-y divide-border">
             {facts.map((f) => (
-              <FactRow key={f.id} fact={f} onOpenNote={setNoteId} />
+              <FactRow key={f.id} fact={f} onOpenNote={openNote} />
             ))}
           </ul>
           {!everyFact && data.facts.length > facts.length && <MoreRow label={`Show all ${data.facts.length}`} onClick={() => setEveryFact(true)} />}
@@ -280,7 +290,7 @@ function OnePerson({ id }: { id: number }) {
               {earlier && (
                 <ul className="divide-y divide-border border-t border-border">
                   {data.history.map((f) => (
-                    <FactRow key={f.id} fact={f} past onOpenNote={setNoteId} />
+                    <FactRow key={f.id} fact={f} past onOpenNote={openNote} />
                   ))}
                 </ul>
               )}
@@ -307,20 +317,13 @@ function OnePerson({ id }: { id: number }) {
 
       {open.length > 0 && (
         <Section title="To-dos">
+          <Celebrate items={open.map((t) => ({ id: t.id, done: t.status === 'done' }))} />
           <ul className="divide-y divide-border">
             {open.map((t) => (
               <li key={t.id} className="flex items-center pr-2 pl-1.5">
-                <button
-                  type="button"
-                  aria-label={`Mark done: ${t.description}`}
-                  onClick={() => setStatus.mutate({ taskId: t.id, status: 'done', repeats: !!t.repeat }, { onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['people'] }) })}
-                  className="pressable flex h-11 w-10 flex-shrink-0 items-center justify-center"
-                >
-                  <span className="h-[1.125rem] w-[1.125rem] rounded-full border-2 border-text-faint" />
-                </button>
+                <Tick task={t} small />
                 <button type="button" onClick={() => navigate(itemPath(t.id))} className="pressable min-w-0 flex-1 py-2.5 text-left">
-                  <span className="block text-[0.9375rem] leading-snug">{t.description}</span>
-                  {t.due_date && <span className="block text-[0.8125rem] text-text-muted">{dueLabel(t.due_date, t.due_time)}</span>}
+                  <TodoWords task={t} />
                 </button>
                 {unlinking && <Remove label={`Not about ${person.name}`} onClick={() => unlink.mutate({ id, taskIds: [t.id] })} />}
               </li>
@@ -329,17 +332,13 @@ function OnePerson({ id }: { id: number }) {
         </Section>
       )}
 
-      {/* One line each: the note itself (key points and what was said) opens on top, so nothing is repeated here
-          and closing it comes straight back to this person. */}
+      {/* As in a space: each opens the note's own page, and Back comes back to this person. */}
       {data.notes.length > 0 ? (
         <Section title="Notes">
           <ul className="divide-y divide-border">
             {notes.map((n) => (
-              <li key={n.id} className="flex items-center pr-2">
-                <button type="button" onClick={() => setNoteId(n.id)} className="pressable min-w-0 flex-1 py-2.5 pr-2 pl-4 text-left">
-                  <span className="block truncate text-[0.9375rem] leading-snug">{lineOf(n) || '(empty note)'}</span>
-                  <span className="block text-[0.8125rem] text-text-muted">{n.date ? friendlyDate(n.date) : 'Undated'}</span>
-                </button>
+              <li key={n.id} className={`flex items-center ${unlinking ? 'pr-2' : ''}`}>
+                <NoteRow {...headOf(n)} date={n.date} onOpen={() => openNote(n.id)} />
                 {unlinking && <Remove label={`Not about ${person.name}`} onClick={() => unlink.mutate({ id, noteIds: [n.id] })} />}
               </li>
             ))}
@@ -372,13 +371,6 @@ function OnePerson({ id }: { id: number }) {
         </div>
       )}
 
-      {openNote && (
-        // The note's sheet floats above the page, so the card itself stays out of sight.
-        <div hidden>
-          <InteractionCard key={openNote.id} interaction={openNote} autoOpen onClosed={() => setNoteId(null)} />
-        </div>
-      )}
-
       {dialog === 'menu' && (
         <Sheet onClose={close}>
           <ListGroup>
@@ -401,15 +393,12 @@ function OnePerson({ id }: { id: number }) {
           <AskAboutPerson person={person} />
         </Sheet>
       )}
-      {dialog === 'summary' && <SummarySheet profile={data} onClose={close} />}
+      {dialog === 'summary' && <SummarySheet profile={{ ...data, tasks }} upcoming={upcoming} onTick={coming.keep} onClose={close} />}
       {dialog === 'last' && (
         <LastConversationSheet
           person={person}
           onClose={close}
-          onOpen={(note) => {
-            close()
-            setNoteId(note)
-          }}
+          onOpen={openNote}
         />
       )}
       {dialog === 'add' && <AddFact person={person} onClose={close} />}
@@ -429,5 +418,6 @@ function OnePerson({ id }: { id: number }) {
         />
       )}
     </div>
+    </>
   )
 }

@@ -51,6 +51,7 @@ import time
 from groq import RateLimitError
 
 import llm_chain
+import text_utils
 from llm_client import FAST_MODEL_NAME
 
 MODEL_NAME = "openai/gpt-oss-safeguard-20b"
@@ -216,7 +217,7 @@ def _classify_with(rung, text: str):
         rung,
         [
             {"role": "system", "content": _POLICY},
-            {"role": "user", "content": f"<user_input>\n{text}\n</user_input>"},
+            {"role": "user", "content": text_utils.inside("user_input", text)},
         ],
         temperature=0,
         json_mode=True,

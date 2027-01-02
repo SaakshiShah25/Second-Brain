@@ -16,9 +16,11 @@ then gpt-oss-20b, then the NVIDIA / Qwen backups). Asking a question on the page
 
 import hashlib
 import json
+import time
 from datetime import date
 from typing import Callable, Optional
 
+import access
 import db
 import fact_rules
 import llm_chain
@@ -135,7 +137,7 @@ def _open_todos(profile: dict, today: date) -> list:
     return out
 
 
-def _evidence(user_id: str, profile: dict, today: date) -> tuple:
+def _evidence(user_id: str, profile: dict, today: date, where: Optional[tuple] = None) -> tuple:
     """(the evidence text, whether there is anything in it besides the name)."""
     p = profile["person"]
     lines = [f"Today: {today.isoformat()} ({today.strftime('%A')})", f"Name: {p['name']}"]
@@ -153,7 +155,7 @@ def _evidence(user_id: str, profile: dict, today: date) -> tuple:
     if soon:
         lines.append(f"Coming up (next {UPCOMING_DAYS} days): " + "; ".join(
             f"{e['label']} - {e['date']}, " + ("today" if e["in_days"] == 0 else f"in {e['in_days']} days") for e in soon))
-    notes = people_context.recent_notes(user_id, profile, 1 + EARLIER_NOTES)
+    notes = people_context.recent_notes(user_id, profile, 1 + EARLIER_NOTES, where=where)
     for i, n in enumerate(notes):
         lines.append(("Last conversation" if i == 0 else "Earlier note") + f" ({n.get('date') or 'undated'}): "
                      + " | ".join(n["lines"][:3 if i == 0 else 2]))
@@ -175,11 +177,14 @@ def brief(user_id: str, person_id: int, today: Optional[date] = None,
     """{"empty", "summary", "points", "cached"}, or None when the person doesn't exist. `before_model` runs just before the
     model is called - the route charges the day's allowance there, so an empty or repeated brief costs none."""
     today = today or date.today()
-    profile = people.profile(user_id, person_id)
+    began = time.monotonic()
+    with access.Pool(max_workers=2) as pool:
+        about, where = pool.submit(people.profile, user_id, person_id), pool.submit(people_context.who_is_where, user_id)
+    profile = about.result()
     if not profile:
         return None
     name = profile["person"]["name"]
-    evidence, has_something = _evidence(user_id, profile, today)
+    evidence, has_something = _evidence(user_id, profile, today, where.result())
     if not has_something:
         return {"empty": True, "cached": False, "points": [],
                 "summary": f"Nothing is saved about {name} yet. Once a note mentions them, a summary will appear here."}
@@ -188,11 +193,13 @@ def brief(user_id: str, person_id: int, today: Optional[date] = None,
         return {"empty": False, "cached": True, **_cache[key]}
     if before_model:
         before_model()
-    resp = llm_chain.complete(
+    asked = time.monotonic()
+    resp = llm_chain.quickest(
         "answer", llm_chain.RECAP,
-        [{"role": "system", "content": _PROMPT}, {"role": "user", "content": f"<evidence>\n{evidence}\n</evidence>"}],
+        [{"role": "system", "content": _PROMPT}, {"role": "user", "content": text_utils.inside("evidence", evidence)}],
         temperature=0.2, json_mode=True, timeout=10,
     )
+    print(f"[recap] reading what is saved {asked - began:.1f}s, writing {time.monotonic() - asked:.1f}s")       # no names, no words
     try:
         result = _clean(json.loads(resp.choices[0].message.content))
     except (json.JSONDecodeError, TypeError, AttributeError):

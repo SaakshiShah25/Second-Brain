@@ -1,22 +1,26 @@
-import { useState } from 'react'
-import { Check, Plus, type LucideIcon } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Check, ChevronRight, Plus, type LucideIcon } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { useLogOnCard, type BoardCard, type CardKind } from '../../api/boards'
 import { useDocuments } from '../../api/documents'
 import { usePeople } from '../../api/people'
-import { useUpdateTaskStatus } from '../../api/tasks'
 import type { Task } from '../../api/types'
 import { friendlyDate, shortDate } from '../../lib/dates'
-import { noteHead } from '../../lib/noteText'
-import { byDue, isOverdue, todayIso } from '../../lib/items'
+import { noteTitle } from '../../lib/noteText'
+import { byDue, todayIso } from '../../lib/items'
 import { inListOrder, inOrder } from '../../lib/order'
 import { docName } from '../../lib/documentShare'
 import type { Kind } from '../../lib/kinds'
 import { isSavedLink } from '../../lib/taskLink'
 import { KindTile } from '../IconTile'
+import Celebrate from '../Celebrate'
+import Tick from '../Tick'
+import { useSeenOpen } from '../../lib/useSeenOpen'
 import ItemSheet from '../ItemSheet'
 import { linkFacts, LinkPicture } from '../LinkCard'
 import LinkChip from '../LinkChip'
 import QuickAdd from '../QuickAdd'
+import WhenLine from '../WhenLine'
 import type { SpaceStuff } from './BoardView'
 
 export const CARD_KIND: Record<CardKind, Kind> = {
@@ -85,39 +89,36 @@ export default function CardFace({ card, space, onOpen, cardId }: { card: BoardC
         <span className="min-w-0 flex-1 truncate">{card.title}</span>
         {count > 0 && <span className="font-medium text-text-muted tabular-nums">{count} open</span>}
         {card.kind === 'notes' && space.notes.length > 0 && <span className="font-medium text-text-muted tabular-nums">{space.notes.length} {space.notes.length === 1 ? 'note' : 'notes'}</span>}
+        {(card.kind === 'todos' || card.kind === 'notes' || card.kind === 'links') && <ChevronRight size={16} strokeWidth={2.2} className="-mr-1 -ml-1 flex-shrink-0 text-text-faint" />}
       </h3>
       <div className="pointer-events-none mt-2 flex min-h-0 flex-1 flex-col">
-        <Body card={card} space={space} busy={log.isPending} onQuick={quick} />
+        <Body card={card} space={space} busy={log.isPending} onQuick={quick} onAll={onOpen} />
       </div>
     </article>
   )
 }
 
-// A to-do that can be ticked and opened right on the page. The rest of the card opens all of them.
-function Tick({ task, showDate, onOpen }: { task: Task; showDate: boolean; onOpen: (t: Task) => void }) {
-  const setStatus = useUpdateTaskStatus()
-  const [ticked, setTicked] = useState(false)
+// Under the first few of something: how many there are in all, and the way to them.
+function SeeAll({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return (
-    <li className="flex items-center gap-2.5 py-0.5">
-      <button
-        type="button"
-        aria-label={`Mark ${task.description} done`}
-        disabled={ticked}
-        onClick={() => {
-          setTicked(true)
-          setStatus.mutate({ taskId: task.id, status: 'done', repeats: !!task.repeat }, { onSettled: () => setTicked(false) })
-        }}
-        className="pressable pointer-events-auto relative -my-0.5 -ml-2 flex h-10 w-9 flex-shrink-0 items-center justify-center"
-      >
-        <span className={`flex h-[1.125rem] w-[1.125rem] items-center justify-center rounded-full border-[1.5px] ${ticked ? 'border-success bg-success text-white' : 'border-text-faint'}`}>
-          {ticked && <Check size={11} strokeWidth={3} />}
-        </span>
-      </button>
-      <button type="button" onClick={() => onOpen(task)} className={`pressable pointer-events-auto relative -ml-2 min-w-0 flex-1 py-1 text-left text-[0.9375rem] leading-snug ${ticked ? 'text-text-faint line-through' : ''}`}>
+    <button type="button" onClick={onClick} className="pressable pointer-events-auto relative mt-1 flex min-h-10 items-center gap-0.5 self-start text-[0.875rem] font-medium text-accent">
+      {children} <ChevronRight size={15} strokeWidth={2.3} />
+    </button>
+  )
+}
+
+// A to-do that can be ticked and opened right on the page: its ring has the colour of its priority, and under it is when it is due and
+// when it reminds you. The rest of the card opens all of them.
+function TodoLine({ task, onOpen }: { task: Task; onOpen: (t: Task) => void }) {
+  const done = task.status === 'done'
+  return (
+    <li className="flex items-start gap-2.5 py-0.5">
+      <Tick task={task} small className="pointer-events-auto relative -my-1 -ml-2 h-10 w-9" />
+      <button type="button" onClick={() => onOpen(task)} className={`pressable pointer-events-auto relative -ml-2 min-w-0 flex-1 py-1 text-left text-[0.9375rem] leading-snug ${done ? 'text-text-faint line-through' : ''}`}>
         <span className="line-clamp-2">{task.description}</span>
+        {!done && <WhenLine item={task} className="mt-0.5" />}
       </button>
-      {task.link && !ticked && <LinkChip url={task.link.url} label={linkFacts(task.link)} small className="pointer-events-auto relative" />}
-      {showDate && task.due_date && <span className={`flex-shrink-0 text-[0.75rem] ${isOverdue(task) ? 'font-medium text-danger' : 'text-text-faint'}`}>{friendlyDate(task.due_date)}</span>}
+      {task.link && !done && <LinkChip url={task.link.url} label={linkFacts(task.link)} small className="pointer-events-auto relative" />}
     </li>
   )
 }
@@ -125,10 +126,12 @@ function Tick({ task, showDate, onOpen }: { task: Task; showDate: boolean; onOpe
 const Big = ({ children }: { children: React.ReactNode }) => <p className="text-[1.75rem] leading-none font-semibold tracking-tight tabular-nums">{children}</p>
 const Quiet = ({ children }: { children: React.ReactNode }) => <p className="mt-1 line-clamp-2 text-[0.8125rem] leading-snug text-text-muted">{children}</p>
 
-function Body({ card, space, busy, onQuick }: { card: BoardCard; space: SpaceStuff; busy: boolean; onQuick: (values: number[]) => void }) {
+function Body({ card, space, busy, onQuick, onAll }: { card: BoardCard; space: SpaceStuff; busy: boolean; onQuick: (values: number[]) => void; onAll: () => void }) {
+  const navigate = useNavigate()
   const { data: people } = usePeople()
   const { data: papers } = useDocuments()
   const [taskId, setTaskId] = useState<number | null>(null)
+  const kept = useSeenOpen(space.items.map((t) => ({ id: t.id, open: t.status === 'open' }))) // ticked while looking: they stay, with their green tick
   const s = card.settings
   const button = (label: string, on: boolean, onClick: () => void, Icon: LucideIcon) => (
     <button
@@ -142,21 +145,22 @@ function Body({ card, space, busy, onQuick }: { card: BoardCard; space: SpaceStu
     </button>
   )
   if (card.kind === 'todos' || card.kind === 'list') {
-    const all = openItems(cardItems(card, space)).sort(card.kind === 'list' ? inListOrder : inOrder(todayIso()))
+    const all = cardItems(card, space).filter((t) => t.status === 'open' || kept.has(t.id)).sort(card.kind === 'list' ? inListOrder : inOrder(todayIso()))
     const rows = all.slice(0, card.size === 'full' ? 6 : 4)
     const task = space.items.find((t) => t.id === taskId)
     return (
       <>
+        <Celebrate items={all.map((t) => ({ id: t.id, done: t.status === 'done' }))} />
         {rows.length === 0 ? (
           <Quiet>{card.kind === 'list' ? 'Nothing on it yet' : 'Nothing to do'}</Quiet>
         ) : (
       <ul className="-my-1">
         {rows.map((t) => (
-          <Tick key={t.id} task={t} showDate={card.size === 'full'} onOpen={(x) => setTaskId(x.id)} />
+          <TodoLine key={t.id} task={t} onOpen={(x) => setTaskId(x.id)} />
         ))}
       </ul>
         )}
-        {all.length > rows.length && <p className="mt-1.5 text-[0.8125rem] text-text-muted">{all.length - rows.length} more</p>}
+        {all.length > rows.length && <SeeAll onClick={onAll}>See all {openItems(all).length}</SeeAll>}
         <div className="pointer-events-auto relative mt-auto pt-1">
           <QuickAdd bare dates={card.kind === 'todos'} listId={card.settings.list_id ?? null} initiativeId={space.spaceId || null} placeholder={card.kind === 'list' ? 'Add' : 'Add a to-do'} />
         </div>
@@ -246,14 +250,24 @@ function Body({ card, space, busy, onQuick }: { card: BoardCard; space: SpaceStu
     const latest = [...space.notes].sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || b.id - a.id).slice(0, 4)
     if (!latest.length) return <Quiet>No notes here yet.</Quiet>
     return (
-      <ul className="flex flex-col gap-1">
-        {latest.map((n) => (
-          <li key={n.id} className="flex items-baseline gap-2 text-[0.9375rem]">
-            <span className="min-w-0 flex-1 truncate">{noteHead(n).title}</span>
-            <span className="flex-shrink-0 text-[0.75rem] text-text-faint">{shortDate(n.date)}</span>
-          </li>
-        ))}
-      </ul>
+      <>
+        <ul className="-mx-3.5 divide-y divide-border border-t border-border">
+          {latest.map((n) => (
+            <li key={n.id}>
+              <button type="button" onClick={() => navigate(`/note/${n.id}`)} className="pressable pointer-events-auto relative flex min-h-11 w-full items-center gap-2 px-3.5 py-1.5 text-left text-[0.9375rem] lg:hover:bg-bg-hover">
+                <span className="min-w-0 flex-1 truncate">{noteTitle(n, space.items.filter((t) => t.interaction_id === n.id))}</span>
+                <span className="flex-shrink-0 text-[0.75rem] text-text-faint">{shortDate(n.date)}</span>
+                {card.size === 'full' && <ChevronRight size={15} strokeWidth={2} className="flex-shrink-0 text-text-faint" />}
+              </button>
+            </li>
+          ))}
+        </ul>
+        {space.notes.length > latest.length && (
+          <div className="-mx-3.5 border-t border-border px-3.5 -mb-2.5">
+            <SeeAll onClick={onAll}>See all {space.notes.length} notes</SeeAll>
+          </div>
+        )}
+      </>
     )
   }
   if (card.kind === 'people') {
