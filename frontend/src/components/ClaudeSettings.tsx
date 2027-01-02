@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { AtSign, BookUser, Bot, CalendarDays, Check, Copy, HardDrive, Mails, Plug, Unplug } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import { api } from '../api/client'
 import { choiceLine, useConnections, useEmailAddress, useGoogle, useGoogleOff, useStartGoogle } from '../api/connections'
 import { isPhoneApp } from '../lib/phoneApp'
+import { Link } from 'react-router-dom'
 import ConfirmDialog from './ConfirmDialog'
 import ConnectionSheet from './connections/ConnectionSheet'
 import { ListGroup, ListRow } from './ListGroup'
@@ -47,25 +48,18 @@ export default function ClaudeSettings() {
     <>
       <ListGroup
         title="Claude and ChatGPT"
-        footer="Add this address as a custom connector: in Claude under Settings, Connectors; in ChatGPT where your plan offers connectors. You are sent back here to choose which spaces it may see."
+        footer={<>Add the address in Claude or ChatGPT as a custom connector, then choose which spaces it can see. <Link to="/you/context" className="text-link">How to connect</Link></>}
       >
         {data?.connections.map((c) => (
-          <ListRow key={c.id} icon={Bot} iconColor="var(--sb-accent)" soft label={c.name} detail={c.paused ? 'Paused' : choiceLine(c, data.spaces)} chevron onClick={() => setOpenId(c.id)} />
+          <ListRow key={c.id} label={c.name} detail={c.paused ? 'Paused' : choiceLine(c, data.spaces)} chevron onClick={() => setOpenId(c.id)} />
         ))}
         <ListRow
-          icon={Plug}
-          iconColor="var(--sb-text-muted)"
-          soft
-          label="Connector address"
+          label="Address to add"
           detail={<span className="break-all">{MCP_URL}</span>}
           trailing={copied ? <Check size={18} strokeWidth={2.4} className="text-accent" /> : <Copy size={18} strokeWidth={2} className="text-text-muted" />}
           onClick={() => copyText(MCP_URL, () => { setCopied(true); window.setTimeout(() => setCopied(false), 2000) })}
         />
-        <ListRow icon={BookUser} iconColor="var(--sb-text-muted)" soft label="My context" detail="What they are told about you, and how to connect" to="/you/context" />
-        <ListRow icon={Unplug} iconColor="var(--sb-danger)" soft danger label="Disconnect all" detail="Cuts off every connected app right away" chevron onClick={() => setConfirming(true)} />
-      </ListGroup>
-      <ListGroup title="Your other apps">
-        <ListRow icon={Mails} iconColor="var(--sb-text-muted)" soft label="Gmail, Slack and Drive" detail="Search them here, and keep what matters" to="/apps" />
+        {!!data?.connections.length && <ListRow danger label="Disconnect all" onClick={() => setConfirming(true)} />}
       </ListGroup>
       <GoogleAndEmail />
       {open && data && <ConnectionSheet connection={open} options={data} onClose={() => setOpenId(null)} />}
@@ -95,23 +89,24 @@ function GoogleAndEmail() {
   const connect = (feature: 'calendar' | 'drive') => (isPhoneApp() ? toast('Connect Google from the website, on any browser. It works here afterwards.') : start.mutate(feature))
   return (
     <>
-      <ListGroup title="Google and email" footer="The calendar is only looked at, and nothing in it is saved. From Drive we can open only the files you pick, and they stay in Drive.">
+      <ListGroup title="Google and email" footer="Your calendar is only read, never saved. From Drive we open only the files you pick.">
         {data.ready && (
-          <ListRow icon={CalendarDays} iconColor="var(--sb-text-muted)" soft label="Google Calendar" disabled={start.isPending}
-            detail={data.calendar ? `On${data.email ? `, ${data.email}` : ''}. Its events show in Calendar and My today` : 'See its events in Calendar and My today'}
+          <ListRow label="Google Calendar" disabled={start.isPending}
+            detail={data.calendar && data.email ? data.email : undefined} value={data.calendar ? 'On' : 'Connect'}
             chevron onClick={() => (data.calendar ? setAsking('calendar') : connect('calendar'))} />
         )}
         {data.ready && (
-          <ListRow icon={HardDrive} iconColor="var(--sb-text-muted)" soft label="Pick files from Google Drive" disabled={start.isPending} detail="They show up in Documents and stay in Drive" chevron onClick={() => connect('drive')} />
+          <ListRow label="Pick files from Google Drive" disabled={start.isPending} chevron onClick={() => connect('drive')} />
         )}
-        {data.drive && <ListRow icon={Unplug} iconColor="var(--sb-text-muted)" soft label="Disconnect Google Drive" chevron onClick={() => setAsking('drive')} />}
+        {data.drive && <ListRow label="Disconnect Google Drive" chevron onClick={() => setAsking('drive')} />}
         {data.email_ready && (
-          <ListRow icon={AtSign} iconColor="var(--sb-text-muted)" soft label="Forward bills and tickets" disabled={mail.isPending}
-            detail={address ? <><span className="break-all">{address}</span><br />Forward from the email you sign in with. Attachments go to Documents, plain emails become notes.</> : 'Get a private address to forward emails to'}
+          <ListRow label="Forward bills and tickets" disabled={mail.isPending}
+            detail={address ? <><span className="break-all">{address}</span><br />Forward from the email you sign in with. Attachments go to Documents, plain emails become notes.</> : undefined}
+            value={address ? undefined : 'Get an address'}
             trailing={address ? <Copy size={18} strokeWidth={2} className="text-text-muted" /> : undefined}
             onClick={() => (address ? copyText(address, () => toast('Address copied')) : mail.mutate('get'))} />
         )}
-        {data.email_ready && address && <ListRow label={<span className="text-[0.9375rem] text-text-muted">Change or turn off this address</span>} chevron onClick={() => setAsking('email')} />}
+        {data.email_ready && address && <ListRow label="Change or turn off this address" chevron onClick={() => setAsking('email')} />}
       </ListGroup>
       {(asking === 'calendar' || asking === 'drive') && (
         <ConfirmDialog

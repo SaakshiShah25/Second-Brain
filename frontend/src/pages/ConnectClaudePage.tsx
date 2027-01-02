@@ -60,18 +60,18 @@ export default function ConnectClaudePage() {
         </span>
         {error ? (
           <>
-            <h1 className="font-display text-2xl font-semibold tracking-tight">Can't connect</h1>
+            <h1 className="font-display text-[1.375rem] font-semibold tracking-tight">Can't connect</h1>
             <p className="mt-2 text-[0.9375rem] leading-relaxed text-text-muted">{error}</p>
           </>
         ) : !options ? (
           <>
-            <h1 className="font-display text-2xl font-semibold tracking-tight">Couldn’t load your spaces</h1>
+            <h1 className="font-display text-[1.375rem] font-semibold tracking-tight">Couldn’t load your spaces</h1>
             <p className="mt-2 mb-5 text-[0.9375rem] leading-relaxed text-text-muted">Nothing has been connected.</p>
             <Button variant="primary" size="lg" block onClick={() => refetch()}>Try again</Button>
           </>
         ) : (
           <>
-            <h1 className="font-display text-2xl font-semibold tracking-tight">Connect {info!.client_name} to MyConfía?</h1>
+            <h1 className="font-display text-[1.375rem] font-semibold tracking-tight">Connect {info!.client_name} to MyConfía?</h1>
             <p className="mt-2 mb-5 text-[0.9375rem] leading-relaxed text-text-muted">
               {info!.client_name} (from {info!.redirect_host}) is asking to use the MyConfía of <span className="font-medium text-text">{user?.email}</span>.{' '}
               {options.ready ? 'You choose what it gets.' : 'It will be able to read everything you saved, and to add and change things.'}

@@ -81,7 +81,7 @@ export function ContactPage() {
       {SUPPORT_EMAIL ? (
         <p>Write to <a href={`mailto:${SUPPORT_EMAIL}`} className="font-medium text-text underline">{SUPPORT_EMAIL}</a>. For a payment, add the date and the payment id from Razorpay’s receipt. Please don’t send card or UPI details.</p>
       ) : (
-        <p>Signed in, go to Settings → Help → “Report a problem”. We read every one. Please don’t include card or UPI details.</p>
+        <p>Signed in, go to You → “Send feedback”. We read every one. Please don’t include card or UPI details.</p>
       )}
     </Page>
   )

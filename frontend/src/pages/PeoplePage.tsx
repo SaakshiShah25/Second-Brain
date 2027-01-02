@@ -2,20 +2,23 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ChevronRight, Plus, Search } from 'lucide-react'
 import { useAddPerson, useAnswerPerson, usePeople } from '../api/people'
-import type { PeopleResponse } from '../api/types'
+import type { PeopleResponse, PersonRow, PersonUpcoming } from '../api/types'
 import { aboutLine, byLetter } from '../lib/contacts'
+import { friendlyDate, midSentence } from '../lib/dates'
 import { useIsDesktop } from '../lib/useIsDesktop'
-import Avatar from '../components/Avatar'
+import Avatar, { personColor } from '../components/Avatar'
 import Button from '../components/Button'
+import Chip from '../components/Chip'
 import EmptyState from '../components/EmptyState'
 import PageHeader from '../components/PageHeader'
+import { upcomingTile, whenUpcoming } from '../components/people/ComingUp'
 import PersonConfirmCard from '../components/people/PersonConfirmCard'
 import PersonQuestionCard from '../components/people/PersonQuestionCard'
 import Sheet from '../components/Sheet'
 import { Input, Label } from '../components/fields'
 import { sayError } from '../lib/plainWords'
 
-// People: everyone your notes and to-dos involve, laid out like the contacts on a phone.
+// People: what is coming up with whom, then everyone your notes and to-dos involve, a tile each.
 
 function AddPerson({ onClose }: { onClose: () => void }) {
   const add = useAddPerson()
@@ -117,7 +120,7 @@ function LetterStrip({ letters }: { letters: string[] }) {
           data-letter={l}
           aria-label={`Go to ${l}`}
           onClick={() => document.getElementById(`people-${l}`)?.scrollIntoView({ block: 'start' })}
-          className="flex h-[1.125rem] w-6 items-center justify-center text-[0.6875rem] font-semibold text-accent"
+          className="flex h-[1.125rem] w-6 items-center justify-center text-[0.75rem] font-semibold text-accent"
         >
           {l}
         </button>
@@ -126,6 +129,51 @@ function LetterStrip({ letters }: { letters: string[] }) {
   )
 }
 
+const soft = (id: number) => ({ background: `color-mix(in srgb, ${personColor(id)} 14%, var(--sb-bg-card))` })
+const GRID = 'grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:gap-3 xl:grid-cols-4'
+
+// One person, in their own colour: who they are to you, and where things stand with them.
+function PersonTile({ person: p, id }: { person: PersonRow; id?: string }) {
+  const todos = p.open_tasks ? `${p.open_tasks} ${p.open_tasks === 1 ? 'to-do' : 'to-dos'}` : ''
+  const last = p.last_noted ? `Last note ${midSentence(friendlyDate(p.last_noted))}` : 'No notes yet'
+  return (
+    <Link id={id} to={`/people/${p.id}`} className="pressable flex min-h-[9.25rem] min-w-0 scroll-mt-2 flex-col rounded-2xl p-3.5" style={soft(p.id)}>
+      <span className="flex items-start justify-between gap-2">
+        <Avatar id={p.id} name={p.name} />
+        {todos && <span className="rounded-full bg-bg-card px-2 py-1 text-[0.75rem] leading-none font-semibold whitespace-nowrap">{todos}</span>}
+      </span>
+      <span className="mt-3 truncate text-[1rem] leading-tight font-semibold tracking-[-0.01em]">{p.name}</span>
+      <span className="mt-0.5 truncate text-[0.8125rem] text-text-muted">{aboutLine(p) || ' '}</span>
+      <span className="mt-auto truncate pt-2 text-[0.8125rem] text-text-muted">{last}</span>
+    </Link>
+  )
+}
+
+// What is next with whom, soonest first: a birthday, a to-do, somebody back from a trip.
+function ComingUpWith({ people }: { people: (PersonRow & { next: PersonUpcoming })[] }) {
+  return (
+    <section aria-label="Coming up" className="mb-5">
+      <h2 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">Coming up</h2>
+      <div className="no-scrollbar -mx-4 flex gap-2.5 overflow-x-auto px-4">
+        {people.map((p) => (
+          <Link key={p.id} to={`/people/${p.id}`} className="pressable flex w-[15rem] flex-shrink-0 items-center gap-3 rounded-2xl border border-border bg-bg-card p-3">
+            <span className="relative mr-1 flex-shrink-0">
+              <Avatar id={p.id} name={p.name} />
+              <span className="absolute -right-2.5 -bottom-2.5 rounded-lg ring-2 ring-bg-card">{upcomingTile(p.next.kind, 'xs')}</span>
+            </span>
+            <span className="min-w-0 flex-1">
+              {!p.next.label.includes(p.name.split(' ')[0]) && <span className="block truncate text-[0.8125rem] text-text-muted">{p.name}</span>}
+              <span className="line-clamp-2 text-[0.9375rem] leading-snug font-medium">{p.next.label}</span>
+              <span className="mt-0.5 block text-[0.8125rem] font-medium text-accent">{whenUpcoming(p.next)}</span>
+            </span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+type Order = 'recent' | 'az'
 const STRIP_FROM = 12 // a short list needs no letters down the side
 
 export default function PeoplePage() {
@@ -134,13 +182,15 @@ export default function PeoplePage() {
   const [adding, setAdding] = useState(false)
   const [sorting, setSorting] = useState(false)
   const [query, setQuery] = useState('')
+  const [order, setOrder] = useState<Order>('recent')
 
   const people = data?.people ?? []
   const pending = data?.pending ?? []
   const wanted = query.trim().toLowerCase()
   const shown = wanted ? people.filter((p) => [p.name, ...p.aliases, aboutLine(p)].join(' ').toLowerCase().includes(wanted)) : people
   const letters = byLetter(shown)
-  const strip = !desktop && shown.length >= STRIP_FROM
+  const strip = !desktop && order === 'az' && shown.length >= STRIP_FROM
+  const coming = people.filter((p): p is PersonRow & { next: PersonUpcoming } => !!p.next).sort((a, b) => a.next.in_days - b.next.in_days).slice(0, 8)
 
   return (
     <div className="flex flex-col">
@@ -160,7 +210,7 @@ export default function PeoplePage() {
       {isError && !data && <p className="py-8 text-center text-text-muted">Couldn't load your people just now.</p>}
       {data && !data.supported && <EmptyState title="People isn't switched on yet" body="Please come back a little later." />}
       {data?.supported && people.length > 0 && (
-        <label className="mb-2 flex h-11 items-center gap-2 rounded-xl bg-bg-elevated px-3 focus-within:ring-2 focus-within:ring-accent/25">
+        <label className="mb-4 flex h-11 items-center gap-2 rounded-xl bg-bg-elevated px-3 focus-within:ring-2 focus-within:ring-accent/25">
           <Search size={18} strokeWidth={2} className="flex-shrink-0 text-text-muted" />
           <input
             type="search"
@@ -173,7 +223,7 @@ export default function PeoplePage() {
         </label>
       )}
       {pending.length > 0 && !wanted && (
-        <button type="button" onClick={() => setSorting(true)} className="pressable flex items-center gap-2 px-1 py-2.5 text-left text-[0.9375rem] font-medium text-link">
+        <button type="button" onClick={() => setSorting(true)} className="pressable mb-4 flex min-h-12 items-center gap-2 rounded-2xl bg-accent-soft px-4 text-left text-[0.9375rem] font-medium text-link">
           <span className="min-w-0 flex-1">{pending.length === 1 ? '1 name to sort out' : `${pending.length} names to sort out`}</span>
           <ChevronRight size={18} strokeWidth={2} className="flex-shrink-0" />
         </button>
@@ -182,25 +232,29 @@ export default function PeoplePage() {
         <EmptyState title="No one here yet" body="Mention someone in a note - “Met Priya today, she likes golf” - and they appear here." />
       )}
       {people.length > 0 && shown.length === 0 && <p className="py-8 text-center text-text-muted">Nobody matches that.</p>}
-      {letters.map(({ letter, people: list }) => (
-        <section key={letter} id={`people-${letter}`} aria-label={letter} className={strip ? 'pr-5' : ''}>
-          <h2 className="sticky -top-px z-10 bg-bg px-1 pt-3 pb-1 text-[0.8125rem] font-semibold text-text-muted">{letter}</h2>
-          <ul>
-            {list.map((p, i) => (
-              <li key={p.id}>
-                <Link to={`/people/${p.id}`} className="pressable flex items-center gap-3 pl-1">
-                  <Avatar id={p.id} name={p.name} size="contact" />
-                  <span className={`flex min-h-[3.75rem] min-w-0 flex-1 flex-col justify-center py-2 ${i > 0 ? 'border-t border-border' : ''}`}>
-                    <span className="block truncate text-base font-medium">{p.name}</span>
-                    {aboutLine(p) && <span className="block truncate text-[0.8125rem] text-text-muted">{aboutLine(p)}</span>}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-      {!wanted && people.length > 0 && <p className="py-6 text-center text-[0.8125rem] text-text-faint">{people.length === 1 ? '1 person' : `${people.length} people`}</p>}
+      {coming.length > 0 && !wanted && <ComingUpWith people={coming} />}
+      {people.length > 0 && !wanted && (
+        <div className="mb-2.5 flex items-center justify-between gap-3">
+          <h2 className="px-1 text-[0.875rem] font-semibold text-text-muted">Everyone · {people.length}</h2>
+          {people.length > 4 && (
+            <div className="flex gap-1.5" role="group" aria-label="Order">
+              {([['recent', 'Recent'], ['az', 'A to Z']] as const).map(([value, label]) => (
+                <Chip key={value} active={order === value} aria-pressed={order === value} onClick={() => setOrder(value)} className="!h-8 !min-w-0 !px-3">
+                  {label}
+                </Chip>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      <div className={`${GRID} ${strip ? 'pr-4' : ''}`}>
+        {order === 'recent'
+          ? shown.map((p) => <PersonTile key={p.id} person={p} />)
+          : letters.flatMap(({ letter, people: list }) =>
+              // The first of each letter is where the strip at the side jumps to.
+              list.map((p, i) => <PersonTile key={p.id} person={p} id={i === 0 ? `people-${letter}` : undefined} />),
+            )}
+      </div>
       {strip && <LetterStrip letters={letters.map((l) => l.letter)} />}
       {adding && <AddPerson onClose={() => setAdding(false)} />}
       {sorting && pending.length > 0 && <ToSortOut pending={pending} onClose={() => setSorting(false)} />}

@@ -3,7 +3,7 @@ import { Lock } from 'lucide-react'
 import { disableAppLock, isAppLockEnabled, setAppLockPin, verifyPin } from '../lib/appLock'
 import Button from './Button'
 import { Input, Label } from './fields'
-import { ListGroup, ListRow, Toggle } from './ListGroup'
+import { ListRow, Toggle } from './ListGroup'
 import Sheet from './Sheet'
 
 // Settings > App Lock: set up or remove the local PIN gate AppLockGate.tsx
@@ -60,20 +60,12 @@ export default function AppLockSettings() {
 
   return (
     <>
-      <ListGroup
-        title="Security"
-        footer="Require a PIN to reopen MyConfía on this device. Re-locks whenever the app is closed or left in the background for a bit. Set per device."
-      >
-        <ListRow
-          icon={Lock}
-          iconColor="var(--sb-text-muted)"
-          soft
-          label="App lock"
-          trailing={
-            <Toggle on={enabled} onChange={() => setMode(enabled ? 'turning_off' : 'setting_up')} label="App lock" />
-          }
-        />
-      </ListGroup>
+      <ListRow
+        icon={Lock}
+        label="App lock"
+        detail="Asks for a PIN on this device"
+        trailing={<Toggle on={enabled} onChange={() => setMode(enabled ? 'turning_off' : 'setting_up')} label="App lock" />}
+      />
 
       {mode === 'setting_up' && (
         <Sheet onClose={busy ? undefined : reset} title="Set up app lock">

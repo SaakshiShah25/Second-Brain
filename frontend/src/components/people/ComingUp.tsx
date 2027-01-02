@@ -1,12 +1,15 @@
-import { CalendarHeart, ChevronRight, ListTodo, Plane, type LucideProps } from 'lucide-react'
-import type { ComponentType } from 'react'
+import { ChevronRight, Plane } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { PersonUpcoming } from '../../api/types'
 import { friendlyDate, midSentence } from '../../lib/dates'
 import { itemPath } from '../../lib/items'
+import { hue } from '../../lib/kinds'
+import IconTile, { KindTile, type TileSize } from '../IconTile'
 
-const ICON: Record<PersonUpcoming['kind'], ComponentType<LucideProps>> = { date: CalendarHeart, todo: ListTodo, away: Plane }
+export const upcomingTile = (kind: PersonUpcoming['kind'], size: TileSize = 'sm') => (kind === 'away' ? <IconTile icon={Plane} color={hue('sky')} size={size} /> : <KindTile kind={kind === 'date' ? 'birthday' : 'todo'} size={size} />)
 const inDays = (n: number) => (n <= 0 ? 'Today' : n === 1 ? 'Tomorrow' : `In ${n} days`)
+
+export const whenUpcoming = (e: PersonUpcoming) => (e.kind === 'away' ? `Back ${midSentence(friendlyDate(e.date))}` : inDays(e.in_days))
 
 // What is dated with this person in the next 30 days: a birthday, a to-do, a trip they are on.
 export default function ComingUp({ upcoming }: { upcoming: PersonUpcoming[] }) {
@@ -14,13 +17,12 @@ export default function ComingUp({ upcoming }: { upcoming: PersonUpcoming[] }) {
   return (
     <ul className="divide-y divide-border">
       {upcoming.map((e, i) => {
-        const Icon = ICON[e.kind]
         const row = (
           <>
-            <Icon size={18} strokeWidth={1.9} className="flex-shrink-0 text-accent" />
+            {upcomingTile(e.kind)}
             <span className="min-w-0 flex-1">
               <span className="block text-[0.9375rem] leading-snug">{e.label}</span>
-              <span className="block text-[0.8125rem] font-medium text-accent">{e.kind === 'away' ? `Back ${midSentence(friendlyDate(e.date))}` : inDays(e.in_days)}</span>
+              <span className="block text-[0.8125rem] font-medium text-accent">{whenUpcoming(e)}</span>
             </span>
           </>
         )

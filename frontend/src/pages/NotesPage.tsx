@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronRight, LayoutGrid, Link2, Mic, Plus, Search, X } from 'lucide-react'
+import { ChevronRight, LayoutGrid, Link2, Mic, Search, X } from 'lucide-react'
 import { useInitiatives } from '../api/initiatives'
 import { useNotes } from '../api/notes'
 import { useLists } from '../api/lists'
@@ -12,7 +12,7 @@ import InitiativeBar from '../components/InitiativeBar'
 import { InitiativeView } from '../components/InitiativePage'
 import NewSpaceSheet from '../components/NewSpaceSheet'
 import SpaceGrid from '../components/SpaceGrid'
-import SpaceTile from '../components/SpaceTile'
+import SpaceTile, { NewTile, spaceCounts, spaceStats } from '../components/SpaceTile'
 import ItemRow from '../components/ItemRow'
 import OnThisPhone, { PhoneHits, usePhoneHitCount } from '../components/phone/OnThisPhone'
 import SharedWithYou from '../components/sharing/SharedWithYou'
@@ -21,10 +21,10 @@ import { NoteRows } from '../components/SpaceNotes'
 import PageHeader from '../components/PageHeader'
 import { useConnection } from '../lib/connection'
 import { useInitiativeFilter } from '../lib/initiativeFilter'
-import { getInitiativeStyle } from '../lib/initiativeStyle'
 import { matchesAll, rank, tokens } from '../lib/search'
 import { taskInitiativeId } from '../lib/taskOptions'
 import { useIsDesktop } from '../lib/useIsDesktop'
+import { KindTile, SpaceIcon } from '../components/IconTile'
 
 // Spaces: everything is organised by initiative (a "space"), not by date - its notes, to-dos and things
 // it collects. Each space reads as
@@ -116,14 +116,14 @@ export default function NotesPage() {
     document.getElementById('app-scroll')?.scrollTo({ top: 0 })
   }
   const heading = (text: string, n: number) => (
-    <h3 className="mb-2 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint">
+    <h3 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">
       {text}
       <span className="font-medium normal-case tracking-normal opacity-80"> · {n}</span>
     </h3>
   )
   const hitRow = (key: string, leading: React.ReactNode, title: string, sub: string, onClick: () => void) => (
     <button key={key} type="button" onClick={onClick} className="pressable flex w-full items-center gap-3 px-4 py-3 text-left">
-      <span className="flex w-6 flex-shrink-0 items-center justify-center text-[1.125rem]">{leading}</span>
+      {leading}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[0.9375rem]">{title}</span>
         {sub && <span className="block truncate text-[0.8125rem] text-text-muted">{sub}</span>}
@@ -142,6 +142,8 @@ export default function NotesPage() {
     }
     return map
   }, [allLists])
+  // The same lists the space's page shows: those made for it, and any with an entry filed in it.
+  const listCount = (id: number) => new Set([...(labelGroups.get(id) ?? []).map((l) => l.id), ...(itemGroups.get(id) ?? []).flatMap((t) => t.list_id ?? [])]).size
   const has = (id: number) =>
     !!groups.get(id)?.notes.length || !!itemGroups.get(id)?.some((t) => t.status === 'open' || t.list_id) || !!labelGroups.get(id)?.length
   const blocks = [
@@ -273,13 +275,11 @@ export default function NotesPage() {
               {heading('Spaces', spaceHits.length)}
               <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
                 {spaceHits.map((i) => {
-                  const style = getInitiativeStyle(i)
-                  const count = (groups.get(i.id)?.notes.length ?? 0) + (itemGroups.get(i.id)?.filter((t) => t.status === 'open').length ?? 0)
                   return hitRow(
                     `s${i.id}`,
-                    style ? <style.Icon size={18} strokeWidth={2.2} style={{ color: style.color }} /> : null,
+                    <SpaceIcon space={i} size="sm" />,
                     i.name,
-                    count ? `${count} ${count === 1 ? 'thing' : 'things'}` : 'Empty',
+                    spaceCounts(groups.get(i.id)?.notes.length ?? 0, spaceStats(itemGroups.get(i.id) ?? []).pending, listCount(i.id)),
                     () => goToSpace(i.id),
                   )
                 })}
@@ -291,7 +291,7 @@ export default function NotesPage() {
               {heading('Lists', listHits.length)}
               <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
                 {listHits.map((l) =>
-                  hitRow(`l${l.id}`, l.emoji ?? '📋', l.name, `in ${spaceName(l.initiative_id)}`, () => goToSpace(l.initiative_id)),
+                  hitRow(`l${l.id}`, <KindTile kind="list" size="sm" />, l.name, `in ${spaceName(l.initiative_id)}`, () => goToSpace(l.initiative_id)),
                 )}
               </div>
             </section>
@@ -337,25 +337,14 @@ export default function NotesPage() {
       ) : (
         <SpaceGrid
           blocks={blocks}
-          trailing={
-            <button
-              type="button"
-              onClick={() => setNewSpace(true)}
-              className="pressable flex min-h-14 w-full items-center gap-3.5 px-4 text-left text-text-muted"
-            >
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-dashed border-border-strong">
-                <Plus size={19} strokeWidth={2} />
-              </span>
-              <span className="text-[0.9375rem] font-medium">New space</span>
-            </button>
-          }
+          trailing={<NewTile label="New space" onClick={() => setNewSpace(true)} />}
           all={initiatives ?? []}
           renderTile={(b) => (
             <SpaceTile
               initiative={b.initiative}
               notes={groups.get(b.id)?.notes ?? []}
               items={itemGroups.get(b.id) ?? []}
-              lists={labelGroups.get(b.id)?.length ?? 0}
+              lists={listCount(b.id)}
               onOpen={() => {
                 setFilter(b.id === 0 ? -1 : b.id)
                 document.getElementById('app-scroll')?.scrollTo({ top: 0 })

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, CalendarCheck, ListTodo, MapPin, MessageCircle, MessageCircleQuestion, Mic, SquarePen, TextAlignStart, X } from 'lucide-react'
+import { ArrowDown, CalendarCheck, MapPin, MessageCircle, SquarePen, TextAlignStart, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { stopMessage, useChat, useInvalidateOnCapture, whatBecameOf } from '../api/chat'
@@ -37,6 +37,8 @@ import { useTasks } from '../api/tasks'
 import { useNotes } from '../api/notes'
 import { getInitiativeStyle } from '../lib/initiativeStyle'
 import { LONG } from '../lib/conversations'
+import { type Kind } from '../lib/kinds'
+import IconTile, { KindTile } from '../components/IconTile'
 
 const RESTED = 3 * 3600_000 // a chat left alone this long doesn't greet you when you come back; it is one tap away
 
@@ -67,6 +69,8 @@ export default function ChatPage() {
   })
   const { state: handed } = useLocation() as { state: { draft?: string } | null }
   const [inputText, setInputText] = useState(handed?.draft ?? '') // words shared from another app (SharePage)
+  // A starter's example, shown in the empty box until it is used, replaced or closed.
+  const [example, setExample] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const [meeting, setMeeting] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
@@ -379,6 +383,7 @@ export default function ChatPage() {
   const isEmpty = (messages.length === 0 || rested) && !isBusy && current.messages !== null
 
   function newChat() {
+    setExample(null)
     start()
     setRested(false)
     setInputText('')
@@ -388,27 +393,28 @@ export default function ChatPage() {
   // Starters for the empty state - each one is a real shortcut into the
   // same flows the composer offers, not decorative copy - tailored to what
   // the account is used for (Settings > Using MyConfía for).
-  function prefill(text: string) {
-    setInputText(text)
+  function suggest(text: string) {
+    setInputText('')
+    setExample(text)
     chatInputRef.current?.focus()
   }
-  const starters = {
+  const starters = ({
     work: [
-      { icon: Mic, title: 'Log a meeting', body: 'Talk through what was said and agreed', onClick: () => voice.start() },
-      { icon: ListTodo, title: 'Set a reminder', body: '“Remind me to send Priya the deck by 5 today”', onClick: () => prefill('Remind me to send Priya the deck by 5 today') },
-      { icon: MessageCircleQuestion, title: 'Ask your notes', body: '“What did I note about…”', onClick: () => prefill('What did I note about ') },
+      { kind: 'talk', title: 'Log a meeting', body: 'Talk through what was said and agreed', onClick: () => voice.start() },
+      { kind: 'reminder', title: 'Set a reminder', body: '“Remind me to send Priya the deck by 5 today”', onClick: () => suggest('Remind me to send Priya the deck by 5 today') },
+      { kind: 'ask', title: 'Ask your notes', body: '“What did I note about the budget?”', onClick: () => suggest('What did I note about the budget?') },
     ],
     personal: [
-      { icon: Mic, title: 'Capture a thought', body: 'Say it out loud — I’ll sort it', onClick: () => voice.start() },
-      { icon: ListTodo, title: 'Set a reminder', body: '“Remind me to call mom tonight at 8”', onClick: () => prefill('Remind me to call mom tonight at 8') },
-      { icon: MessageCircleQuestion, title: 'Ask your notes', body: '“What’s coming up this week?”', onClick: () => prefill('What’s coming up this week?') },
+      { kind: 'talk', title: 'Capture a thought', body: 'Say it out loud — I’ll sort it', onClick: () => voice.start() },
+      { kind: 'reminder', title: 'Set a reminder', body: '“Remind me to call mom tonight at 8”', onClick: () => suggest('Remind me to call mom tonight at 8') },
+      { kind: 'ask', title: 'Ask your notes', body: '“What’s coming up this week?”', onClick: () => suggest('What’s coming up this week?') },
     ],
     both: [
-      { icon: Mic, title: 'Talk it through', body: 'Record what happened or what’s on your mind', onClick: () => voice.start() },
-      { icon: ListTodo, title: 'Set a reminder', body: '“Remind me to call mom tonight at 8”', onClick: () => prefill('Remind me to call mom tonight at 8') },
-      { icon: MessageCircleQuestion, title: 'Ask your notes', body: '“What’s overdue?”', onClick: () => prefill('What’s overdue?') },
+      { kind: 'talk', title: 'Talk it through', body: 'Record what happened or what’s on your mind', onClick: () => voice.start() },
+      { kind: 'reminder', title: 'Set a reminder', body: '“Remind me to call mom tonight at 8”', onClick: () => suggest('Remind me to call mom tonight at 8') },
+      { kind: 'ask', title: 'Ask your notes', body: '“What’s overdue?”', onClick: () => suggest('What’s overdue?') },
     ],
-  }[usage.mode]
+  } satisfies Record<string, { kind: Kind; title: string; body: string; onClick: () => void }[]>)[usage.mode]
 
   return (
     <div ref={pageRef} className="flex w-full flex-1 flex-col" style={{ touchAction: 'pan-y' }}>
@@ -446,7 +452,7 @@ export default function ChatPage() {
                 }}
                 className="pressable mb-3 flex min-h-14 w-full items-center gap-3.5 rounded-2xl border border-border px-4 py-2.5 text-left"
               >
-                <MessageCircle size={19} strokeWidth={2} className="flex-shrink-0 text-accent" />
+                <IconTile icon={MessageCircle} size="sm" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[0.8125rem] text-text-muted">Carry on with</span>
                   <span className="block truncate text-[0.9375rem] font-medium">{last.title || 'Your last chat'}</span>
@@ -455,10 +461,10 @@ export default function ChatPage() {
             )}
             {!last && (
               <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
-                {starters.map(({ icon: Icon, title, body, onClick }) => (
+                {starters.map(({ kind, title, body, onClick }) => (
                   <li key={title}>
                     <button type="button" onClick={onClick} disabled={isBusy} className="pressable flex w-full items-center gap-3.5 px-4 py-3 text-left disabled:opacity-50">
-                      <Icon size={19} strokeWidth={2} className="flex-shrink-0 text-accent" />
+                      <KindTile kind={kind} />
                       <span className="min-w-0">
                         <span className="block text-[0.9375rem] font-medium">{title}</span>
                         <span className="block truncate text-[0.8125rem] text-text-muted">{body}</span>
@@ -525,7 +531,7 @@ export default function ChatPage() {
           {spaceName !== null && (
             <div className="mb-2 flex">
               <span className="flex items-center gap-1.5 rounded-full border border-accent/30 py-1 pr-1 pl-2.5 text-xs font-medium text-accent" style={SOLID_CHIP}>
-                {spaceStyle && <spaceStyle.Icon size={13} strokeWidth={2.2} />}
+                {spaceStyle && <spaceStyle.Icon size={14} strokeWidth={2.1} />}
                 {spaceName}{noAI && ' · private, no AI reads it'}
                 <button
                   type="button"
@@ -558,6 +564,8 @@ export default function ChatPage() {
             value={inputText}
             onChange={setInputText}
             onSend={() => {
+              if (!inputText.trim()) return
+              setExample(null)
               // "@Work call the bank" typed out in full: filed straight into that space.
               const mention = splitLeadingMention(inputText, initiativeList)
               if (mention) {
@@ -569,6 +577,8 @@ export default function ChatPage() {
               submitText(inputText)
               setInputText('')
             }}
+            example={example}
+            onExampleDone={() => setExample(null)}
             placeholder={
               spaceName !== null ? `Ask or add in ${spaceName}` : 'Note it down or ask'
             }

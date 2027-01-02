@@ -147,9 +147,8 @@ def board(user_id: str, space_id: Optional[int], today: Optional[date] = None) -
 def starting(user_id: str, space_id: Optional[int], can: bool = True) -> list:
     space = db.get_initiative(user_id, space_id) if space_id else None
     cards = list(TEMPLATES.get(template_for((space or {}).get("name")), [_TODOS, {"kind": "notes"}]))
-    lists = [l for l in db.get_lists(user_id) if l.get("initiative_id") == space_id][:4]
+    # Lists are a section of their own on the page, with all of them in it (InitiativeThings), so they need no cards.
     cards = [c for c in cards if c["kind"] != "list" and (c["kind"] != "documents" or db.documents_supported())]
-    cards[1:1] = [{"kind": "list", "title": l["name"], "settings": {"list_id": l["id"]}} for l in lists]
     # A card that logs needs a place to log to; without the table it would be a button that does nothing.
     cards = [clean(c) for c in cards if can or c["kind"] not in LOGGED]
     return [{**c, "id": -n, "position": n, **({"log": _logs_summary(c, [], date.today())} if c["kind"] in LOGGED else {})}

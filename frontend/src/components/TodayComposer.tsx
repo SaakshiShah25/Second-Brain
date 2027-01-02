@@ -65,7 +65,7 @@ function AddedStrip({ result, onShow, onClose }: { result: CaptureSavedResult; o
       className="mb-1.5 flex items-center gap-2.5 rounded-2xl border py-1.5 pr-1.5 pl-2.5"
       style={{ background: `color-mix(in srgb, ${color} 12%, var(--color-bg-card))`, borderColor: `color-mix(in srgb, ${color} 30%, transparent)` }}
     >
-      <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-white" style={{ animation: 'task-pop 0.35s ease-out', background: color }}>
+      <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full text-bg-card" style={{ animation: 'task-pop 0.35s ease-out', background: color }}>
         <Check size={14} strokeWidth={3} />
       </span>
       <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[0.9375rem]">

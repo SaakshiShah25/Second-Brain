@@ -68,6 +68,25 @@ def upcoming(profile: dict, today: Optional[date] = None, days: int = UPCOMING_D
     return out
 
 
+def next_up(user_id: str, today: Optional[date] = None) -> dict:
+    """{person id: the soonest thing coming up with them}, for the list of people. Only for the person's own screen: it can hold
+    words from a Private space, so it is not part of people.overview, which connected apps read too."""
+    tasks = {t["id"]: t for t in db.get_all_tasks_with_context(user_id, "open")}
+    theirs: dict = {}
+    for task_id, person_id in db.get_task_links(user_id):
+        if task_id in tasks:
+            theirs.setdefault(person_id, []).append(tasks[task_id])
+    facts = {p["id"]: p["facts"] for p in people.memory(user_id)}
+    out = {}
+    for p in db.get_people(user_id):
+        mine, known = theirs.get(p["id"], []), facts.get(p["id"], [])
+        coming = upcoming({"dates": people.key_dates(p["name"], mine, known), "facts": known,
+                           "tasks": [t for t in mine if t.get("repeat") != "yearly"]}, today)
+        if coming:
+            out[p["id"]] = coming[0]
+    return out
+
+
 # ---------------------------------------------------------------- the last conversation
 
 def last_conversation(user_id: str, person_id: int, today: Optional[date] = None) -> Optional[dict]:
@@ -170,9 +189,9 @@ def brief(user_id: str, person_id: int, today: Optional[date] = None,
     if before_model:
         before_model()
     resp = llm_chain.complete(
-        "answer", llm_chain.ANSWER,
+        "answer", llm_chain.RECAP,
         [{"role": "system", "content": _PROMPT}, {"role": "user", "content": f"<evidence>\n{evidence}\n</evidence>"}],
-        temperature=0.2, json_mode=True, timeout=40, max_wait=6,
+        temperature=0.2, json_mode=True, timeout=10,
     )
     try:
         result = _clean(json.loads(resp.choices[0].message.content))

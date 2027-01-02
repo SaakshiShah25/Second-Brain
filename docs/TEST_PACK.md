@@ -115,7 +115,7 @@ On the Tasks tab each open task has a **flag** and a **bell**:
 
 - `Create a new initiative called reading. Read conscious capitalism by john mackey.` creates **Reading** (tagged NEW) with **one** task, "Read Conscious Capitalism by John Mackey" - no task called "Create a new initiative...".
 - A note that says "him" / "her" / "they" after naming someone must come out with the **name** in its bullets and tasks (e.g. "Chat with Pratik Bhai about ideas"), never a bare "him".
-- The home greeting says just "Good evening" until you give a name (asked once after sign-in, or Settings → Your name).
+- The home greeting says just "Good evening" until you give a name (asked once after sign-in, or Settings → Account).
 
 ### Each fact appears once (try this one)
 
@@ -279,10 +279,10 @@ three days, in Supabase: `delete from user_activity_day where user_id = '<you>' 
 
 ### Tour, Help & FAQ, feedback (feedback needs `scripts/migration_47_feedback.sql`)
 
-- **Settings → Help → Take the tour again:** five steps, each with a picture of what you are about to see. *Log anything* types a sample note ("Team sync with Priya and Anita. Launch meeting moved to Friday at 3... call the plumber about the tap tomorrow morning" - the same story as the welcome page) and shows it filed into **two spaces** (Work and Home) with its key points and dated to-dos; *Ask anything* types "What is happening with the launch?" and shows the answer with its source chip; *Today* shows a mock of the Overdue / Today / High priority lists; *Spaces* shows mock space cards; *Settings* shows what is behind your initial. The outline round each tab or the profile button is **fully inside the screen** (including Spaces at the right edge) and a tall example scrolls inside its card. Nothing is saved and no AI is called.
-- **Settings → Help → Help & FAQ:** collapsible questions in five groups; the last group answers privacy ("NVIDIA, Groq and Cohere").
-- **Rating card:** once 4 things have gone well (notes saved + to-dos ticked off) and the first note is about a day old, the next success shows a slim "How is MyConfía working for you?" card with four faces at the top of the screen, a second after the tick or the saved note. It goes by itself after 12 seconds (that counts as "Not now"), comes at most once per visit, and never covers an open sheet. Tap a face → a short form (Okay / Poor also ask what got in the way) → Send → "Thank you" and it comes back only after **25 more successes and at least 30 days**. **Not now** (the ✕) brings it back after **5 more and 3 days**. Choosing "Something else" as the reason makes the text box required. **Good / Loving it** asks **"What went well?"** (Quick to log things, Understood what I meant, Dates and reminders, Helpful answers, Kept me organised, Looks and feels good, Something else); **Okay / Poor** asks "What got in the way?". The admin Feedback card counts both kinds of reason. It never appears after an error or an undone note. Settings → Help → **Send feedback** asks "Rate MyConfía" or "Report a problem" (one entry, two clearly different things).
-- **Report a problem:** Settings → Help → **Send feedback → Report a problem**, or the **flag** under a reply (its category is pre-picked). Needs a category (optional) and a description. The box "Include this reply…" is **off** unless you tick it - nothing from your notes is attached otherwise.
+- **You → Help & FAQ → Take the tour again:** five steps, each with a picture of what you are about to see. *Log anything* types a sample note ("Team sync with Priya and Anita. Launch meeting moved to Friday at 3... call the plumber about the tap tomorrow morning" - the same story as the welcome page) and shows it filed into **two spaces** (Work and Home) with its key points and dated to-dos; *Ask anything* types "What is happening with the launch?" and shows the answer with its source chip; *Today* shows a mock of the Overdue / Today / High priority lists; *Spaces* shows mock space cards; *Settings* shows what is behind your initial. The outline round each tab or the profile button is **fully inside the screen** (including Spaces at the right edge) and a tall example scrolls inside its card. Nothing is saved and no AI is called.
+- **You → Help & FAQ:** collapsible questions in five groups; the last group answers privacy ("NVIDIA, Groq and Cohere").
+- **Rating card:** once 4 things have gone well (notes saved + to-dos ticked off) and the first note is about a day old, the next success shows a slim "How is MyConfía working for you?" card with four faces at the top of the screen, a second after the tick or the saved note. It goes by itself after 12 seconds (that counts as "Not now"), comes at most once per visit, and never covers an open sheet. Tap a face → a short form (Okay / Poor also ask what got in the way) → Send → "Thank you" and it comes back only after **25 more successes and at least 30 days**. **Not now** (the ✕) brings it back after **5 more and 3 days**. Choosing "Something else" as the reason makes the text box required. **Good / Loving it** asks **"What went well?"** (Quick to log things, Understood what I meant, Dates and reminders, Helpful answers, Kept me organised, Looks and feels good, Something else); **Okay / Poor** asks "What got in the way?". The admin Feedback card counts both kinds of reason. It never appears after an error or an undone note. You → Help & FAQ → **Send feedback** asks "Rate MyConfía" or "Report a problem" (one entry, two clearly different things).
+- **Report a problem:** You → Help & FAQ → **Send feedback → Report a problem**, or the **flag** under a reply (its category is pre-picked). Needs a category (optional) and a description. The box "Include this reply…" is **off** unless you tick it - nothing from your notes is attached otherwise.
 - **Admin → Feedback:** "When people are asked" explains the rule in words and says how many people have saved 4+ notes so far, how many rated and how many tapped "Not now" (this is why feedback is rare early on). Then the average rating out of 4 with a bar per face and **who gave each rating** listed under it (name and date), the common reasons, and **Comments and reports** - each written comment, reason or reported problem with who sent it, where, and **New / Seen / Fixed** buttons on reports. Feedback covers all time. A Poor rating or a report also emails the admin (throttled). Before the migration, the card says to run it.
 
 ### Saved work survives a restart (needs `scripts/migration_55_jobs.sql`)
@@ -358,9 +358,9 @@ questions, and reminders timed to an individual task's own due time (reminders a
 - **Opening the app** lands on Today. On a phone it still lands on Home.
 - **Today:** a slim line of four counts that are also filters: picking one tints it with a bar under it, lists **only** those to-dos (Completed shows the completed ones first), un-highlights the Today / Upcoming / Anytime tabs and hides Up next; **Show all**, picking it again, or a tab goes back, to-dos on the left; on the right Recently added (a click opens the to-do or note). **Show: All spaces**, beside Sort, narrows the page and the counts to one space (Esc or a click outside closes the menu; Manage spaces is at its foot). There is no second list of spaces and no space chips at the foot; the add box stays.
 - **Search:** ⌘K / Ctrl+K from any page, or Search in the sidebar. Type, use ↑ ↓ and Enter; a space opens, a to-do or note opens in the side panel. Esc closes. It does not open over another pop-up.
-- **Sidebar:** Today shows how many are overdue or due today; each space shows its open count; your name at the bottom opens Settings. With many spaces the list scrolls and Settings stays visible.
+- **Sidebar:** Today shows how many are overdue or due today; each space shows its open to-dos ("4 to-dos"); your name at the bottom opens Settings. With many spaces the list scrolls and Settings stays visible.
 - **A space:** Notes, To-dos and Lists are three matching panels side by side (stacked full width in a window narrower than 1280px): same header height, the + in each panel's top-right corner with the pencil to its left, empty messages centred. Reordering them from the space's pencil still works.
-- **Space tiles:** every tile, including New space, is the same height in every row.
+- **Spaces:** tiles, each in its space's colour, saying what it holds in words ("5 to-dos", under it "7 lists · 3 notes") and, in the corner, what is overdue or due today. The spaces shared with you and those only on this phone are tiles too. Holding or dragging a tile still changes the order.
 - **Details:** tapping a to-do or note opens a panel on the right; Esc or clicking outside closes it.
 - **Phone check:** at phone width nothing changed - bottom tabs, space chips, swipeable Notes / To-dos / Lists, sheets from the bottom.
 - **Questions without a "?"** (typed or by voice) are answered, not saved: "To whom had I assigned the scheduler task.", "which tasks are pending", "did I send the invoice to Ravi". Notes that only start with those words are still saved: "When I reach, call Bob", "What we decided: ship Friday", "Have to call mom". On Today's box such a question is pointed to Home. A phrase that is sorted wrongly goes into `tests/test_intent_phrases.py`.
@@ -416,7 +416,7 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 - **Phone width (open `/welcome` signed out):** "Follow one message through the app" shows **one** screen at a time. A round **Back** button (from step 2) sits on the left of the phone and an orange **Next** button on the right, level with the middle of the screen, so nothing needs a scroll; the dots and "Step 1 of 4" are below it. Tapping Next or a dot moves on; swiping works too. Next is hidden on step 4. On a laptop all four screens sit in a row with no controls.
 - **Down arrow under the hero ("Watch it sort a messy Monday"):** tapping it scrolls smoothly to the "Sound familiar?" section, with its heading fully visible under the top bar (also the **How it works** link in the top bar on a laptop).
 - **Sorted view:** after the thoughts sort into spaces they stay about 5 seconds, then the first to-do is ticked and the result stays about 6 more seconds before the mess returns.
-- **Names:** the sample people are Priya, Anita and Raj (no "Nina") on the landing page and in the tour (Settings > Help > Take the tour again).
+- **Names:** the sample people are Priya, Anita and Raj (no "Nina") on the landing page and in the tour (You > Help & FAQ > Take the tour again).
 - **Spaces are examples:** step 1 says "the right space - Work, Family, a trip, anything you have made"; the Spaces screen has a dashed "New space - make one for anything" button; the "It files itself" tile ends with a dashed "Your own" chip.
 - **Install wording:** "Free to start. Nothing to download: add it to your home screen and it opens like an app." (hero and closing section).
 - **After a call card:** "Five meetings today. I will never remember who agreed to what." - "Say it out loud as you walk out, or type a line. It is written up, filed and turned into to-dos before the next meeting starts."
@@ -459,11 +459,11 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 4. Open the passport → pencil → set an expiry date 12 days away: Home shows "Expires in 12 days". Do the same on a file saved with **Read and file it**: a "Renew ..." to-do appears; change the date and the to-do moves; clear it and the to-do goes.
 5. Ask "when does my passport expire?": the date, at once.
 6. Documents → New checklist → Visa documents → Save: "1 of 8", and opening it shows what is missing.
-7. Settings → App lock: set a PIN. IDs and locked files show an icon instead of the picture, and opening, sharing or downloading one asks for the PIN (good for two minutes).
+7. Settings → App lock and data: set a PIN. IDs and locked files show an icon instead of the picture, and opening, sharing or downloading one asks for the PIN (good for two minutes).
 8. Paste a YouTube link in the chat: it is saved to To watch with title and picture. Paste it again: "Already on To watch". Add "Rohan said watch this": the item says "from Rohan".
 9. Ask "I have 20 minutes, what should I watch?": only links that fit.
 10. Android, installed app: YouTube → Share → MyConfía: two taps, and the title and picture are there.
-11. Settings → delete account (test account only): the files in the storage bucket are gone too.
+11. Settings → Account → Delete account (test account only): the files in the storage bucket are gone too.
 
 ### Plans and payments (needs migration 58, `PLANS_ON=1`, Razorpay test keys)
 1. With `PLANS_ON` unset nothing changes: no Plan row in You, and the daily allowances apply.
@@ -492,7 +492,7 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 
 1. Connect Claude (Settings shows the address). The page lists your spaces; Family, Health and Money start off, and so do “Everything in no space” and documents. Allow only Work.
 2. In Claude: “what’s in my Family space?” It says it can’t see it. “What’s due at Work?” works. Ask about someone who is only in a Family note: nothing comes back.
-3. Settings → Claude and ChatGPT → Claude → What it did: a line for each question, in plain words, with the refused one too.
+3. Settings → Connected apps → Claude → What it did: a line for each question, in plain words, with the refused one too.
 4. “What it may do”: switch Work off, Save, ask again in Claude: refused. Choose “Only read”: “add a to-do” is refused.
 5. Pause: every question is refused. Resume: works again. Disconnect: Claude has to sign in again.
 6. An app connected before migration 60: it still works, and after its next use it is listed as “Sees everything”. Narrow it.
@@ -547,7 +547,7 @@ Tick a to-do on Today: the row stays (struck through) but the chips (Today / Upc
 
 ### Reminders by email (needs migration 66 and Resend)
 
-1. Settings → Email: switch on the morning email, set it a few minutes ahead, with something due today: it comes once, to your sign-in address.
+1. Settings → Notifications: switch on the morning email, set it a few minutes ahead, with something due today: it comes once, to your sign-in address.
 2. A to-do with a time in five minutes: Due and reminder → "Also by email". The email comes at that time, with or without notifications on.
 3. The same in a Private space: the email says that something is there, not what.
 4. Switch it off: nothing more comes. A to-do given to somebody else doesn't offer it.
@@ -585,3 +585,24 @@ For a question that code can't answer alone, the AI first picks where to look (t
 13. "Anything urgent I should look at?" and "What am I forgetting?": your open to-dos, the late ones first, without your films or groceries.
 14. "Any book left to read?": the Books list. "Who do I know in Pune?": the people saved as living there.
 15. Switches on Render, no deploy of code needed: `PICK_TOOLS=off` (rules pick where to look), `ANSWER_FLOW=off` (the older way of answering).
+
+### Icons, links on to-dos, short Settings, quick recap (no migration)
+
+1. Home, Spaces, a space's cards, You, Search and My to-dos: every icon is the same solid rounded tile, and a to-do, note, list, person or document has the same icon and colour on each. The same in dark mode.
+2. Home: "Compare prices for the new fridge https://www.croma.com/fridges" is one to-do that reads "Compare prices for the new fridge", with a croma.com button under it. The button opens the page; the rest of the row opens the to-do.
+3. Open that to-do: the link has Open and ✕. Remove it, then add another with "Link". Paste an address into the words and close: it moves to the link.
+4. Paste only a YouTube link: it goes to To watch as before, not to your to-dos.
+5. You → Settings: five rows at most and Sign out, no scrolling on a phone. On a laptop the menu is on the left. Help, Privacy and the plan are on You.
+6. A person → Recap: what is coming up, open to-dos and the last note are there at once; the text comes after a few seconds.
+7. A space with seven lists: under the to-dos it says "7 lists", shows five closed rows with how many items each has, and "Show all 7 lists". Tap one: it opens in place, with a line to add to it. The pencil renames and deletes, the + starts a new one. An empty list is there too ("Empty").
+8. Spaces → New space: the icon changes as you type the name and a colour is already chosen; eight soft colours, and one button.
+
+### Editing a to-do, space and priority, examples on Home (no migration)
+
+1. Open any to-do: "Edit" stands beside its words. Tap it: the words and details get a box around them, the cursor is at the end, and the button says "Done". Change them, tap Done: "Saved", and the row has the new words. Tapping the words does the same.
+2. Under the words, Space and Priority each stand in their own colour. Change both there. A high-priority to-do also says "High" with a flag in every list.
+3. My to-dos on a phone: the space chips at the bottom have coloured icons, and the chosen one is filled with the space's full colour. Try each colour in light and dark: its words are easy to read.
+4. Home with no chats: the three starters have three different colours and icons of the same size. "Set a reminder" shows the example in grey; nothing is typed yet. Type: it goes away. Or tap it (swipe along it, or press Tab on a laptop): it becomes your text, ready to send. ✕ removes it.
+5. My to-dos: choose one space, go Home, then open My to-dos again (from You, or "All to-dos" in My today). It shows All, with every space. Going back to it with the back button keeps the space you had chosen.
+6. You → The app → Send feedback: rate the app or report a problem, the same as at the foot of Help.
+7. You → My people: "Coming up" shows the soonest thing with each person in the next 30 days. Under it everyone is a tile in their own colour, with who they are, open to-dos and when you last wrote about them. "Recent" and "A to Z" change the order; Search still finds a name, a nickname or a relation. A person's page starts in the same colour.

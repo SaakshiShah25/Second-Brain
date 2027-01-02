@@ -145,7 +145,7 @@ function Section({
   const [changing, setChanging] = useState(false)
   return (
     <section className="py-1 pl-3.5" style={{ borderLeft: `3px solid ${color}` }}>
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[1rem] font-bold" style={{ color }}>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.9375rem] font-bold" style={{ color }}>
         <SpaceLink id={part.initiative_id} name={part.initiative_name} Icon={Icon} />
         <button
           type="button"
@@ -233,7 +233,7 @@ function ItemsSection({
   const [changing, setChanging] = useState(false)
   return (
     <section className="py-1 pl-3.5" style={{ borderLeft: `3px solid ${color}` }}>
-      <p className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[1rem] font-bold" style={{ color }}>
+      <p className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.9375rem] font-bold" style={{ color }}>
         <SpaceLink id={part.initiative_id} name={part.initiative_name} Icon={Icon} />
         <button
           type="button"

@@ -93,7 +93,7 @@ export default function PhoneSpacePage() {
       {words.length > 0 && !todos.length && !notes.length && <p className="px-1 text-[0.9375rem] text-text-muted">Nothing here matches “{query}”.</p>}
       {todos.length > 0 && (
         <section className="mb-6">
-          <h2 className="mb-2 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint">To-dos</h2>
+          <h2 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">To-dos</h2>
           <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
             {todos.map((t) => (
               <li key={t.id} className="flex items-start gap-3 px-4 py-3">
@@ -111,7 +111,7 @@ export default function PhoneSpacePage() {
       )}
       {notes.length > 0 && (
         <section>
-          <h2 className="mb-2 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint">Notes</h2>
+          <h2 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">Notes</h2>
           <div className="flex flex-col gap-2.5">
             {notes.map((n) => (
               <button key={n.id} type="button" onClick={() => open(n)} className="pressable rounded-2xl border border-border bg-bg-card p-4 text-left">

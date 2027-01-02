@@ -51,7 +51,7 @@ export default function TermsGate({ children }: { children: ReactNode }) {
 
   return (
     <Sheet tall>
-      <h1 className="flex items-center gap-2 font-display text-[1.625rem] font-semibold tracking-[-0.025em]">
+      <h1 className="flex items-center gap-2 font-display text-[1.75rem] font-semibold tracking-[-0.025em]">
         <Lock size={20} strokeWidth={2} className="text-brand-ink" />
         Before you start
       </h1>

@@ -33,7 +33,7 @@ export default function PeopleSection({ people, onChange }: { people: CapturedPe
           <div className="min-w-0 flex-1">
             <button type="button" onClick={() => navigate(`/people/${person.id}`)} className="pressable flex items-center gap-2 text-left">
               <span className="truncate text-[0.9375rem] font-semibold underline decoration-current/30 underline-offset-4">{person.name}</span>
-              {person.new && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[0.6875rem] font-semibold text-accent">Added to People</span>}
+              {person.new && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[0.75rem] font-semibold text-accent">Added to People</span>}
             </button>
             {person.facts.map((f) => (
               <p key={f.id} className="text-[0.8125rem] leading-snug text-text-muted">

@@ -55,6 +55,8 @@ def _seed() -> None:
             if words in crypto_utils.decrypt(t["description"]):
                 t["initiative_id"] = spaces[name]
     db.create_task(world.USER, None, "Mom's birthday", due_date=(date.today() + timedelta(days=6)).isoformat(), repeat="yearly", initiative_id=family)
+    mom = next(p["id"] for p in db.get_people(world.USER) if p["relation"] == "Mother")
+    db.link_tasks(world.USER, mom, [t["id"] for t in db.get_all_tasks_with_context(world.USER) if t["description"] == "Mom's birthday"])
     _seed_documents(family)
     import boards
 

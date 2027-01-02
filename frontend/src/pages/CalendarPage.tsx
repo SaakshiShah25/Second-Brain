@@ -89,7 +89,7 @@ export default function CalendarPage() {
                       <span key={t.key} className="h-1.5 w-1.5 rounded-full" style={{ background: thingColor(t) }} />
                     ))}
                   </span>
-                  <span className="hidden min-w-0 flex-col gap-0.5 text-left text-[0.6875rem] leading-tight lg:flex" aria-hidden="true">
+                  <span className="hidden min-w-0 flex-col gap-0.5 text-left text-[0.75rem] leading-tight lg:flex" aria-hidden="true">
                     {marks.slice(0, 2).map((t) => (
                       <span key={t.key} className="truncate rounded px-1 py-0.5" style={{ background: `color-mix(in srgb, ${thingColor(t)} 14%, transparent)` }}>
                         {t.title}
@@ -104,7 +104,7 @@ export default function CalendarPage() {
         </div>
 
         <section aria-label={dayAndDate(picked)}>
-          <h2 className="mb-2 px-1 text-[1.0625rem] font-semibold">{picked === today ? 'Today' : dayAndDate(picked)}</h2>
+          <h2 className="mb-2 px-1 text-[1.125rem] font-semibold">{picked === today ? 'Today' : dayAndDate(picked)}</h2>
           {things.length > 0 ? <DayRows things={things} /> : <p className="px-1 text-[0.9375rem] text-text-muted">Nothing on this day.</p>}
           <AddToDay key={picked} day={picked} />
           {(google?.trouble || isError) && <p className="mt-4 px-1 text-[0.8125rem] text-text-muted">{google?.trouble ?? 'Your Google events couldn’t be loaded.'} Your own things are all here.</p>}

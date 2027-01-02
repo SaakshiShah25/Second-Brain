@@ -9,12 +9,13 @@ import {
   useSensors,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { SortableContext, rectSortingStrategy, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useReorderInitiatives } from '../api/initiatives'
 import type { Initiative } from '../api/types'
 import { buzz } from '../lib/order'
 import DeleteSpaceDialog from './DeleteSpaceDialog'
+import { TILES } from './SpaceTile'
 
 // One tile that can be picked up and dropped on another. "Others" (id 0) always stays last, so it is neither.
 function Slot({ id, onMenu, children }: { id: number; onMenu: (id: number) => void; children: ReactNode }) {
@@ -30,7 +31,7 @@ function Slot({ id, onMenu, children }: { id: number; onMenu: (id: number) => vo
         e.preventDefault()
         if (movable && !(e.nativeEvent as unknown as { sourceCapabilities?: { firesTouchEvents?: boolean } }).sourceCapabilities?.firesTouchEvents) onMenu(id)
       }}
-      className="bg-bg-card outline-none select-none [-webkit-touch-callout:none]"
+      className="h-full rounded-2xl outline-none select-none [-webkit-touch-callout:none]"
       style={{
         opacity: drag.isDragging ? 0.35 : 1,
         touchAction: 'manipulation',
@@ -43,7 +44,7 @@ function Slot({ id, onMenu, children }: { id: number; onMenu: (id: number) => vo
   )
 }
 
-// The list of spaces. Press and hold one (a phone) or drag it (a mouse), then drop it on another to put it
+// The tiles of the spaces. Press and hold one (a phone) or drag it (a mouse), then drop it on another to put it
 // in that place. The order is saved (server and this device) and is what the rest of the app uses too.
 // `all` is every space in the user's current order, including ones with nothing in them yet (so not shown here).
 export default function SpaceGrid<T extends { id: number }>({
@@ -103,8 +104,8 @@ export default function SpaceGrid<T extends { id: number }>({
         buzz()
         setDraggingId(Number(e.active.id))
       }} onDragEnd={onDragEnd} onDragCancel={() => setDraggingId(null)}>
-      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
-        <SortableContext items={blocks.filter((b) => b.id !== 0).map((b) => b.id)} strategy={verticalListSortingStrategy}>
+      <div className={TILES}>
+        <SortableContext items={blocks.filter((b) => b.id !== 0).map((b) => b.id)} strategy={rectSortingStrategy}>
         {blocks.map((b) => (
           <Slot key={b.id} id={b.id} onMenu={setDeleting}>
             {renderTile(b)}
@@ -114,7 +115,7 @@ export default function SpaceGrid<T extends { id: number }>({
         {trailing}
       </div>
       {blocks.filter((b) => b.id !== 0).length > 0 && (
-        <p className="mt-2.5 px-4 text-[0.8125rem] text-text-faint">
+        <p className="mt-2.5 px-1 text-[0.8125rem] text-text-faint">
           <span className="lg:hidden">Hold a space and drag it to change the order.</span>
           <span className="hidden lg:inline">Drag a space to change the order.</span>
         </p>

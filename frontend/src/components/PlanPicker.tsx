@@ -113,9 +113,9 @@ function PlanCard({ plan, free, period, on, current, onClick }: { plan: PlanInfo
   return (
     <button type="button" role="radio" aria-checked={on} onClick={onClick} className={`pressable rounded-2xl border p-4 text-left ${on ? 'border-accent bg-accent-soft' : 'border-border-strong bg-bg-card'}`}>
       <span className="flex items-baseline gap-2">
-        <span className="text-[1.0625rem] font-semibold">{plan.title}</span>
+        <span className="text-[1.125rem] font-semibold">{plan.title}</span>
         {current && <span className="text-[0.75rem] font-medium text-accent">Your plan</span>}
-        <span className="ml-auto text-[1.0625rem] font-semibold tabular-nums">
+        <span className="ml-auto text-[1.125rem] font-semibold tabular-nums">
           {rupees(period === 'year' ? plan.yearly : plan.monthly)}
           <span className="text-[0.8125rem] font-normal text-text-muted"> a {period}</span>
         </span>

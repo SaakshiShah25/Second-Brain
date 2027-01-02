@@ -1,17 +1,21 @@
 import { useState } from 'react'
-import { AudioLines, Bell, Cake, CalendarDays, Check, MapPin, UsersRound } from 'lucide-react'
+import { AudioLines, CalendarDays, Check, MapPin, UsersRound } from 'lucide-react'
 import { useTasks, useUpdateTaskStatus } from '../api/tasks'
 import type { DayThing } from '../lib/calendar'
 import { dayAndDate, friendlyDate, timeLabel } from '../lib/dates'
 import { isOverdue, repeatLabel } from '../lib/items'
+import { hue, KINDS } from '../lib/kinds'
 import { canRecordMeetings } from '../lib/meetingRecorder'
 import Button from './Button'
+import IconTile from './IconTile'
 import ItemSheet from './ItemSheet'
+import { linkFacts } from './LinkCard'
+import LinkChip from './LinkChip'
 import StartMeetingSheet from './meetings/StartMeetingSheet'
 import Sheet from './Sheet'
 
-const COLOR = { event: 'var(--sb-fun-sky)', birthday: 'var(--sb-fun-pink)', todo: 'var(--sb-accent)', reminder: 'var(--sb-accent)' }
-export const thingColor = (t: DayThing) => COLOR[t.kind]
+const KIND = { event: KINDS.calendar, birthday: KINDS.birthday, todo: KINDS.todo, reminder: KINDS.reminder }
+export const thingColor = (t: DayThing) => hue(KIND[t.kind].color)
 
 // A day's things as rows: the time on the left, so the day reads down the page. A to-do is ticked here; anything opens with a tap.
 // `big`: the one thing coming next, in its own colour.
@@ -28,7 +32,6 @@ export default function DayRows({ things, showDate = false, big = false }: { thi
         {things.map((t) => {
           const done = t.task?.status === 'done'
           const late = !!t.task && !t.later && isOverdue(t.task)
-          const Icon = t.kind === 'event' ? CalendarDays : t.kind === 'birthday' ? Cake : Bell
           const under = [
             showDate && t.task?.due_date ? `Due ${friendlyDate(t.task.due_date).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}` : '',
             t.kind === 'reminder' ? 'Reminder' : '',
@@ -50,17 +53,20 @@ export default function DayRows({ things, showDate = false, big = false }: { thi
                   <span className={`flex h-[1.375rem] w-[1.375rem] items-center justify-center rounded-full border-2 ${done ? 'border-success bg-success text-white' : 'border-text-faint'}`}>{done && <Check size={13} strokeWidth={3} />}</span>
                 </button>
               ) : (
-                <span aria-hidden="true" className="flex h-13 w-12 flex-shrink-0 items-center justify-center self-start" style={{ color: thingColor(t) }}>
-                  <Icon size={19} strokeWidth={2} />
+                <span className="flex h-13 w-12 flex-shrink-0 items-center justify-center self-start">
+                  <IconTile icon={KIND[t.kind].icon} color={thingColor(t)} size="xs" />
                 </span>
               )}
-              <button type="button" onClick={() => (t.task ? setTaskId(t.task.id) : setEvent(t.event))} className="pressable flex min-h-13 min-w-0 flex-1 items-center gap-3 py-2 pr-4 text-left">
+              <div className="min-w-0 flex-1">
+              <button type="button" onClick={() => (t.task ? setTaskId(t.task.id) : setEvent(t.event))} className="pressable flex min-h-13 w-full items-center gap-3 py-2 pr-4 text-left">
                 <span className="min-w-0 flex-1">
                   <span className={`line-clamp-2 leading-snug ${big ? 'text-[1.125rem] font-semibold' : 'text-[0.9375rem] font-medium'} ${done ? 'text-text-faint line-through' : ''}`}>{t.title}</span>
                   {under.length > 0 && <span className={`block truncate text-[0.8125rem] ${late && showDate ? 'text-danger' : 'text-text-muted'}`}>{under.join(' · ')}</span>}
                 </span>
                 {t.time && t.time !== '00:00' && <span className={`flex-shrink-0 tabular-nums ${big ? 'text-[1rem] font-semibold' : 'text-[0.8125rem] font-medium'} ${late ? 'text-danger' : big ? '' : 'text-text-muted'}`}>{timeLabel(t.time)}</span>}
               </button>
+              {t.task?.link && !done && <LinkChip url={t.task.link.url} label={linkFacts(t.task.link)} className="mb-2.5" />}
+              </div>
             </li>
           )
         })}

@@ -26,7 +26,7 @@ export default function JoinPage() {
   if (error)
     return (
       <div className={box}>
-        <h1 className="font-display text-2xl font-semibold tracking-tight">Can’t open this invite</h1>
+        <h1 className="font-display text-[1.375rem] font-semibold tracking-tight">Can’t open this invite</h1>
         <p className="mt-2 mb-5 text-[0.9375rem] leading-relaxed text-text-muted">{error}</p>
         <Button size="lg" block onClick={() => navigate('/', { replace: true })}>Go to Home</Button>
       </div>
@@ -36,7 +36,7 @@ export default function JoinPage() {
   return (
     <div className={box}>
       <span className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent-soft text-accent"><Users size={24} strokeWidth={2} /></span>
-      <h1 className="font-display text-2xl font-semibold tracking-tight">{about.yours ? `“${about.space}” is your own space` : about.inside ? `You’re already in “${about.space}”` : `Join “${about.space}”?`}</h1>
+      <h1 className="font-display text-[1.375rem] font-semibold tracking-tight">{about.yours ? `“${about.space}” is your own space` : about.inside ? `You’re already in “${about.space}”` : `Join “${about.space}”?`}</h1>
       {!already && (
         <>
           <p className="mt-2 text-[0.9375rem] leading-relaxed text-text-muted">

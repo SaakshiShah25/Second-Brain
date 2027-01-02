@@ -23,7 +23,7 @@ export default function PlanPage() {
       {mine && (
         <>
           <section className="mb-6 rounded-2xl border border-border bg-bg-card p-4">
-            <p className="text-[1.25rem] font-semibold tracking-tight">{mine.on ? mine.title : 'Free during early access'}</p>
+            <p className="text-[1.125rem] font-semibold tracking-tight">{mine.on ? mine.title : 'Free during early access'}</p>
             <PaymentLine payment={mine.payment} />
             {mine.today.map((t) => (
               <div key={t.what}>
@@ -45,7 +45,7 @@ export default function PlanPage() {
           </section>
           {mine.plan !== 'tester' && (mine.on || mine.can_ask) && (
             <section className="mb-6">
-              <h2 className="mb-2 px-1 text-[0.9375rem] font-medium text-text-muted">{mine.plan === 'free' ? 'Need more?' : 'Change plan'}</h2>
+              <h2 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">{mine.plan === 'free' ? 'Need more?' : 'Change plan'}</h2>
               <PlanPicker mine={mine} onPaid={() => toast('You’re all set')} />
             </section>
           )}

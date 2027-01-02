@@ -6,6 +6,7 @@ import { useTasks } from '../../api/tasks'
 import type { Task } from '../../api/types'
 import { playerFor } from '../../lib/embed'
 import { sayError } from '../../lib/plainWords'
+import { isSavedLink } from '../../lib/taskLink'
 import { taskInitiativeId } from '../../lib/taskOptions'
 import Button from '../Button'
 import { Input } from '../fields'
@@ -23,7 +24,7 @@ export default function LinksView({ spaceId }: { spaceId?: number }) {
   const [tag, setTag] = useState<string | null>(null)
   const [showDone, setShowDone] = useState(false)
   const [openId, setOpenId] = useState<number | null>(null)
-  const mine = (data?.tasks ?? []).filter((t): t is Task => !!t.link?.url && (spaceId === undefined || (taskInitiativeId(t) ?? 0) === spaceId))
+  const mine = (data?.tasks ?? []).filter((t): t is Task => isSavedLink(t) && (spaceId === undefined || (taskInitiativeId(t) ?? 0) === spaceId))
   const tags = [...new Set(mine.flatMap((t) => t.link!.tags ?? []))].sort((a, b) => a.localeCompare(b))
   const doneCount = mine.filter((t) => t.status === 'done').length
   const rows = mine.filter((t) => (t.status === 'done') === showDone && (!tag || t.link!.tags?.includes(tag))).sort((a, b) => b.id - a.id)

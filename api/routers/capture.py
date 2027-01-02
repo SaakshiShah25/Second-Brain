@@ -24,6 +24,7 @@ import entitlements
 import extraction
 import gate
 import google_maps
+import links
 import llm_budget
 import moderation
 import note_reader
@@ -318,7 +319,9 @@ def _finish_capture_storage(user_id: str, raw_text: str, extracted: dict, intera
     lists = lists or _ListResolver(user_id)
     item_spaces = []
     for item in items:
-        task_desc, raw_due_date, owner = item["description"], item.get("due_date"), item["owner"]
+        task_desc, detail, url = links.lift(item["description"], item["detail"]) if db.links_supported() else (item["description"], item["detail"], None)
+        raw_due_date, owner = item.get("due_date"), item["owner"]
+        url = url or item.get("link_url")
         repeat = normalize_repeat(item.get("repeat"))
         due_date = resolve_relative_phrase(raw_due_date)
         due_time = to_valid_time(item.get("due_time"))
@@ -334,9 +337,10 @@ def _finish_capture_storage(user_id: str, raw_text: str, extracted: dict, intera
         item_space = initiative_id if initiative_id is not None else lists.home_space(item_list)
         item_spaces.append(item_space)
         priority, remind_before, remind_on, remind_time = _task_options(item, due_date, due_time, bool(list_id))
+        link = links.for_item(url, bool(list_id))
         task_id = db.create_task(user_id, interaction_id, task_desc, due_date=due_date, owner=owner,
                                  due_time=due_time, initiative_id=item_space, list_id=list_id,
-                                 repeat=repeat, detail=item["detail"], priority=priority,
+                                 repeat=repeat, detail=detail, priority=priority, link=link,
                                  remind_before=remind_before, remind_on=remind_on, remind_time=remind_time)
         task_ids.append(task_id)
         tasks_created.append({
@@ -432,6 +436,9 @@ def _process_extracted(user_id: str, raw_text: str, extracted: dict,
     forced = forced_initiative_id is not None and db.get_initiative(user_id, forced_initiative_id)
     if forced:
         groups = [extraction.collapse_groups(raw_text, groups)]
+
+    if db.links_supported():
+        links.attach(raw_text, groups)
 
     # Opt-in device location (see ChatInput.tsx) - geo_address is only ever populated if a GOOGLE_MAPS_API_KEY
     # is configured; maps_url always works (no key needed). Looked up once, shared by every note.

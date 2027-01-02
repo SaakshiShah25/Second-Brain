@@ -1,9 +1,8 @@
 import { useState } from 'react'
-import { ChevronLeft, Ellipsis, FileText, Lock, LockOpen, Pencil, SlidersHorizontal, Trash2, UserPlus, UsersRound } from 'lucide-react'
+import { ChevronLeft, Ellipsis, Lock, LockOpen, Pencil, SlidersHorizontal, Trash2, UserPlus, UsersRound } from 'lucide-react'
 import { useUpdateInitiative } from '../api/initiatives'
 import { useSharing } from '../api/sharing'
 import type { Initiative, Interaction, ItemList as ListLabel, Task } from '../api/types'
-import { getInitiativeStyle, initiativeBadgeStyle } from '../lib/initiativeStyle'
 import { takeSpaceSection } from '../lib/useOpenSpace'
 import BoardView from './board/BoardView'
 import Button from './Button'
@@ -16,6 +15,7 @@ import Sheet from './Sheet'
 import ShareSheet from './sharing/ShareSheet'
 import SpaceNotes from './SpaceNotes'
 import SpacePrivacySheet from './SpacePrivacy'
+import { SpaceIcon } from './IconTile'
 
 type Part = 'notes' | 'todos' | 'lists' | 'links'
 const PART: Record<Part, string> = { todos: 'To-dos', notes: 'Notes', lists: 'Lists', links: 'Links' }
@@ -40,7 +40,6 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
   const [sheet, setSheet] = useState<'more' | 'rename' | 'share' | 'privacy' | 'delete' | null>(null)
   const { data: sharing } = useSharing()
   const members = (initiative && sharing?.spaces[initiative.id]) || []
-  const style = getInitiativeStyle(initiative)
   const spaceName = initiative?.name ?? 'Others'
   const isPrivate = initiative?.privacy === 'private'
   const go = (p: Part | null) => {
@@ -55,10 +54,8 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
         <button type="button" onClick={part ? () => go(null) : onCollapse} aria-label={part ? `Back to ${spaceName}` : 'All spaces'} className={`pressable -ml-2 flex h-10 w-9 flex-shrink-0 items-center justify-center text-text-muted ${part ? '' : 'lg:hidden'}`}>
           <ChevronLeft size={22} strokeWidth={2} />
         </button>
-        <span className={`mr-1.5 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md ${style ? '' : 'bg-bg-elevated text-text-muted'}`} style={style ? initiativeBadgeStyle(style.color) : undefined}>
-          {style ? <style.Icon size={14} strokeWidth={2.2} /> : <FileText size={14} strokeWidth={2.2} />}
-        </span>
-        <h1 className="min-w-0 truncate text-[1.0625rem] font-semibold">
+        <SpaceIcon space={initiative} size="xs" className="mr-1.5" />
+        <h1 className="min-w-0 truncate text-[1.125rem] font-semibold">
           {part && <span className="font-medium text-text-muted">{spaceName} / </span>}
           {part ? PART[part] : spaceName}
         </h1>
@@ -82,10 +79,9 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
       {sheet === 'more' && (
         <Sheet onClose={() => setSheet(null)} title={spaceName}>
           <ListGroup>
-            {initiative && sharing?.ready && <ListRow icon={UserPlus} soft label="Share" detail={members.length ? `With ${members.map((m) => m.name).join(', ')}` : 'Invite people, and give them to-dos'} onClick={() => setSheet('share')} />}
+            {initiative && sharing?.ready && <ListRow icon={UserPlus} label="Share" detail={members.length ? `With ${members.map((m) => m.name).join(', ')}` : 'Invite people, and give them to-dos'} onClick={() => setSheet('share')} />}
             <ListRow
               icon={SlidersHorizontal}
-              soft
               label="Arrange this page"
               onClick={() => {
                 setPart(null)
@@ -93,9 +89,9 @@ export function InitiativeView({ initiative, notes, items = [], labels = [], onC
                 setSheet(null)
               }}
             />
-            {initiative?.privacy && <ListRow icon={isPrivate ? Lock : LockOpen} soft label="Privacy" detail={isPrivate ? 'Private: no AI reads this' : 'Smart: AI helps in this space'} onClick={() => setSheet('privacy')} />}
-            {initiative && <ListRow icon={Pencil} soft label="Rename" onClick={() => setSheet('rename')} />}
-            {initiative && <ListRow icon={Trash2} iconColor="var(--sb-danger)" soft danger label="Delete space" onClick={() => setSheet('delete')} />}
+            {initiative?.privacy && <ListRow icon={isPrivate ? Lock : LockOpen} label="Privacy" detail={isPrivate ? 'Private: no AI reads this' : 'Smart: AI helps in this space'} onClick={() => setSheet('privacy')} />}
+            {initiative && <ListRow icon={Pencil} label="Rename" onClick={() => setSheet('rename')} />}
+            {initiative && <ListRow icon={Trash2} danger label="Delete space" onClick={() => setSheet('delete')} />}
           </ListGroup>
         </Sheet>
       )}

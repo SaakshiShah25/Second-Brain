@@ -13,7 +13,7 @@ TOMORROW = (date.today() + timedelta(days=1)).isoformat()
 
 def _wire(monkeypatch, supported=True):
     calls = []
-    monkeypatch.setattr(tasks_router, "db", types.SimpleNamespace(
+    monkeypatch.setattr(tasks_router, "db", types.SimpleNamespace(links_supported=lambda: False,
         task_extras_supported=lambda: True,
         reminder_time_supported=lambda: supported,
         get_task=lambda uid, tid: {"id": tid, "due_date": None},

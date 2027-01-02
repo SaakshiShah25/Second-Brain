@@ -20,7 +20,7 @@ function Section({ icon: Icon, title, items }: { icon: typeof CheckCircle2; titl
   if (items.length === 0) return null
   return (
     <div className="mt-5">
-      <p className="mb-1.5 flex items-center gap-1.5 text-[0.8125rem] font-medium uppercase tracking-wide text-text-faint">
+      <p className="mb-1.5 flex items-center gap-1.5 text-[0.875rem] font-semibold text-text-muted">
         <Icon size={14} strokeWidth={2} /> {title}
       </p>
       <ul className="flex flex-col gap-1.5">
@@ -46,7 +46,7 @@ export function ItemList({ items, max }: { items: NoteItem[]; max?: number }) {
           <span className={max ? 'line-clamp-2' : ''}>
             {it.kind && (
               <span
-                className={`mr-1.5 text-[0.6875rem] font-semibold uppercase tracking-wide ${
+                className={`mr-1.5 text-[0.75rem] font-semibold ${
                   it.kind === 'concern' ? 'text-danger' : 'text-success'
                 }`}
               >
@@ -249,7 +249,7 @@ export default function InteractionCard({
                     type="button"
                     onClick={() => setShowRaw((v) => !v)}
                     aria-expanded={showRaw}
-                    className="pressable mb-1.5 flex items-center gap-1 text-[0.8125rem] font-medium uppercase tracking-wide text-text-faint"
+                    className="pressable mb-1.5 flex items-center gap-1 text-[0.875rem] font-semibold text-text-muted"
                   >
                     {interaction.added_by_name ? `What ${interaction.added_by_name} wrote` : 'What you said'}
                     <ChevronDown size={14} strokeWidth={2.2} className={showRaw ? 'rotate-180' : ''} />

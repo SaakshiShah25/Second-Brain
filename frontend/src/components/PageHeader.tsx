@@ -40,7 +40,7 @@ export default function PageHeader({ title, subtitle, backTo, backLabel = 'Back'
         </div>
       )}
       {title && (
-        <h1 className="font-display text-[2rem] leading-[1.15] font-semibold tracking-[-0.03em] text-text">{title}</h1>
+        <h1 className="font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.03em] text-text">{title}</h1>
       )}
       {subtitle && <p className="mt-1 text-[0.9375rem] text-text-muted">{subtitle}</p>}
     </header>

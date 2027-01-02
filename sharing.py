@@ -22,6 +22,7 @@ from typing import Optional
 import access
 import date_utils
 import db
+import links
 import llm_chain
 import people
 import privacy
@@ -298,7 +299,8 @@ def add_todo(user_id: str, space_id: int, text: str, due_date: Optional[str] = N
     with _inside(room):
         if list_id is not None and not db.get_list(room.owner, list_id):
             raise Closed
-        task_id = db.create_task(room.owner, None, text, due_date=due_date, due_time=due_time if due_date else None, list_id=list_id, initiative_id=room.id, added_by=user_id)
+        text, _detail, url = links.lift(text) if db.links_supported() else (text, None, None)
+        task_id = db.create_task(room.owner, None, text, link=links.for_item(url, list_id is not None), due_date=due_date, due_time=due_time if due_date else None, list_id=list_id, initiative_id=room.id, added_by=user_id)
         if assignee:
             _set_assignee(room.owner, room.id, task_id, assignee)
     _told(room, "task", task_id, text)
@@ -319,7 +321,9 @@ def change_todo(user_id: str, space_id: int, task_id: int, fields: dict) -> None
         task = _their_task(room, task_id)
         changes: dict = {}
         if "text" in fields:
-            changes["description"] = fields["text"]
+            changes["description"], _detail, url = links.lift(fields["text"]) if db.links_supported() and not task.get("link") else (fields["text"], None, None)
+            if url:
+                changes["link"] = links.for_item(url, bool(task.get("list_id")))
         if "due_date" in fields:
             if fields["due_date"] and task.get("remind_on") and str(task["remind_on"])[:10] > fields["due_date"]:
                 changes["remind_on"] = None                       # a reminder never comes after the day itself

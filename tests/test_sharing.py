@@ -42,7 +42,7 @@ def home(house, monkeypatch):  # noqa: F811
     monkeypatch.setattr(moderation, "check", lambda *a, **k: {"safe": True})
     monkeypatch.setattr(limiter, "enabled", False)
     monkeypatch.setenv("DAILY_CAP_QUESTIONS", "0")
-    monkeypatch.setenv("FRONTEND_URL", "https://app.example.test")
+    monkeypatch.setenv("FRONTEND_URL", "https://app.example.test, https://old.example.test")
     me = {"id": U}
     app.dependency_overrides[get_current_user_id] = lambda: me["id"]
     client = TestClient(app, raise_server_exceptions=False)

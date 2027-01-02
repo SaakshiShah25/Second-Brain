@@ -1,7 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { CalendarHeart, History, MessageCircleQuestion, MoreHorizontal, Pencil, Plus, Sparkles, Trash2, Unlink, Users, X, type LucideProps } from 'lucide-react'
+import { History, MessageCircleQuestion, MoreHorizontal, Pencil, Plus, Sparkles, Trash2, Unlink, UsersRound, X, type LucideProps } from 'lucide-react'
 import {
   useAddFact,
   useMergePerson,
@@ -19,7 +19,7 @@ import { notePoints } from '../lib/initiativeFilter'
 import { aboutLine } from '../lib/contacts'
 import { itemPath } from '../lib/items'
 import { noteItems } from '../lib/noteSections'
-import Avatar from '../components/Avatar'
+import Avatar, { personColor } from '../components/Avatar'
 import Button from '../components/Button'
 import ConfirmDialog from '../components/ConfirmDialog'
 import EmptyState from '../components/EmptyState'
@@ -35,6 +35,7 @@ import Sheet from '../components/Sheet'
 import { toast } from '../components/Toast'
 import { Input, Label } from '../components/fields'
 import { sayError } from '../lib/plainWords'
+import { KindTile } from '../components/IconTile'
 
 // One person, laid out like a contact card: who they are, four things to do, then what is known, what is open and the notes.
 // Asking, the recap and adding something open in a sheet, so the page itself stays quiet.
@@ -246,9 +247,9 @@ function OnePerson({ id }: { id: number }) {
             </button>
           }
         />
-        <div className="-mt-3 flex flex-col items-center text-center">
+        <div className="flex flex-col items-center rounded-3xl px-4 py-5 text-center" style={{ background: `color-mix(in srgb, ${personColor(person.id)} 14%, var(--sb-bg-card))` }}>
           <Avatar id={person.id} name={person.name} size="lg" />
-          <h1 className="mt-3 font-display text-[1.625rem] leading-tight font-semibold tracking-[-0.02em]">{person.name}</h1>
+          <h1 className="mt-3 font-display text-[1.375rem] leading-tight font-semibold tracking-[-0.02em]">{person.name}</h1>
           {about && <p className="mt-1 text-[0.9375rem] text-text-muted">{about}</p>}
         </div>
         <div className="mt-4 flex gap-2">
@@ -294,7 +295,7 @@ function OnePerson({ id }: { id: number }) {
             {reminders.map((d) => (
               <li key={d.task_id}>
                 <button type="button" onClick={() => navigate(itemPath(d.task_id as number))} className="pressable flex w-full items-center gap-3 px-4 py-2.5 text-left">
-                  <CalendarHeart size={18} strokeWidth={1.9} className="flex-shrink-0 text-text-muted" />
+                  <KindTile kind="birthday" size="sm" />
                   <span className="min-w-0 flex-1 truncate text-[0.9375rem]">{d.description}</span>
                   {d.date && <span className="flex-shrink-0 text-[0.8125rem] text-text-muted">{friendlyDate(d.date)}</span>}
                 </button>
@@ -381,18 +382,17 @@ function OnePerson({ id }: { id: number }) {
       {dialog === 'menu' && (
         <Sheet onClose={close}>
           <ListGroup>
-            <ListRow icon={Pencil} soft label="Edit" onClick={() => setDialog('edit')} />
-            <ListRow icon={Users} soft label="Merge with someone else" onClick={() => setDialog('merge')} />
+            <ListRow icon={Pencil} label="Edit" onClick={() => setDialog('edit')} />
+            <ListRow icon={UsersRound} label="Merge with someone else" onClick={() => setDialog('merge')} />
             <ListRow
               icon={Unlink}
-              soft
               label={`Something here isn’t about ${first}`}
               onClick={() => {
                 setUnlinking(true)
                 close()
               }}
             />
-            <ListRow icon={Trash2} iconColor="var(--sb-danger)" soft danger label={`Remove ${first}`} onClick={() => setDialog('remove')} />
+            <ListRow icon={Trash2} danger label={`Remove ${first}`} onClick={() => setDialog('remove')} />
           </ListGroup>
         </Sheet>
       )}
@@ -401,7 +401,7 @@ function OnePerson({ id }: { id: number }) {
           <AskAboutPerson person={person} />
         </Sheet>
       )}
-      {dialog === 'summary' && <SummarySheet person={person} onClose={close} />}
+      {dialog === 'summary' && <SummarySheet profile={data} onClose={close} />}
       {dialog === 'last' && (
         <LastConversationSheet
           person={person}

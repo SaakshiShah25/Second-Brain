@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, Cake, Check, Clapperboard, Flame, FolderLock, Hourglass, LineChart, ListChecks, ListTodo, MessageCircleQuestion, NotebookText, Plus, UsersRound, type LucideIcon } from 'lucide-react'
+import { Check, Plus, type LucideIcon } from 'lucide-react'
 import { useLogOnCard, type BoardCard, type CardKind } from '../../api/boards'
 import { useDocuments } from '../../api/documents'
 import { usePeople } from '../../api/people'
@@ -10,22 +10,25 @@ import { noteHead } from '../../lib/noteText'
 import { byDue, isOverdue, todayIso } from '../../lib/items'
 import { inListOrder, inOrder } from '../../lib/order'
 import { docName } from '../../lib/documentShare'
+import type { Kind } from '../../lib/kinds'
+import { isSavedLink } from '../../lib/taskLink'
+import { KindTile } from '../IconTile'
 import ItemSheet from '../ItemSheet'
 import { linkFacts, LinkPicture } from '../LinkCard'
+import LinkChip from '../LinkChip'
 import QuickAdd from '../QuickAdd'
 import type { SpaceStuff } from './BoardView'
 
-export const CARD_ICONS: Record<CardKind, LucideIcon> = {
-  todos: ListTodo, list: ListChecks, upcoming: Bell, habit: Flame, counter: Plus, tracker: LineChart, countdown: Hourglass,
-  notes: NotebookText, people: UsersRound, birthdays: Cake, question: MessageCircleQuestion,
-  documents: FolderLock, links: Clapperboard,
+export const CARD_KIND: Record<CardKind, Kind> = {
+  todos: 'todo', list: 'list', upcoming: 'reminder', habit: 'habit', counter: 'counter', tracker: 'tracker', countdown: 'countdown',
+  notes: 'note', people: 'person', birthdays: 'birthday', question: 'ask', documents: 'document', links: 'link',
 }
 
 const openItems = (items: Task[]) => items.filter((t) => t.status === 'open')
 export const cardItems = (card: BoardCard, space: SpaceStuff): Task[] => {
   if (card.kind === 'list') return space.items.filter((t) => t.list_id === card.settings.list_id)
   if (card.kind === 'todos') return space.items.filter((t) => !t.list_id && t.repeat !== 'yearly')
-  if (card.kind === 'links') return openItems(space.items).filter((t) => t.link)
+  if (card.kind === 'links') return openItems(space.items).filter(isSavedLink)
   if (card.kind === 'upcoming') return openItems(space.items).filter((t) => t.due_date && t.due_date >= todayIso()).sort(byDue)
   return []
 }
@@ -67,7 +70,6 @@ export function Trend({ rows, height = 34 }: { rows: { value: number[] }[]; heig
 }
 
 export default function CardFace({ card, space, onOpen, cardId }: { card: BoardCard; space: SpaceStuff; onOpen: () => void; cardId: () => Promise<number | null> }) {
-  const Icon = CARD_ICONS[card.kind]
   const log = useLogOnCard()
   const count = card.kind === 'todos' || card.kind === 'list' ? openItems(cardItems(card, space)).length : 0
   const quick = async (values: number[]) => {
@@ -78,10 +80,11 @@ export default function CardFace({ card, space, onOpen, cardId }: { card: BoardC
     <article className="relative flex h-full flex-col rounded-2xl border border-border bg-bg-card p-3.5">
       {/* The whole card opens it; the round button on a habit or a counter sits above this. */}
       <button type="button" onClick={onOpen} aria-label={`Open ${card.title}`} className="pressable absolute inset-0 rounded-2xl" />
-      <h3 className="pointer-events-none flex items-center gap-1.5 text-[0.8125rem] font-semibold text-text-muted">
-        <Icon size={15} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
+      <h3 className="pointer-events-none flex items-center gap-2 text-[0.875rem] font-semibold">
+        <KindTile kind={CARD_KIND[card.kind]} size="xs" />
         <span className="min-w-0 flex-1 truncate">{card.title}</span>
-        {count > 0 && <span className="font-medium text-text-faint tabular-nums">{count}</span>}
+        {count > 0 && <span className="font-medium text-text-muted tabular-nums">{count} open</span>}
+        {card.kind === 'notes' && space.notes.length > 0 && <span className="font-medium text-text-muted tabular-nums">{space.notes.length} {space.notes.length === 1 ? 'note' : 'notes'}</span>}
       </h3>
       <div className="pointer-events-none mt-2 flex min-h-0 flex-1 flex-col">
         <Body card={card} space={space} busy={log.isPending} onQuick={quick} />
@@ -113,12 +116,13 @@ function Tick({ task, showDate, onOpen }: { task: Task; showDate: boolean; onOpe
       <button type="button" onClick={() => onOpen(task)} className={`pressable pointer-events-auto relative -ml-2 min-w-0 flex-1 py-1 text-left text-[0.9375rem] leading-snug ${ticked ? 'text-text-faint line-through' : ''}`}>
         <span className="line-clamp-2">{task.description}</span>
       </button>
+      {task.link && !ticked && <LinkChip url={task.link.url} label={linkFacts(task.link)} small className="pointer-events-auto relative" />}
       {showDate && task.due_date && <span className={`flex-shrink-0 text-[0.75rem] ${isOverdue(task) ? 'font-medium text-danger' : 'text-text-faint'}`}>{friendlyDate(task.due_date)}</span>}
     </li>
   )
 }
 
-const Big = ({ children }: { children: React.ReactNode }) => <p className="text-[1.625rem] leading-none font-semibold tracking-tight tabular-nums">{children}</p>
+const Big = ({ children }: { children: React.ReactNode }) => <p className="text-[1.75rem] leading-none font-semibold tracking-tight tabular-nums">{children}</p>
 const Quiet = ({ children }: { children: React.ReactNode }) => <p className="mt-1 line-clamp-2 text-[0.8125rem] leading-snug text-text-muted">{children}</p>
 
 function Body({ card, space, busy, onQuick }: { card: BoardCard; space: SpaceStuff; busy: boolean; onQuick: (values: number[]) => void }) {

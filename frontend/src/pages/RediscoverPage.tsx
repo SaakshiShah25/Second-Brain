@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CalendarPlus, Check, Clock, FileText, ListTodo, Link2, RotateCcw, Shuffle } from 'lucide-react'
+import { CalendarPlus, Check, Clock, RotateCcw, Shuffle } from 'lucide-react'
 import { usePutAway, useRediscover, type NowCard } from '../api/boards'
 import { useCreateItem, useTasks, useUpdateTaskStatus } from '../api/tasks'
 import Button from '../components/Button'
 import DueReminderSheet from '../components/DueReminderSheet'
+import { KindTile } from '../components/IconTile'
 import ItemSheet from '../components/ItemSheet'
 import LinkSheet from '../components/links/LinkSheet'
 import PageHeader from '../components/PageHeader'
 import { toast } from '../components/Toast'
 import { isoLocal } from '../lib/dates'
+import { isSavedLink } from '../lib/taskLink'
 
 const WEEKLY = 'Look through Rediscover'
 
@@ -34,7 +36,6 @@ export default function RediscoverPage() {
     putAway.mutate({ kind: card.kind, id: card.id, action })
     next()
   }
-  const Icon = card?.note_id ? FileText : task?.link ? Link2 : ListTodo
 
   return (
     <div className="flex flex-1 flex-col">
@@ -67,7 +68,7 @@ export default function RediscoverPage() {
             onClick={() => (card.note_id ? navigate(`/note/${card.note_id}`) : setOpen(true))}
             className="pressable block w-full rounded-2xl border border-border bg-bg-card p-5 text-left"
           >
-            <Icon size={20} strokeWidth={2} className="mb-3 text-accent" />
+            <KindTile kind={card.note_id ? 'note' : task && isSavedLink(task) ? 'link' : 'todo'} className="mb-3" />
             <span className="line-clamp-6 text-lg leading-snug font-medium">{card.title}</span>
             <span className="mt-2 block text-[0.875rem] text-text-muted">{card.why}</span>
           </button>
@@ -124,7 +125,7 @@ export default function RediscoverPage() {
         setScheduling(false)
         next()
       }} />}
-      {open && task && (task.link ? <LinkSheet task={task} onClose={() => setOpen(false)} /> : <ItemSheet task={task} onClose={() => setOpen(false)} />)}
+      {open && task && (isSavedLink(task) ? <LinkSheet task={task} onClose={() => setOpen(false)} /> : <ItemSheet task={task} onClose={() => setOpen(false)} />)}
     </div>
   )
 }

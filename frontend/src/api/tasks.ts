@@ -5,6 +5,7 @@ import { addNow, canQueue, dropAdded, editNow, useOutbox } from '../lib/outbox'
 import { withTasks } from '../lib/outboxRules'
 import { api, ApiError } from './client'
 import type { Repeat, Task, TaskFilter, TasksResponse } from './types'
+import { withLink } from '../lib/taskLink'
 import { wentWell } from '../lib/wentWell'
 
 export function useTasks(filter: TaskFilter, enabled = true) {
@@ -15,7 +16,10 @@ export function useTasks(filter: TaskFilter, enabled = true) {
     enabled,
   })
   // What was done with no internet and isn't on the server yet shows as if it were.
-  const data = useMemo(() => (query.data && ops.length && filter !== 'done' ? { ...query.data, tasks: withTasks(query.data.tasks, ops) } : query.data), [query.data, ops, filter])
+  const data = useMemo(
+    () => query.data && { ...query.data, tasks: (ops.length && filter !== 'done' ? withTasks(query.data.tasks, ops) : query.data.tasks).map(withLink) },
+    [query.data, ops, filter],
+  )
   return { ...query, data } as typeof query
 }
 
@@ -46,6 +50,7 @@ export interface ItemEdit {
   repeat?: Repeat | null
   list_id?: number | null
   detail?: string | null
+  link?: string | null // its address
 }
 
 // Edits an item's wording, deadline, repeat, list or detail. A field sent as null clears it.
@@ -64,7 +69,7 @@ export function useEditTask() {
       await queryClient.cancelQueries({ queryKey: ['tasks'] })
       const previous = queryClient.getQueriesData<TasksResponse>({ queryKey: ['tasks'] })
       queryClient.setQueriesData<TasksResponse>({ queryKey: ['tasks'] }, (old) =>
-        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? ({ ...t, ...fields } as Task) : t)) } : old,
+        old?.tasks ? { ...old, tasks: old.tasks.map((t) => (t.id === taskId ? ({ ...t, ...fields } as unknown as Task) : t)) } : old,
       )
       return { previous }
     },

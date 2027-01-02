@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AudioLines, Cake, CalendarDays, Clock, FileClock, Lightbulb, ListTodo } from 'lucide-react'
+import { Clock } from 'lucide-react'
 import { usePutAway, type NowCard } from '../api/boards'
 import { useTasks, useUpdateTaskStatus } from '../api/tasks'
+import { KindTile } from './IconTile'
 import ItemSheet from './ItemSheet'
 import StartMeetingSheet from './meetings/StartMeetingSheet'
 
-const ICON = { todo: ListTodo, old_todo: Lightbulb, note: Lightbulb, person_date: Cake, todo_date: Cake, document: FileClock, meeting: AudioLines, event: CalendarDays }
+const KIND = { todo: 'todo', old_todo: 'todo', note: 'note', person_date: 'birthday', todo_date: 'birthday', document: 'document', meeting: 'meeting', event: 'calendar' } as const
 
 // Cards about what is coming up, each with why it is here: open it, or put it off. The server picks them by rules (now_cards.py).
 export default function NowCards({ cards: given }: { cards: NowCard[] }) {
@@ -36,7 +37,6 @@ export default function NowCards({ cards: given }: { cards: NowCard[] }) {
       {cards.length > 0 && (
         <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
           {cards.map((c) => {
-            const Icon = ICON[c.kind]
             const task = c.kind === 'todo' ? tasks.find((t) => t.id === c.task_id) : undefined
             return (
               <li key={key(c)} className="flex items-center">
@@ -53,8 +53,8 @@ export default function NowCards({ cards: given }: { cards: NowCard[] }) {
                     <span className="h-[1.375rem] w-[1.375rem] rounded-full border-2 border-text-faint" />
                   </button>
                 ) : (
-                  <span aria-hidden="true" className="flex h-14 w-12 flex-shrink-0 items-center justify-center text-accent">
-                    <Icon size={19} strokeWidth={2} />
+                  <span className="flex h-14 w-12 flex-shrink-0 items-center justify-center">
+                    <KindTile kind={KIND[c.kind]} size="xs" />
                   </span>
                 )}
                 <button type="button" onClick={() => open(c)} className="pressable min-w-0 flex-1 py-2.5 text-left">

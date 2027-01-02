@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useNavigate } from 'react-router-dom'
-import { Check, FileText, Flag, ListChecks, NotebookText, UserRound } from 'lucide-react'
+import { Check, Flag } from 'lucide-react'
 import { useTasks, useUpdateTaskStatus } from '../../api/tasks'
 import type { AnswerSource, CaptureSavedResult, ChatMessage } from '../../api/types'
 import { friendlyDate } from '../../lib/dates'
@@ -13,9 +13,10 @@ import { useOpenSpace } from '../../lib/useOpenSpace'
 import CaptureReply from './CaptureReply'
 import PrivateMatches from './PrivateMatches'
 import { useConnection } from '../../lib/connection'
+import { hue, KINDS } from '../../lib/kinds'
 import { useOutbox } from '../../lib/outbox'
 
-const SOURCE_ICON = { note: NotebookText, task: ListChecks, person: UserRound, document: FileText }
+const SOURCE_KIND = { note: 'note', task: 'todo', person: 'person', document: 'document' } as const
 
 
 // Where a tap on a source chip goes: a list entry or a note opens in its own space (Lists / Notes part), where it is stored;
@@ -38,7 +39,7 @@ export function Sources({ sources }: { sources: AnswerSource[] }) {
   return (
     <div className="no-scrollbar -mx-4 mt-2 flex gap-1.5 overflow-x-auto px-4">
       {sources.map((s) => {
-        const Icon = SOURCE_ICON[s.kind] ?? NotebookText
+        const { icon: Icon, color } = KINDS[SOURCE_KIND[s.kind] ?? 'note']
         const label = s.kind === 'task' ? s.title.replace(/^Task · /, '') : s.title.replace(/^(Note|Follow-up) · /, '')
         const task = todo(s)
         if (task) {
@@ -69,7 +70,7 @@ export function Sources({ sources }: { sources: AnswerSource[] }) {
             onClick={() => go(s)}
             className="pressable flex h-8 max-w-56 flex-shrink-0 items-center gap-1.5 rounded-full border border-border bg-bg-card px-2.5 text-xs text-text-muted"
           >
-            <Icon size={13} strokeWidth={2} className="flex-shrink-0" />
+            <Icon size={14} strokeWidth={2.1} className="flex-shrink-0" style={{ color: hue(color) }} />
             <span className="truncate">
               {s.kind === 'note' && s.date ? `${friendlyDate(s.date)} · ` : ''}
               {label}

@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { Sparkles } from 'lucide-react'
 import { useAddCard, useDescribeCard, type BoardCard, type CardKind, type NewCard } from '../../api/boards'
 import { fullDate } from '../../lib/dates'
 import Button from '../Button'
 import { Input } from '../fields'
 import Sheet from '../Sheet'
 import type { SpaceStuff } from './BoardView'
-import { CARD_ICONS } from './CardFace'
+import { KindTile } from '../IconTile'
+import { CARD_KIND } from './CardFace'
 import { sayError } from '../../lib/plainWords'
 
 const SAY = ['A tracker for Dad’s BP', '8 glasses of water a day', 'Meditate every day', 'Countdown to the trip on 14 February']
@@ -44,20 +44,16 @@ export default function AddCardSheet({ space, cards, onClose }: { space: SpaceSt
   const add = useAddCard(space.spaceId)
   const problem = describe.error ?? add.error
   const has = (kind: CardKind) => cards.some((c) => c.kind === kind)
-  const lists = space.lists.filter((l) => !cards.some((c) => c.kind === 'list' && c.settings.list_id === l.id))
   const save = (card: NewCard) => add.mutate(card, { onSuccess: onClose })
   const see = (words: string) => {
     if (words.trim().length > 1 && !describe.isPending) describe.mutate(words.trim(), { onSuccess: setPreview })
   }
-  const PreviewIcon = preview ? CARD_ICONS[preview.kind] : Sparkles
   return (
     <Sheet onClose={onClose} title={`Add a card to ${space.spaceName}`} tall>
       {preview ? (
         <>
           <div className="mb-4 flex items-start gap-3 rounded-2xl border border-border bg-bg-elevated p-4">
-            <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-              <PreviewIcon size={19} strokeWidth={2} />
-            </span>
+            <KindTile kind={CARD_KIND[preview.kind]} />
             <div className="min-w-0 flex-1">
               <Input aria-label="Card name" value={preview.title} maxLength={40} onChange={(e) => setPreview({ ...preview, title: e.target.value })} />
               <p className="mt-2 text-[0.875rem] text-text-muted">{explain(preview)}</p>
@@ -99,13 +95,9 @@ export default function AddCardSheet({ space, cards, onClose }: { space: SpaceSt
               </button>
             ))}
           </div>
-          <h3 className="mb-2 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint">Already in this space</h3>
+          <h3 className="mb-2 text-[0.875rem] font-semibold text-text-muted">Already in this space</h3>
           <div className="grid grid-cols-2 gap-2">
-            {[
-              ...VIEWS.filter((v) => !has(v.kind)).map((v) => ({ ...v, settings: {} })),
-              ...lists.map((l) => ({ kind: 'list' as const, title: l.name, settings: { list_id: l.id } })),
-            ].map((c) => {
-              const Icon = CARD_ICONS[c.kind]
+            {VIEWS.filter((v) => !has(v.kind)).map((v) => ({ ...v, settings: {} })).map((c) => {
               return (
                 <button
                   key={`${c.kind}${c.title}`}
@@ -114,7 +106,7 @@ export default function AddCardSheet({ space, cards, onClose }: { space: SpaceSt
                   onClick={() => save(c)}
                   className="pressable flex min-h-12 items-center gap-2 rounded-2xl border border-border bg-bg-card px-3 text-left text-[0.9375rem] disabled:opacity-50"
                 >
-                  <Icon size={17} strokeWidth={2} className="flex-shrink-0 text-accent" />
+                  <KindTile kind={CARD_KIND[c.kind]} size="xs" />
                   <span className="truncate">{c.title}</span>
                 </button>
               )

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ExternalLink, FileText, ListTodo, Search } from 'lucide-react'
+import { CircleCheckBig, ExternalLink, NotebookText, Search } from 'lucide-react'
 import { SOURCE_NAME, SOURCES, useApps, useConnectApp, useDisconnectApp, useSearchApp, wholeOf, type Found, type Source } from '../api/apps'
 import { useInitiatives } from '../api/initiatives'
 import { useCreateNote } from '../api/notes'
@@ -68,7 +68,7 @@ export default function AppsPage() {
           />
           {!app.on && (
             <div className="rounded-2xl border border-border bg-bg-card p-5">
-              <p className="text-base font-medium">{CAN[source]}</p>
+              <p className="text-[0.9375rem] font-medium">{CAN[source]}</p>
               <p className="mt-1.5 mb-4 text-[0.875rem] leading-relaxed text-text-muted">We can only read, never send or change anything. What a search finds isn’t stored and no AI sees it, unless you save it here.</p>
               {app.ready ? (
                 <Button variant="primary" disabled={connect.isPending} onClick={() => (isPhoneApp() ? toast('Connect it from the website, on any browser. It works here afterwards.') : connect.mutate(source))}>
@@ -178,8 +178,8 @@ function Keep({ found, onClose }: { found: Found; onClose: () => void }) {
           <input value={what} maxLength={400} onChange={(e) => setWhat(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-border-strong bg-bg-card px-3.5 text-base text-text focus:border-accent focus:outline-none" />
         </label>
         <div className="grid grid-cols-2 gap-2">
-          <Button disabled={busy} onClick={asNote}><FileText size={17} strokeWidth={2} /> {reading || note.isPending ? 'Saving…' : 'Save as note'}</Button>
-          <Button variant="primary" disabled={busy || !what.trim()} onClick={asTodo}><ListTodo size={17} strokeWidth={2} /> Add to-do</Button>
+          <Button disabled={busy} onClick={asNote}><NotebookText size={17} strokeWidth={2} /> {reading || note.isPending ? 'Saving…' : 'Save as note'}</Button>
+          <Button variant="primary" disabled={busy || !what.trim()} onClick={asTodo}><CircleCheckBig size={17} strokeWidth={2} /> Add to-do</Button>
         </div>
         <p className="text-[0.8125rem] leading-relaxed text-text-muted">Once saved it is like anything else you write here: unless the space is Private, AI can read it to answer your questions.</p>
       </div>

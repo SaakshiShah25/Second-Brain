@@ -18,7 +18,7 @@ export default function GivenToYou() {
   if (!data?.todos.length) return null
   return (
     <section className="mb-5" aria-label="From shared spaces">
-      <h3 className="mb-2 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint">
+      <h3 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">
         From shared spaces<span className="font-medium normal-case tracking-normal opacity-80"> · {data.todos.length}</span>
       </h3>
       <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">

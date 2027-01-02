@@ -122,7 +122,7 @@ export default function AlarmOverlay() {
             const late = isOverdue(t)
             return (
               <div key={t.id} className="rounded-2xl border border-border bg-bg-card p-5 shadow-card">
-                <p className="flex items-center gap-1.5 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-muted">
+                <p className="flex items-center gap-1.5 text-[0.875rem] font-semibold text-text-muted">
                   <PriorityMark priority={priority} size={18} /> {label} priority
                 </p>
                 <p className="mt-2 text-[1.375rem] leading-snug font-semibold">{t.description}</p>

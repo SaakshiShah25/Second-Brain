@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { FileText, LogOut, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { LogOut, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { roomFile, useRoom, useRoomChanges, type Room, type RoomNote, type RoomTodo } from '../api/sharing'
 import Button from '../components/Button'
 import ConfirmDialog from '../components/ConfirmDialog'
@@ -12,12 +12,12 @@ import Sheet from '../components/Sheet'
 import { toast } from '../components/Toast'
 import { friendlyDate } from '../lib/dates'
 import { openFile } from '../lib/documentShare'
-import { getInitiativeStyle, initiativeBadgeStyle } from '../lib/initiativeStyle'
 import { sayError } from '../lib/plainWords'
+import { KindTile, SpaceIcon } from '../components/IconTile'
 
 type Changes = ReturnType<typeof useRoomChanges>
 const CARD = 'divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card'
-const HEADING = 'mb-2 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint'
+const HEADING = 'mb-2 px-1 text-[0.875rem] font-semibold text-text-muted'
 const failed = (e: unknown) => toast(sayError(e, "That didn't work. Please try again."))
 
 // A space someone else shared with you. Deliberately a page of its own: it shows only what api/routers/sharing.py hands out, and
@@ -42,17 +42,14 @@ export default function SharedSpacePage() {
       </div>
     )
   }
-  const style = getInitiativeStyle(room)
   const edits = room.role === 'edit'
   return (
     <div className="flex flex-1 flex-col">
       <PageHeader backTo="/notes" backLabel="Spaces" />
       <div className="mb-4 rounded-2xl border border-border bg-bg-card p-4">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl" style={style ? initiativeBadgeStyle(style.color) : undefined}>
-            {style ? <style.Icon size={20} strokeWidth={2} /> : <FileText size={18} />}
-          </span>
-          <h1 className="min-w-0 flex-1 truncate text-xl font-semibold tracking-tight">{room.name}</h1>
+          <SpaceIcon space={room} />
+          <h1 className="min-w-0 flex-1 truncate text-[1.125rem] font-semibold tracking-tight">{room.name}</h1>
           <button type="button" onClick={() => setLeaving(true)} aria-label="Leave this space" className="pressable flex h-9 w-9 items-center justify-center rounded-full text-text-muted">
             <LogOut size={18} strokeWidth={2} />
           </button>
@@ -190,7 +187,7 @@ function TodoSheet({ todo, room, changes, edits, onClose }: { todo: RoomTodo; ro
             )
           }}
         >
-          <div><Label>What it is</Label><Textarea rows={2} value={form.text} maxLength={500} onChange={(e) => setForm({ ...form, text: e.target.value })} /></div>
+          <div><Label>What it is</Label><Textarea rows={2} value={form.text} maxLength={3000} onChange={(e) => setForm({ ...form, text: e.target.value })} /></div>
           {todo.detail && <p className="text-[0.875rem] leading-relaxed text-text-muted">{todo.detail}</p>}
           {todo.url && <a href={todo.url} target="_blank" rel="noreferrer noopener" className="text-[0.9375rem] font-medium text-link">Open the link</a>}
           {!todo.list_id && (
@@ -291,7 +288,7 @@ function Files({ room }: { room: Room }) {
     <div className={CARD}>
       {room.documents.map((d) => (
         <button key={d.id} type="button" onClick={() => void openFile(d.title, d.mime_type, () => roomFile(room.id, d.id))} className="pressable flex w-full items-center gap-3 px-4 py-3 text-left">
-          <FileText size={18} strokeWidth={2} className="flex-shrink-0 text-text-muted" />
+          <KindTile kind="document" size="sm" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[0.9375rem]">{d.title}</span>
             <span className="block text-[0.8125rem] text-text-muted">{d.category}{d.expiry_date ? ` · valid till ${friendlyDate(d.expiry_date)}` : ''}</span>

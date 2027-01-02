@@ -32,7 +32,7 @@ export default function Greeting() {
   }, [])
 
   return (
-    <h1 className="font-display text-[2rem] leading-[1.15] font-semibold tracking-[-0.03em] text-text">
+    <h1 className="font-display text-[1.75rem] leading-[1.15] font-semibold tracking-[-0.03em] text-text">
       {greeting}
       {name && <>, <span className="text-accent">{name}</span></>}
     </h1>

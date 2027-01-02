@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, CalendarDays, Check, ChevronRight, Clock, Flag, FolderInput, ListChecks, NotebookText, Repeat, Trash2, User, type LucideIcon } from 'lucide-react'
+import { Bell, CalendarDays, Check, ChevronDown, ChevronRight, Clock, Flag, Link2, List, NotebookText, Pencil, Repeat, Trash2, User, X, type LucideIcon } from 'lucide-react'
 import { useDeleteItem, useEditTask, useUpdateTaskFields, useUpdateTaskStatus, type ItemEdit } from '../api/tasks'
 import { useInitiatives } from '../api/initiatives'
 import { useLists } from '../api/lists'
@@ -11,14 +11,20 @@ import { dueChange, momentLabel, reminderComing, reminderMoment, shiftDays, toda
 import { notePoints } from '../lib/initiativeFilter'
 import { isOverdue, REPEAT_OPTIONS, repeatLabel } from '../lib/items'
 import { sayError } from '../lib/plainWords'
-import { PRIORITIES, priorityOf, taskInitiativeId, tint } from '../lib/taskOptions'
+import { findUrl, isSavedLink, lift, siteOf, urlsIn } from '../lib/taskLink'
+import { getInitiativeStyle } from '../lib/initiativeStyle'
+import { hue } from '../lib/kinds'
+import { PRIORITIES, priorityOf, taskInitiativeId, tint, type Priority } from '../lib/taskOptions'
 import { useMoveItem } from '../lib/useMoveItem'
 import AssignSheet from './AssignSheet'
 import Button from './Button'
 import CategorySheet from './CategorySheet'
 import ConfirmDialog from './ConfirmDialog'
 import DueReminderSheet from './DueReminderSheet'
+import { Input } from './fields'
+import IconTile, { KindTile, SpaceIcon } from './IconTile'
 import { linkFacts, LinkPicture, OpenLink } from './LinkCard'
+import LinkChip from './LinkChip'
 import Sheet from './Sheet'
 import SheetStatusClose from './SheetStatusClose'
 import { toast } from './Toast'
@@ -46,6 +52,31 @@ function Line({ icon: Icon, label, value, set, onClick, children }: { icon: Luci
     </label>
   )
 }
+// What matters most about a to-do, in its own colour right under the words: where it belongs and how important it is.
+function Fact({ tile, color, label, value, onClick, children }: { tile: ReactNode; color: string; label: string; value: string; onClick?: () => void; children?: ReactNode }) {
+  const body = (
+    <>
+      {tile}
+      <span className="min-w-0 flex-1">
+        <span className="block text-[0.75rem] leading-tight text-text-muted">{label}</span>
+        <span className="block truncate text-[0.9375rem] leading-tight font-semibold">{value}</span>
+      </span>
+      <ChevronDown size={16} strokeWidth={2} className="flex-shrink-0 text-text-muted" />
+    </>
+  )
+  const cls = 'relative flex min-h-13 min-w-0 items-center gap-2.5 rounded-2xl px-2.5 text-left focus-within:ring-2 focus-within:ring-accent/40'
+  const style = { background: tint(color, 15) }
+  return onClick ? (
+    <button type="button" onClick={onClick} aria-label={`${label}: ${value}. Change`} className={`pressable ${cls}`} style={style}>
+      {body}
+    </button>
+  ) : (
+    <label className={cls} style={style}>
+      {body}
+      {children}
+    </label>
+  )
+}
 const OVER = 'absolute inset-0 h-full w-full cursor-pointer opacity-0'
 const openPicker = (e: MouseEvent<HTMLInputElement>) => {
   try {
@@ -55,7 +86,7 @@ const openPicker = (e: MouseEvent<HTMLInputElement>) => {
   }
 }
 
-// One item, opened from anywhere. There is no edit mode: tap the words and type, tap a day to set it, tap a line to change it.
+// One item, opened from anywhere. "Edit" (or a tap on the words) puts the cursor in the words; tap a day to set it, tap a line to change it.
 // Everything is saved as it is changed, and the top corner says so.
 export default function ItemSheet({ task, onClose }: { task: Task; onClose: () => void }) {
   const navigate = useNavigate()
@@ -67,11 +98,14 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
   const { move, prompt: movePrompt } = useMoveItem()
   const { data: initiatives = [] } = useInitiatives()
   const { data: sharing } = useSharing()
-  const [open, setOpen] = useState<'space' | 'reminder' | 'assign' | 'delete' | null>(null)
+  const [open, setOpen] = useState<'space' | 'reminder' | 'assign' | 'delete' | 'link' | null>(null)
   const [note, setNote] = useState('')
+  const [address, setAddress] = useState('')
   const priority = priorityOf(task)
   const categoryId = taskInitiativeId(task)
-  const categoryName = categoryId === null ? 'Others' : (initiatives.find((i) => i.id === categoryId)?.name ?? 'Others')
+  const space = initiatives.find((i) => i.id === categoryId) ?? null
+  const categoryName = space?.name ?? 'Others'
+  const prio = PRIORITIES.find((p) => p.value === priority)!
   const isTodo = !task.list_id
   const done = task.status === 'done'
   const today = todayIso()
@@ -79,11 +113,20 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
 
   const signature = JSON.stringify([
     task.priority ?? 'normal', task.due_date, task.due_time, task.remind_on, task.remind_time, task.remind_before,
-    task.initiative_id, task.description, task.repeat, task.list_id, task.detail, task.assignee,
+    task.initiative_id, task.description, task.repeat, task.list_id, task.detail, task.assignee, task.link?.url,
   ])
   const [opened] = useState(signature)
   const saving = updateFields.isPending || editTask.isPending
   const failed = updateFields.isError || editTask.isError
+
+  const save = (fields: ItemEdit) => editTask.mutate({ taskId: task.id, ...fields })
+  // Sent with the words: an older to-do still has its link written in them.
+  const ownLink = (url = task.link && !isSavedLink(task) ? task.link.url : undefined) => (url ? { link: url } : {})
+  function setLink(link: string | null) {
+    setOpen(null)
+    setAddress('')
+    save({ description: kept.current.description, detail: kept.current.detail || null, link })
+  }
 
   // The words are saved when you leave the box, press return, or close the sheet any way at all.
   const [words, setWords] = useState(task.description)
@@ -91,18 +134,35 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
   const kept = useRef({ description: task.description, detail: task.detail ?? '' })
   const now = useRef({ words, detail })
   now.current = { words, detail }
+  const [editing, setEditing] = useState(false)
+  const wordsBox = useRef<HTMLTextAreaElement>(null)
+  function toggleEditing() {
+    setEditing(!editing)
+    if (editing) {
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      if (!words.trim()) setWords(kept.current.description)
+      return saveWords()
+    }
+    wordsBox.current?.focus()
+    wordsBox.current?.setSelectionRange(words.length, words.length)
+  }
   const saveWords = () => {
-    const next = { description: now.current.words.trim() || kept.current.description, detail: now.current.detail.trim() }
-    const changed = { ...(next.description !== kept.current.description ? { description: next.description } : {}), ...(next.detail !== kept.current.detail ? { detail: next.detail || null } : {}) }
-    if (!Object.keys(changed).length) return
+    const typed = { description: now.current.words.trim() || kept.current.description, detail: now.current.detail.trim() }
+    if (typed.description === kept.current.description && typed.detail === kept.current.detail) return
+    // A link pasted in the words or the details becomes the to-do's link.
+    const found = task.link ? null : lift(typed.description, typed.detail)
+    const next = found?.url ? { description: found.words, detail: found.detail ?? '' } : typed
     kept.current = next
-    editTask.mutate({ taskId: task.id, ...changed })
+    if (found?.url) {
+      setWords(next.description)
+      setDetail(next.detail)
+    }
+    save({ ...next, detail: next.detail || null, ...ownLink(found?.url ?? undefined) })
   }
   const leave = useRef(saveWords)
   leave.current = saveWords
   useEffect(() => () => leave.current(), [])
 
-  const save = (fields: ItemEdit) => editTask.mutate({ taskId: task.id, ...fields })
   function setDue(due_date: string | null, due_time: string | null = due_date ? (task.due_time ?? null) : null) {
     const { fields, note: said } = dueChange(task, { due_date, due_time })
     setNote(said)
@@ -153,11 +213,16 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
           <button type="button" onClick={toggleDone} disabled={updateStatus.isPending} aria-label={done ? 'Reopen' : task.repeat ? 'Done for now' : 'Mark done'} className="pressable -m-2.5 flex-shrink-0 p-2.5">
             <span className={`mt-0.5 flex h-6 w-6 items-center justify-center rounded-full border-2 ${done ? 'border-success bg-success text-white' : 'border-text-faint'}`}>{done && <Check size={14} strokeWidth={3} />}</span>
           </button>
-          <div className="min-w-0 flex-1">
+          <div
+            className={`-my-1.5 min-w-0 flex-1 rounded-xl px-2 py-1.5 transition-colors ${editing ? 'bg-bg-elevated ring-1 ring-border-strong' : ''}`}
+            onFocus={() => setEditing(true)}
+            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setEditing(false)}
+          >
             <textarea
+              ref={wordsBox}
               value={words}
               rows={1}
-              maxLength={500}
+              maxLength={3000}
               aria-label={isTodo ? 'What needs doing' : 'What it is'}
               enterKeyHint="done"
               onChange={(e) => setWords(e.target.value.replace(/\n/g, ' '))}
@@ -170,12 +235,12 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
                 e.preventDefault()
                 e.currentTarget.blur()
               }}
-              className={`[field-sizing:content] block w-full resize-none bg-transparent text-[1.1875rem] leading-snug font-semibold focus:outline-none ${done ? 'text-text-faint line-through' : ''}`}
+              className={`[field-sizing:content] block w-full resize-none bg-transparent text-[1.125rem] leading-snug font-semibold focus:outline-none ${done ? 'text-text-faint line-through' : ''}`}
             />
             <textarea
               value={detail}
               rows={1}
-              maxLength={1000}
+              maxLength={3000}
               aria-label="Details"
               placeholder="Add details"
               onChange={(e) => setDetail(e.target.value)}
@@ -183,9 +248,48 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
               className="[field-sizing:content] mt-1 block w-full resize-none bg-transparent text-[0.9375rem] leading-relaxed text-text-muted placeholder:text-text-faint focus:outline-none"
             />
           </div>
+          <button
+            type="button"
+            // The press must not take the focus from the words first, or "Done" would turn back into "Edit" under the finger.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={toggleEditing}
+            className={`pressable -mt-1 flex h-9 flex-shrink-0 items-center gap-1.5 rounded-full px-3 text-[0.875rem] font-medium ${editing ? 'bg-accent text-accent-contrast' : 'bg-accent-soft text-accent'}`}
+          >
+            {editing ? <Check size={15} strokeWidth={2.4} /> : <Pencil size={15} strokeWidth={2} />}
+            {editing ? 'Done' : 'Edit'}
+          </button>
         </div>
 
-        {task.link && (
+        <div className={`mt-3.5 grid gap-2 ${isTodo ? 'grid-cols-2' : ''}`}>
+          <Fact tile={<SpaceIcon space={space} size="sm" />} color={getInitiativeStyle(space)?.color ?? hue('grey')} label="Space" value={categoryName} onClick={() => setOpen('space')} />
+          {isTodo && (
+            <Fact tile={<IconTile icon={Flag} color={prio.color} size="sm" />} color={prio.color} label="Priority" value={prio.label}>
+              <select aria-label="Priority" value={priority} onChange={(e) => updateFields.mutate({ taskId: task.id, fields: { priority: e.target.value as Priority } })} className={OVER}>
+                {PRIORITIES.map((p) => (
+                  <option key={p.value} value={p.value}>{p.label}</option>
+                ))}
+              </select>
+            </Fact>
+          )}
+        </div>
+
+        {urlsIn(task.detail).map((url) => (
+          <LinkChip key={url} url={url} className="mt-2 mr-2" />
+        ))}
+        {task.link && !isSavedLink(task) && (
+          <div className="mt-3 flex items-center gap-3 rounded-2xl border border-border py-2 pr-1.5 pl-3">
+            <KindTile kind="link" size="sm" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[0.9375rem] font-medium">{task.link.source || siteOf(task.link.url)}</span>
+              <span className="block truncate text-[0.8125rem] text-text-muted">{task.link.url.replace(/^https?:\/\/(www\.)?/i, '')}</span>
+            </span>
+            <OpenLink url={task.link.url} />
+            <button type="button" onClick={() => setLink(null)} aria-label="Remove the link" className="pressable flex h-11 w-9 flex-shrink-0 items-center justify-center text-text-faint">
+              <X size={17} strokeWidth={2} />
+            </button>
+          </div>
+        )}
+        {task.link && isSavedLink(task) && (
           <div className="mt-3 flex items-center gap-3 rounded-2xl border border-border p-3">
             <LinkPicture src={task.link.image} className="h-16 w-24 flex-shrink-0 rounded-xl" />
             <div className="min-w-0 flex-1">
@@ -223,29 +327,6 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
 
         <div className="mt-4 divide-y divide-border overflow-hidden rounded-2xl border border-border">
           {isTodo && <Line icon={Bell} label="Remind me" value={moment ? momentLabel(moment) : 'No'} set={!!moment} onClick={() => setOpen('reminder')} />}
-          {isTodo && (
-            <div className="flex min-h-12 items-center gap-3 px-3.5">
-              <Flag size={18} strokeWidth={2} className={`flex-shrink-0 ${priority === 'normal' ? 'text-text-faint' : 'text-accent'}`} />
-              <span className="flex-1 text-[0.9375rem]">Priority</span>
-              <div className="flex gap-1" role="group" aria-label="Priority">
-                {PRIORITIES.map((p) => {
-                  const active = priority === p.value
-                  return (
-                    <button
-                      key={p.value}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => !active && updateFields.mutate({ taskId: task.id, fields: { priority: p.value } })}
-                      className={`pressable h-8 rounded-full px-3 text-[0.8125rem] ${active ? 'font-semibold' : 'text-text-muted'}`}
-                      style={active ? { background: tint(p.color, 14), color: p.color } : undefined}
-                    >
-                      {p.label}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
           {(isTodo || task.repeat) && (
             <Line icon={Repeat} label="Repeat" value={repeatLabel(task.repeat) || 'Never'} set={!!task.repeat}>
               <select aria-label="Repeat" value={task.repeat ?? ''} onChange={(e) => save({ repeat: (e.target.value || null) as Task['repeat'] })} className={OVER}>
@@ -256,8 +337,7 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
               </select>
             </Line>
           )}
-          <Line icon={FolderInput} label="Space" value={categoryName} set={categoryId !== null} onClick={() => setOpen('space')} />
-          <Line icon={ListChecks} label="List" value={task.item_list?.name ?? 'To-dos'} set={!isTodo}>
+          <Line icon={List} label="List" value={task.item_list?.name ?? 'To-dos'} set={!isTodo}>
             <select aria-label="List" value={task.list_id ?? ''} onChange={(e) => save({ list_id: e.target.value ? Number(e.target.value) : null })} className={OVER}>
               <option value="">To-dos</option>
               {lists.map((l) => (
@@ -265,6 +345,20 @@ export default function ItemSheet({ task, onClose }: { task: Task; onClose: () =
               ))}
             </select>
           </Line>
+          {!task.link && open !== 'link' && <Line icon={Link2} label="Link" value="Add" onClick={() => setOpen('link')} />}
+          {open === 'link' && (
+            <form
+              className="flex items-center gap-2 p-2.5"
+              onSubmit={(e) => {
+                e.preventDefault()
+                const url = findUrl(address.trim()) ?? findUrl(`https://${address.trim()}`)
+                if (url) setLink(url)
+              }}
+            >
+              <Input autoFocus value={address} inputMode="url" enterKeyHint="done" maxLength={2000} placeholder="Paste a link" aria-label="Link" onChange={(e) => setAddress(e.target.value)} />
+              <Button type="submit" variant="primary" disabled={!address.trim().includes('.')}>Add</Button>
+            </form>
+          )}
           {isTodo && sharing?.ready && <Line icon={User} label="For" value={task.assignee ? (task.assignee_name ?? 'Someone else') : 'Me'} set={!!task.assignee} onClick={() => setOpen('assign')} />}
           {task.interaction && <Line icon={NotebookText} label="From a note" value={notePoints(task.interaction.summary).join(' · ') || 'Open it'} set onClick={() => navigate(`/note/${task.interaction!.id}`)} />}
         </div>

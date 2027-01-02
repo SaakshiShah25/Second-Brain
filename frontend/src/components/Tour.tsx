@@ -155,7 +155,7 @@ export default function Tour({ onDone }: TourProps) {
         <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand-ink">
           <Icon size={20} strokeWidth={1.8} />
         </span>
-        <h3 className="font-display tracking-[-0.025em] text-xl font-semibold">{current.title}</h3>
+        <h3 className="font-display tracking-[-0.025em] text-[1.125rem] font-semibold">{current.title}</h3>
       </div>
       {current.demo && <TourDemo key={`demo-${step}`} kind={current.demo} />}
       <p className="mb-4 text-[0.9375rem] leading-relaxed text-text-muted">{current.description}</p>

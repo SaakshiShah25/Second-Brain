@@ -126,7 +126,7 @@ export default function App() {
           <Route path="/lists" element={<RedirectToToday />} />
           <Route path="/lists/:listId" element={<RedirectToToday />} />
           <Route path="/digest" element={<Navigate to="/today" replace />} />
-          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/:section?" element={<SettingsPage />} />
           <Route path="/google-connected" element={<GoogleConnectedPage />} />
           <Route path="/join" element={<JoinPage />} />
           <Route path="/phone-spaces/:id" element={<PhoneSpacePage />} />

@@ -49,7 +49,7 @@ export default function ContextPage() {
       )}
       {data && (
         <>
-          <label className="mb-2 block text-[1rem] font-semibold" htmlFor="about">In your own words</label>
+          <label className="mb-2 block text-[0.9375rem] font-semibold" htmlFor="about">In your own words</label>
           <textarea
             id="about"
             rows={5}
@@ -67,7 +67,7 @@ export default function ContextPage() {
             </Button>
           )}
 
-          <h2 className="mt-7 mb-1 text-[1rem] font-semibold">Also share</h2>
+          <h2 className="mt-7 mb-1 text-[0.9375rem] font-semibold">Also share</h2>
           <ul className="divide-y divide-border">
             {PARTS.map((p) => (
               <li key={p.id} className="flex min-h-14 items-center gap-4 py-2">
@@ -81,7 +81,7 @@ export default function ContextPage() {
           </ul>
 
           <div className="mt-7 mb-2 flex items-center justify-between">
-            <h2 className="text-[1rem] font-semibold">Exactly what they get</h2>
+            <h2 className="text-[0.9375rem] font-semibold">Exactly what they get</h2>
             <button type="button" onClick={() => copy(data.preview, 'context')} className="pressable flex h-10 items-center gap-1.5 text-[0.875rem] font-medium text-accent">
               {icon('context')} {copied === 'context' ? 'Copied' : 'Copy'}
             </button>
@@ -89,7 +89,7 @@ export default function ContextPage() {
           <p className="max-h-80 overflow-y-auto rounded-2xl bg-bg-elevated p-4 text-[0.875rem] leading-relaxed whitespace-pre-wrap">{data.preview}</p>
           <p className="mt-1.5 px-1 text-[0.8125rem] leading-relaxed text-text-muted">An app that may see only some spaces gets only what is in those. Private spaces are never in it.</p>
 
-          <h2 className="mt-7 mb-1 text-[1rem] font-semibold">{apps.length ? `Connected: ${[...new Set(apps.map((a) => a.name))].join(', ')}` : 'Connect Claude or ChatGPT'}</h2>
+          <h2 className="mt-7 mb-1 text-[0.9375rem] font-semibold">{apps.length ? `Connected: ${[...new Set(apps.map((a) => a.name))].join(', ')}` : 'Connect Claude or ChatGPT'}</h2>
           <ol className="mb-3 list-decimal pl-5 text-[0.9375rem] leading-relaxed text-text-muted">
             <li>Copy the address below.</li>
             <li>In Claude, open Settings, then Connectors, and add a custom connector. In ChatGPT, look for connectors in Settings, if your plan has them.</li>

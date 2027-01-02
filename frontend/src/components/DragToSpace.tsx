@@ -21,7 +21,7 @@ import ConfirmDialog from './ConfirmDialog'
 import type { Initiative, Task } from '../api/types'
 import { getInitiativeStyle } from '../lib/initiativeStyle'
 import { buzz, dragOn } from '../lib/order'
-import { taskInitiativeId } from '../lib/taskOptions'
+import { taskInitiativeId, tint } from '../lib/taskOptions'
 import { useMoveItem } from '../lib/useMoveItem'
 
 // Wraps an open item so it can be picked up (a press-and-hold on a phone, a drag with the mouse) and dropped on
@@ -66,7 +66,7 @@ function DropTray({ initiatives, currentId, small }: { initiatives: Initiative[]
   return (
     <div className="pointer-events-none fixed inset-x-0 z-40 px-4" style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 5rem)' }}>
       <div className={`pointer-events-auto mx-auto max-w-[480px] rounded-2xl border border-border-strong bg-bg-card shadow-float ${small ? 'p-2' : 'p-3'}`} style={{ animation: 'fade-in 0.15s ease-out' }}>
-        {!small && <p className="mb-2 text-[0.75rem] font-medium uppercase tracking-wide text-text-faint">Drop on a space</p>}
+        {!small && <p className="mb-2 text-[0.875rem] font-semibold text-text-muted">Drop on a space</p>}
         <div className={`flex flex-wrap ${small ? 'gap-1.5' : 'gap-2'}`}>
           {[...initiatives.map((i) => ({ id: i.id, name: i.name, initiative: i as Initiative | null })), { id: 0, name: 'Others', initiative: null }].map((c) => (
             <DropChip key={c.id} id={c.id} name={c.name} initiative={c.initiative} current={(currentId ?? 0) === c.id} small={small} />
@@ -86,9 +86,9 @@ function DropChip({ id, name, initiative, current, small }: { small: boolean; id
       ref={setNodeRef}
       className={`flex items-center gap-1.5 rounded-full border font-medium leading-none transition-transform ${small ? 'h-8 px-2.5 text-[0.8125rem]' : 'h-10 px-3.5 text-[0.9375rem]'}`}
       style={{
-        color: isOver ? '#fff' : color,
-        backgroundColor: isOver ? color : current ? `${color}1f` : undefined,
-        borderColor: isOver ? color : `${color}66`,
+        color: isOver ? 'var(--sb-bg-card)' : color,
+        backgroundColor: isOver ? color : current ? tint(color, 12) : undefined,
+        borderColor: isOver ? color : tint(color, 40),
         transform: isOver ? 'scale(1.06)' : undefined,
       }}
     >

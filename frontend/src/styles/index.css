@@ -7,6 +7,8 @@ them, text, faint text, the accent as text and the words on a filled button have
 
   - accent: the one main action on a screen, what is selected, focus
   - fun hues (--sb-fun-*): only to tell people and kinds of thing apart (avatars, file kinds)
+  - one typeface everywhere (--font-sans) in eight sizes: 1.75rem a page's title, 1.375 the name of one thing, 1.125 a sheet's title,
+    1 what you type in a box, 0.9375 rows and reading, 0.875 section names, 0.8125 the line under a row, 0.75 small marks
   - the colour of a space belongs to its icon, never to a whole tile
 
 Exposed as CSS variables here and mapped into Tailwind's theme below via @theme: extend these tokens rather than hardcoding a colour.
@@ -195,6 +197,14 @@ Exposed as CSS variables here and mapped into Tailwind's theme below via @theme:
   --sb-fun-blue: #3d5bd0;
   --sb-fun-red: #c93545;
   --sb-fun-grey: #6b6b74;
+  --sb-fun-green: #1f7a45;
+  --sb-fun-violet: #7a4fc0;
+  /* A space's own colour is mixed with this much of the second one, so it sits with the hues above (lib/kinds.ts). */
+  --sb-hue-keep: 80%;
+  --sb-hue-toward: #3f3f48;
+  /* The space chosen in a row of chips: its full colour, only deep (or, in dark, light) enough for the words on it to be read. */
+  --sb-vivid-keep: 90%;
+  --sb-vivid-toward: #000000;
 
   /* Settings > Text size, applied on top of the base size below. */
   --user-font-scale: 1;
@@ -222,6 +232,12 @@ Exposed as CSS variables here and mapped into Tailwind's theme below via @theme:
   --sb-fun-blue: #a2b6ea;
   --sb-fun-red: #ec97a2;
   --sb-fun-grey: #a9a9b2;
+  --sb-fun-green: #94c99f;
+  --sb-fun-violet: #c3aee6;
+  --sb-hue-keep: 55%;
+  --sb-hue-toward: #ffffff;
+  --sb-vivid-keep: 80%;
+  --sb-vivid-toward: #ffffff;
 
   color-scheme: dark;
 }
@@ -255,6 +271,8 @@ Exposed as CSS variables here and mapped into Tailwind's theme below via @theme:
   --color-fun-blue: var(--sb-fun-blue);
   --color-fun-red: var(--sb-fun-red);
   --color-fun-grey: var(--sb-fun-grey);
+  --color-fun-green: var(--sb-fun-green);
+  --color-fun-violet: var(--sb-fun-violet);
   /* Geist for everything - one modern, neutral sans (Vercel's typeface)
      that looks identical on iPhone and Android, where the system stack
      would split into SF Pro vs Roboto. Falls back to the system stack

@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { ChevronDown, Compass, Smile } from 'lucide-react'
 import FeedbackMenu from '../components/FeedbackMenu'
 import { useTour } from '../components/TourGate'
+import InstallSettings from '../components/InstallSettings'
 import { ListGroup, ListRow } from '../components/ListGroup'
 import PageHeader from '../components/PageHeader'
 
-// Settings > Help & FAQ. Short answers that say what actually happens in this app - when a feature changes,
+// You > Help & FAQ. Short answers that say what actually happens in this app - when a feature changes,
 // change its answer here (and in the README / docs/TEST_PACK.md) in the same commit.
 const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
   {
@@ -41,8 +42,12 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
         a: 'Say them naturally: “tomorrow at 5pm”, “every Monday”, “on the 20th”. To change one later, tap the to-do: you can edit the wording, date, time and repeat, set a priority (high, normal, low) and pick a reminder (a reminder doesn’t need a due date: just choose the day and time). Turn on notifications in Settings to get reminders on your phone.',
       },
       {
+        q: 'Can I put a link on a to-do?',
+        a: 'Yes. Write the to-do and paste the link after it: “Compare prices for the new fridge” and the address. The to-do keeps your words, and the link shows under them as a small button with the site’s name; tap it to open the page. To add, open or remove one later, tap the to-do. A link pasted with nothing to do beside it is saved to your links instead.',
+      },
+      {
         q: 'Can I get reminders by email?',
-        a: 'Yes, when it is switched on for this app. Open a to-do’s reminder and turn on “Also by email”: the email comes at the same moment, to the address you sign in with. In Settings → Email you can also have a morning email with what is overdue, due today and in the next three days. What is in a Private space is never written in an email; it only says that something is there.',
+        a: 'Yes, when it is switched on for this app. Open a to-do’s reminder and turn on “Also by email”: the email comes at the same moment, to the address you sign in with. In Settings → Notifications you can also have a morning email with what is overdue, due today and in the next three days. What is in a Private space is never written in an email; it only says that something is there.',
       },
       {
         q: 'Is there a quick way in from my home screen?',
@@ -54,7 +59,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'How do I change a to-do?',
-        a: 'Tap it, wherever you see it. Tap the words to rewrite them, or a day to move it. It saves as you go, so there is nothing to confirm.',
+        a: 'Tap it, wherever you see it, then “Edit” to rewrite the words or the details. Its space and its priority are right under them; tap either to change it, or a day to move it. It saves as you go, so there is nothing to confirm.',
       },
       {
         q: 'Can I speak into a note?',
@@ -70,7 +75,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'How are my to-dos sorted?',
-        a: 'Open You → My to-dos, or “All to-dos” in My today. Today lists what needs you, overdue first: overdue, due today (or reminded today), and high priority. Anything dated tomorrow or later is under Upcoming; undated ones are under Anytime. Each to-do is counted once, so Today + Upcoming + Anytime adds up to All. A date on a to-do is always its due date; the bell is its reminder - orange when one is coming, and you can tap it to see when.',
+        a: 'Open You → My to-dos, or “All to-dos” in My today. It opens on All: every open to-do, from every space. Pick a space at the bottom to see only that one. Today lists what needs you, overdue first: overdue, due today (or reminded today), and high priority. Anything dated tomorrow or later is under Upcoming; undated ones are under Anytime. Each to-do is counted once, so Today + Upcoming + Anytime adds up to All. A date on a to-do is always its due date; the bell is its reminder - orange when one is coming, and you can tap it to see when.',
       },
       {
         q: 'What is the box at the bottom of the to-dos page?',
@@ -90,7 +95,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'What are lists?',
-        a: 'Things you collect rather than do - books, movies, places. Say “add Dune to my reading list” and it lands in the right list. “Create a reading list in Personal” makes one.',
+        a: 'Things you collect rather than do - books, movies, places. Say “add Dune to my reading list” and it lands in the right list. “Create a reading list in Personal” makes one, and so does the + beside Lists on a space’s page. All the lists of a space are together there, closed; tap one to open it, tick things and add to it.',
       },
     ],
   },
@@ -128,7 +133,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'What is the board in a space?',
-        a: 'A space is one page of cards that show what it holds: to-dos, a list, notes, people, birthdays. Tap a card to see all of that kind, and the arrow at the top to come back. Tap a to-do’s words to open just that one. Cards only show what is already saved, so removing one never deletes a note or a to-do. ••• → Arrange this page lets you move, widen or remove cards.',
+        a: 'A space is one page of cards that show what it holds: to-dos, its lists, notes, people, birthdays. The Spaces page shows them as tiles, each in its own colour, with how many to-dos, lists and notes are in it and what is overdue or due today. Tap a card to see all of that kind, and the arrow at the top to come back. Tap a to-do’s words to open just that one. Cards only show what is already saved, so removing one never deletes a note or a to-do. ••• → Arrange this page lets you move, widen or remove cards.',
       },
       {
         q: 'How do I track something, like blood pressure or water?',
@@ -157,7 +162,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'How does someone get into People?',
-        a: 'Mention them in a note. If you met them or noted something about them, they are added, and the reply says so. If the name only comes up in a to-do (“call Ravi”), you are asked “Add Ravi to People?” instead. You can also add someone yourself in You → My people. A note that involves no one works exactly as before.',
+        a: 'Mention them in a note. If you met them or noted something about them, they are added, and the reply says so. If the name only comes up in a to-do (“call Ravi”), you are asked “Add Ravi to People?” instead. You can also add someone yourself in You → My people. That page starts with what is coming up in the next 30 days (a birthday, a to-do, a trip), then everyone as a tile: who you wrote about last first, or A to Z. A note that involves no one works exactly as before.',
       },
       {
         q: 'What does it remember about a person?',
@@ -173,7 +178,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'How do I prepare before I meet someone?',
-        a: 'Open their page and tap Recap for a short summary written from what you have saved: who they are, what you last talked about, your open to-dos with them and what is coming up. It counts as one of your questions for the day; tapping it again when nothing has changed costs nothing. Anything dated in the next 30 days - a birthday, a to-do, a trip - is under “Coming up” on their page.',
+        a: 'Open their page and tap Recap for a short summary written from what you have saved: who they are, what you last talked about, your open to-dos with them and what is coming up. What is already saved shows at once, and the short text follows a few seconds later. It counts as one of your questions for the day; tapping it again when nothing has changed costs nothing. Anything dated in the next 30 days - a birthday, a to-do, a trip - is under “Coming up” on their page.',
       },
       {
         q: 'Where do I see my last conversation with someone?',
@@ -224,7 +229,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'How do I use MyConfía inside Claude or ChatGPT?',
-        a: 'Settings → Claude and ChatGPT shows an address. Add it there as a custom connector; you are sent back here to sign in and choose what it may see. Then ask it for your to-dos, or tell it to save something.',
+        a: 'Settings → Connected apps shows an address. Add it there as a custom connector; you are sent back here to sign in and choose what it may see. Then ask it for your to-dos, or tell it to save something.',
       },
       {
         q: 'What can a connected app see?',
@@ -232,7 +237,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'How do I see what it read, or stop it?',
-        a: 'Settings → Claude and ChatGPT → tap the app. “What it did” lists each time it read or changed something, for 90 days. Pause stops it until you resume it; Disconnect cuts it off for good.',
+        a: 'Settings → Connected apps → tap the app. “What it did” lists each time it read or changed something, for 90 days. Pause stops it until you resume it; Disconnect cuts it off for good.',
       },
       {
         q: 'What does Google Calendar do here?',
@@ -356,7 +361,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'How do I report a problem or give feedback?',
-        a: 'Tap the flag under any reply to report that reply, or go to Settings → Help → “Report a problem”. To tell us how it’s going, use “Rate MyConfía” (or the little card that appears after you’ve logged a few notes). We read everything. Please don’t include private details from your notes - the app never attaches your note text unless you tick the box to include a reply.',
+        a: 'Tap the flag under any reply to report that reply, or use “Send feedback” on You, under “The app” (it is at the foot of this page too). To tell us how it’s going, use “Rate MyConfía” (or the little card that appears after you’ve logged a few notes). We read everything. Please don’t include private details from your notes - the app never attaches your note text unless you tick the box to include a reply.',
       },
       {
         q: 'My question got “That looks like a question”.',
@@ -369,7 +374,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
     items: [
       {
         q: 'Who can read my notes?',
-        a: 'Only you. Notes are encrypted before they are stored. Names you have saved, phone numbers and email addresses are swapped for stand-ins before text goes to an AI (Settings, Names hidden from AI). Except for what is in a Private space, the text is sent to AI providers to work out what a note means and to answer questions (NVIDIA, Groq and Cohere), for that processing only. MyConfía never uses your notes to train AI models, never sells them and never uses them for advertising. Each provider handles the text under its own privacy terms (Groq, for one, states that it does not train on customer data), so check theirs if you want the detail.',
+        a: 'Only you. Notes are encrypted before they are stored. Names you have saved, phone numbers and email addresses are swapped for stand-ins before text goes to an AI (Settings → App lock and data → Names hidden from AI). Except for what is in a Private space, the text is sent to AI providers to work out what a note means and to answer questions (NVIDIA, Groq and Cohere), for that processing only. MyConfía never uses your notes to train AI models, never sells them and never uses them for advertising. Each provider handles the text under its own privacy terms (Groq, for one, states that it does not train on customer data), so check theirs if you want the detail.',
       },
       {
         q: 'What can’t be hidden from AI?',
@@ -381,7 +386,7 @@ const SECTIONS: { title: string; items: { q: string; a: string }[] }[] = [
       },
       {
         q: 'Can I download or delete my data?',
-        a: 'Yes, both from Settings: “Download my data” gives you every note, task, space and person as a file, and “Delete account” permanently removes your account and everything in it.',
+        a: 'Yes. Settings → App lock and data → “Download my data” gives you every note, task, space and person as a file. Settings → Account → “Delete account” permanently removes your account and everything in it.',
       },
     ],
   },
@@ -404,15 +409,16 @@ export default function HelpPage() {
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   return (
     <div>
-      <PageHeader backTo="/settings" backLabel="Settings" title="Help & FAQ" />
+      <PageHeader backTo="/you" backLabel="You" title="Help & FAQ" />
 
       <ListGroup>
-        <ListRow icon={Compass} iconColor="var(--sb-text-muted)" soft label="Take the tour again" chevron onClick={() => startTour()} />
+        <ListRow icon={Compass} label="Take the tour again" chevron onClick={() => startTour()} />
+        <InstallSettings />
       </ListGroup>
 
       {SECTIONS.map((section) => (
         <section key={section.title} className="mb-6">
-          <h2 className="mb-2 px-1 text-[0.8125rem] font-medium uppercase tracking-wide text-text-faint">{section.title}</h2>
+          <h2 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">{section.title}</h2>
           <div className="overflow-hidden rounded-2xl border border-border bg-bg-card">
             {section.items.map((item) => (
               <Question key={item.q} {...item} />
@@ -422,7 +428,7 @@ export default function HelpPage() {
       ))}
 
       <ListGroup title="Still stuck?" footer="Reports go straight to us - we read every one.">
-        <ListRow icon={Smile} iconColor="var(--sb-text-muted)" soft label="Send feedback" detail="Rate the app or report a problem" chevron onClick={() => setFeedbackOpen(true)} />
+        <ListRow icon={Smile} label="Send feedback" detail="Rate the app or report a problem" chevron onClick={() => setFeedbackOpen(true)} />
       </ListGroup>
       {feedbackOpen && <FeedbackMenu onClose={() => setFeedbackOpen(false)} />}
     </div>

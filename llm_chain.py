@@ -58,8 +58,8 @@ class Rung(NamedTuple):
     timeout: Optional[float] = None
 
 
-def _g(model, tokens, fraction=1.0, **params):
-    return Rung("groq", model, tokens, fraction, params)
+def _g(model, tokens, fraction=1.0, timeout=None, **params):
+    return Rung("groq", model, tokens, fraction, params, timeout=timeout)
 
 
 def _n(model, timeout=None, **params):
@@ -113,6 +113,15 @@ ANSWER = (
 # The same, with whole chunks (agent.py, lookups.py): Nemotron Super first, then the models above. Not Lightning
 # second, as for notes: there code checks what it says, here it added a start date nobody had written (2026-12-29).
 ANSWER_WHOLE = (_n(SUPER_NVIDIA, timeout=25, backup=False), *ANSWER)
+# A recap of one person (people_brief.py): somebody is looking at the screen, and it is short (about 400 tokens in, 100 out). So whoever hasn't
+# answered in a few seconds is left behind, and NVIDIA's Qwen is not asked: it took over 25 seconds twice (2026-12-31).
+RECAP = (
+    _n(SUPER_NVIDIA, timeout=8, backup=False),
+    _g(MODEL_NAME, ANSWER_TOKENS, timeout=10, reasoning_effort="low"),
+    _g(FAST_MODEL_NAME, ANSWER_TOKENS, timeout=10, reasoning_effort="low"),
+    _g(QWEN_GROQ, ANSWER_TOKENS, timeout=10, reasoning_effort="none"),
+    _n(LIGHTNING_NVIDIA, timeout=10),
+)
 # Which tools will find the answer (picker.py): about 280 tokens. No backup model: Lightning picked wrongly ("Is Rohan vegetarian?": the grocery
 # list, 2026-12-30), and Groq's few requests a day are kept for the answers. When Super can't be asked, code rules pick.
 PICK = (_n(SUPER_NVIDIA, timeout=8, backup=False),)

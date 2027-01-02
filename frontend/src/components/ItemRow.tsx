@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, Check, Repeat as RepeatIcon, Trash2, TriangleAlert } from 'lucide-react'
+import { Bell, Check, Flag, Repeat as RepeatIcon, Trash2, TriangleAlert } from 'lucide-react'
 import type { Task } from '../api/types'
 import { datedLabel, dueLabel, isoLocal, midSentence, timeLabel } from '../lib/dates'
 import { isOverdue, repeatLabel } from '../lib/items'
@@ -8,6 +8,7 @@ import { PRIORITIES, priorityOf } from '../lib/taskOptions'
 import { remindedOnly, timeSlot, timeToday } from '../lib/timeline'
 import ConfirmDialog from './ConfirmDialog'
 import { linkFacts } from './LinkCard'
+import LinkChip from './LinkChip'
 import SwipeToRemove from './SwipeToRemove'
 import DueReminderSheet from './DueReminderSheet'
 
@@ -66,6 +67,12 @@ export default function ItemRow({
       : dueLabel(task.due_date, task.due_time)
     : ''
   const facts = [
+    priority === 'high' && !done ? (
+      <span key="p" className="flex flex-shrink-0 items-center gap-1 whitespace-nowrap font-medium" style={{ color: priorityColor }}>
+        <Flag size={12} strokeWidth={2.4} fill="currentColor" />
+        High
+      </span>
+    ) : null,
     reminderToday && !done ? (
       <span key="why" className="flex-shrink-0 whitespace-nowrap font-medium text-accent">
         {ringing ? 'Reminds you' : 'Reminded you'} today, {timeLabel(reminderToday)}
@@ -87,11 +94,6 @@ export default function ItemRow({
       <span key="r" className="flex flex-shrink-0 items-center gap-1 whitespace-nowrap">
         <RepeatIcon size={12} strokeWidth={2.2} />
         {repeatLabel(task.repeat)}
-      </span>
-    ) : null,
-    task.link && linkFacts(task.link) ? (
-      <span key="k" className="min-w-0 truncate">
-        {linkFacts(task.link)}
       </span>
     ) : null,
     showList && list ? (
@@ -137,7 +139,8 @@ export default function ItemRow({
           {(done || heard) && <Check size={13} strokeWidth={3} />}
         </span>
       </button>
-      <button type="button" onClick={() => onOpen(task)} className="pressable min-w-0 flex-1 text-left">
+      <div className="min-w-0 flex-1">
+      <button type="button" onClick={() => onOpen(task)} className="pressable block w-full text-left">
         <span className={`line-clamp-2 text-[0.9375rem] leading-snug ${done ? 'text-text-faint line-through' : ''}`}>
           {task.description}
         </span>
@@ -148,6 +151,8 @@ export default function ItemRow({
           </span>
         )}
       </button>
+      {task.link && !done && <LinkChip url={task.link.url} label={linkFacts(task.link)} className="mt-1.5" />}
+      </div>
       {timeline && (
         // A fixed width, so every row's time starts and ends on the same lines.
         <button type="button" onClick={() => onOpen(task)} tabIndex={-1} className="w-[5.75rem] flex-shrink-0 text-right leading-tight">

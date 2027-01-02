@@ -53,7 +53,9 @@ def _name(raw: str) -> str:
 def list_people(user_id: str = Depends(get_current_user_id)):
     if not db.people_supported():
         return {"supported": False, "people": [], "pending": []}
-    return {"supported": True, "people": people.overview(user_id), "pending": people.pending(user_id)}
+    coming = people_brief.next_up(user_id)
+    return {"supported": True, "people": [{**p, "next": coming.get(p["id"])} for p in people.overview(user_id)],
+            "pending": people.pending(user_id)}
 
 
 @router.post("")

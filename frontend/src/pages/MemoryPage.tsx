@@ -27,7 +27,7 @@ export default function MemoryPage() {
       )}
       {people.map((p) => (
         <section key={p.id} className="mb-5">
-          <h2 className="mb-1.5 px-1 text-[1rem] font-semibold">
+          <h2 className="mb-1.5 px-1 text-[0.9375rem] font-semibold">
             <button type="button" onClick={() => navigate(`/people/${p.id}`)} className="pressable">
               {p.name}
               {p.relation && <span className="ml-1.5 text-[0.8125rem] font-normal text-text-muted">{p.relation}</span>}

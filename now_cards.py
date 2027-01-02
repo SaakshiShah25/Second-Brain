@@ -11,6 +11,7 @@ from typing import Optional
 
 import db
 import fact_rules
+import links
 import text_utils
 import wording
 from date_utils import next_occurrence
@@ -249,7 +250,7 @@ def rediscover(user_id: str, now: Optional[datetime] = None) -> list:
         if t.get("due_date") and (t["due_date"] >= today.isoformat() or t.get("priority") != "low"):
             continue                                                      # it has its day, or it is overdue and on Home already
         where = (t.get("item_list") or {}).get("name")
-        what = "You saved this" if t.get("link") else f"You put this on {where}" if where else "You added this"
+        what = "You saved this" if (t.get("link") or {}).get("kind", links.OPEN) != links.OPEN else f"You put this on {where}" if where else "You added this"
         todos.append(_card("old_todo", t["id"], t["description"], f"{what} {_ago(made, today)}" + (", as low priority" if t.get("priority") == "low" else "") + ".",
                            task_id=t["id"], forgotten=True))
     notes = []

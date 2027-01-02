@@ -1216,6 +1216,20 @@ def _fact_row(f: dict) -> dict:
             "since": f.get("valid_from"), "until": f.get("valid_to"), "task_id": f.get("task_id")}
 
 
+def key_dates(name: str, tasks: list, facts: list) -> list:
+    """The yearly dates with one person: their reminders, and a saved birthday or anniversary whose reminder is gone."""
+    out = [{"task_id": t["id"], "description": t["description"], "date": t.get("due_date")}
+           for t in tasks if t.get("repeat") == "yearly" and t.get("status") == "open"]
+    reminded = {d["task_id"] for d in out}
+    for f in facts:
+        if f["type"] in fact_rules.DATE_TYPES and f.get("task_id") not in reminded:
+            who, value = f["text"].split(": ", 1)[0], f["text"].rsplit(": ", 1)[-1]
+            whose = f"{name}'s {f['type']}" if f["own"] else f"{name}'s {who[:1].lower()}{who[1:]}: {f['type']}"
+            out.append({"task_id": None, "from_fact": True, "description": whose,
+                        "date": fact_rules.next_occurrence(value)})
+    return out
+
+
 def profile(user_id: str, person_id: int) -> Optional[dict]:
     """Everything known about one person: facts (and, in "history", the ones that stopped being true), notes, to-dos and
     dates."""
@@ -1230,19 +1244,11 @@ def profile(user_id: str, person_id: int) -> Optional[dict]:
     true_now, replaced = one_of_each(db.get_facts(user_id, person_id))
     facts = [_fact_row(f) for f in true_now]
     history = [_fact_row(f) for f in [*replaced, *db.get_facts(user_id, person_id, history=True)]]
-    open_dates = [{"task_id": t["id"], "description": t["description"], "date": t.get("due_date")}
-                  for t in tasks if t.get("repeat") == "yearly" and t.get("status") == "open"]
-    reminded = {d["task_id"] for d in open_dates}
-    for f in facts:   # a saved birthday or anniversary whose reminder is gone still counts as a key date
-        if f["type"] in fact_rules.DATE_TYPES and f.get("task_id") not in reminded:
-            value = f["text"].split(": ", 1)[-1]
-            open_dates.append({"task_id": None, "from_fact": True, "description": f"{person['name']}'s {f['type']}",
-                               "date": fact_rules.next_occurrence(value)})
     return {
         "person": person,
         "facts": facts,
         "history": history,
-        "dates": open_dates,
+        "dates": key_dates(person["name"], tasks, facts),
         "tasks": [t for t in tasks if t.get("repeat") != "yearly"],
         "notes": [{"id": n["id"], "date": n.get("date"), "logged_at": n.get("created_at"), "summary": n.get("summary") or "",
                    "raw_text": n.get("raw_text") or "", "decisions": n.get("decisions") or [],

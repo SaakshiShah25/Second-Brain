@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 export default function EmptyState({ title, body, to, cta }: { title: string; body: string; to?: string; cta?: string }) {
   return (
     <div className="flex flex-col items-center px-6 py-14 text-center">
-      <p className="font-display tracking-[-0.025em] text-xl font-semibold">{title}</p>
+      <p className="font-display tracking-[-0.025em] text-[1.125rem] font-semibold">{title}</p>
       <p className="mt-1.5 mb-5 max-w-xs text-[0.9375rem] leading-relaxed text-text-muted">{body}</p>
       {to && cta && (
         <Link

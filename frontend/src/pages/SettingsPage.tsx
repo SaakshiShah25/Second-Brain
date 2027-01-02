@@ -1,49 +1,243 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Activity, Check, CircleHelp, Compass, EyeOff, Smile, Download, LogOut, Moon, ShieldCheck, Sun, Trash2, Type, UserRound } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Activity, Bell, Blocks, Check, ChevronRight, Download, EyeOff, LockKeyhole, LogOut, SunMoon, UserRound, type LucideIcon } from 'lucide-react'
 import { useIsAdmin } from '../api/admin'
 import { fetchBlob } from '../api/client'
 import { useDeleteAccount, useSettings, useUpdateSettings } from '../api/settings'
 import type { FontSize, Theme } from '../api/types'
-import { usePhoneSpaces } from '../lib/phoneSpaces'
 import { useAuth } from '../auth/AuthContext'
 import AppLockSettings from '../components/AppLockSettings'
 import ClaudeSettings from '../components/ClaudeSettings'
-import InstallSettings from '../components/InstallSettings'
-import EmailSettings from '../components/EmailSettings'
-import PushSettings from '../components/PushSettings'
 import ConfirmDialog from '../components/ConfirmDialog'
+import EmailSettings from '../components/EmailSettings'
+import IconTile from '../components/IconTile'
 import { ListGroup, ListRow } from '../components/ListGroup'
 import NameSheet from '../components/NameSheet'
 import PageHeader from '../components/PageHeader'
+import PushSettings from '../components/PushSettings'
 import Segmented from '../components/Segmented'
-import FeedbackMenu from '../components/FeedbackMenu'
-import { useTour } from '../components/TourGate'
-import { choosePalette, currentPalette, paletteColors, PALETTES } from '../lib/palette'
+import { toast } from '../components/Toast'
 import { savedName } from '../lib/displayName'
+import { choosePalette, currentPalette, paletteColors, PALETTES } from '../lib/palette'
+import { usePhoneSpaces } from '../lib/phoneSpaces'
+import { useIsDesktop } from '../lib/useIsDesktop'
 
-const THEME_OPTIONS: { value: Theme; label: string; icon: typeof Sun }[] = [
-  { value: 'light', label: 'Light', icon: Sun },
-  { value: 'dark', label: 'Dark', icon: Moon },
+const THEMES: { value: Theme; label: string }[] = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
 ]
-
-const FONT_SIZE_OPTIONS: { value: FontSize; label: string }[] = [
+const SIZES: { value: FontSize; label: string }[] = [
   { value: 'small', label: 'Small' },
   { value: 'default', label: 'Default' },
   { value: 'large', label: 'Large' },
 ]
 
-export default function SettingsPage() {
-  const { data: settings } = useSettings()
-  const updateSettings = useUpdateSettings()
-  const { user, signOut } = useAuth()
-  const phoneOnly = usePhoneSpaces().spaces.length
-  const { startTour } = useTour()
-  const deleteAccount = useDeleteAccount()
-  const isAdmin = useIsAdmin().data?.admin
-  const [palette, setPalette] = useState(currentPalette)
-  const [exporting, setExporting] = useState(false)
+type SectionId = 'account' | 'appearance' | 'notifications' | 'security' | 'connections'
+const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
+  { id: 'account', label: 'Account', icon: UserRound },
+  { id: 'appearance', label: 'Appearance', icon: SunMoon },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'security', label: 'App lock and data', icon: LockKeyhole },
+  { id: 'connections', label: 'Connected apps', icon: Blocks },
+]
 
+// A phone: a short menu, and a page for each part. A laptop: the menu on the left and the part beside it. Help, privacy and the plan are on
+// the You page, not here.
+export default function SettingsPage() {
+  const { section } = useParams()
+  const desktop = useIsDesktop()
+  const chosen = SECTIONS.find((s) => s.id === section)
+  const current = chosen ?? (desktop ? SECTIONS[0] : null)
+  if (!current) {
+    return (
+      <div>
+        <PageHeader backTo="/you" title="Settings" />
+        <Menu />
+      </div>
+    )
+  }
+  if (!desktop) {
+    return (
+      <div>
+        <PageHeader backTo="/settings" backLabel="Settings" title={current.label} />
+        <Section id={current.id} />
+      </div>
+    )
+  }
+  return (
+    <div>
+      <PageHeader title="Settings" />
+      <div className="grid grid-cols-[13rem_minmax(0,36rem)] items-start gap-10">
+        <SideMenu current={current.id} />
+        <div>
+          <h2 className="mb-4 text-[1.125rem] font-semibold tracking-tight">{current.label}</h2>
+          <Section id={current.id} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Menu() {
+  const { user, signOut } = useAuth()
+  const { data: settings } = useSettings()
+  const isAdmin = useIsAdmin().data?.admin
+  const name = savedName(user)
+  const theme = THEMES.find((t) => t.value === settings?.theme)?.label
+  return (
+    <>
+      <Link to="/settings/account" className="pressable mb-6 flex items-center gap-3.5 rounded-2xl border border-border bg-bg-card px-4 py-3.5">
+        <span className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-bg-elevated text-[1.125rem] font-semibold text-text-muted">{(name[0] ?? user?.email?.[0] ?? '?').toUpperCase()}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[0.9375rem] font-semibold">{name || user?.email}</span>
+          <span className="block truncate text-[0.8125rem] text-text-muted">{name ? user?.email : 'Account'}</span>
+        </span>
+        <ChevronRight size={18} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
+      </Link>
+      <ListGroup>
+        {SECTIONS.slice(1).map((s) => (
+          <ListRow key={s.id} icon={s.icon} label={s.label} value={s.id === 'appearance' ? theme : undefined} to={`/settings/${s.id}`} />
+        ))}
+        {isAdmin && <ListRow icon={Activity} label="Admin" to="/admin" />}
+      </ListGroup>
+      <ListGroup>
+        <ListRow icon={LogOut} label="Sign out" onClick={() => signOut()} />
+      </ListGroup>
+    </>
+  )
+}
+
+function SideMenu({ current }: { current: SectionId }) {
+  const isAdmin = useIsAdmin().data?.admin
+  const cls = (on: boolean) => `pressable flex h-10 items-center gap-2.5 rounded-lg px-3 text-[0.9375rem] ${on ? 'bg-bg-elevated font-medium text-text' : 'text-text-muted hover:bg-bg-hover'}`
+  return (
+    <nav aria-label="Settings" className="sticky top-4 flex flex-col gap-0.5">
+      {SECTIONS.map(({ id, label, icon: Icon }) => (
+        <Link key={id} to={`/settings/${id}`} replace aria-current={id === current ? 'page' : undefined} className={cls(id === current)}>
+          <IconTile icon={Icon} size="xs" quiet />
+          {label}
+        </Link>
+      ))}
+      {isAdmin && (
+        <Link to="/admin" className={cls(false)}>
+          <IconTile icon={Activity} size="xs" quiet />
+          Admin
+        </Link>
+      )}
+    </nav>
+  )
+}
+
+function Section({ id }: { id: SectionId }) {
+  switch (id) {
+    case 'account':
+      return <Account />
+    case 'appearance':
+      return <Appearance />
+    case 'notifications':
+      return (
+        <>
+          <PushSettings />
+          <EmailSettings />
+        </>
+      )
+    case 'security':
+      return <Security />
+    case 'connections':
+      return <ClaudeSettings />
+  }
+}
+
+function Account() {
+  const { user, signOut } = useAuth()
+  const navigate = useNavigate()
+  const phoneOnly = usePhoneSpaces().spaces.length
+  const deleteAccount = useDeleteAccount()
+  const [confirming, setConfirming] = useState(false)
+  const [editingName, setEditingName] = useState(false)
+  const name = savedName(user)
+  return (
+    <>
+      <ListGroup>
+        <ListRow label="Name" value={name || 'Add'} chevron onClick={() => setEditingName(true)} />
+        <ListRow label="Email" value={user?.email} />
+      </ListGroup>
+      <ListGroup>
+        <ListRow label="Sign out" onClick={() => signOut()} />
+        <ListRow danger label={deleteAccount.isPending ? 'Deleting…' : 'Delete account'} disabled={deleteAccount.isPending} onClick={() => setConfirming(true)} />
+      </ListGroup>
+      {deleteAccount.isError && <p className="-mt-4 mb-6 px-4 text-sm text-danger">Something went wrong. Please try again.</p>}
+      {editingName && <NameSheet initial={name} onClose={() => setEditingName(false)} />}
+      {confirming && (
+        <ConfirmDialog
+          title="Delete your account?"
+          message={`This permanently deletes your account and everything in it: every note and task${phoneOnly ? `, and the ${phoneOnly === 1 ? 'space' : `${phoneOnly} spaces`} kept only on this phone` : ''}. There's no way to undo this or recover the data afterward.`}
+          confirmLabel="Delete permanently"
+          busy={deleteAccount.isPending}
+          busyLabel="Deleting…"
+          onConfirm={() => {
+            deleteAccount.mutate(undefined, {
+              onSuccess: async () => {
+                await signOut(true)
+                navigate('/login', { replace: true })
+              },
+              onError: () => setConfirming(false),
+            })
+          }}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
+    </>
+  )
+}
+
+function Appearance() {
+  const { data: settings } = useSettings()
+  const update = useUpdateSettings()
+  const [palette, setPalette] = useState(currentPalette)
+  const theme = settings?.theme ?? 'light'
+  return (
+    <ListGroup>
+      <Choice label="Theme" value={settings?.theme ?? 'light'} options={THEMES} onChange={(theme) => update.mutate({ theme })} />
+      <div className="flex min-h-[3.25rem] items-center justify-between gap-3 px-4 py-2.5">
+        <span className="text-[0.9375rem]">Colours</span>
+        <div className="flex gap-1" role="group" aria-label="Colours">
+          {PALETTES.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              aria-label={p.name}
+              title={p.name}
+              aria-pressed={palette === p.id}
+              onClick={() => {
+                choosePalette(p.id, theme)
+                setPalette(p.id)
+              }}
+              className="pressable flex h-11 w-11 items-center justify-center"
+            >
+              <span className={`flex h-8 w-8 items-center justify-center rounded-full text-bg-card ${palette === p.id ? 'ring-2 ring-text ring-offset-2 ring-offset-bg-card' : ''}`} style={{ background: paletteColors(p.id, theme).accent }}>
+                {palette === p.id && <Check size={16} strokeWidth={2.6} />}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <Choice label="Text size" value={settings?.font_size ?? 'default'} options={SIZES} onChange={(font_size) => update.mutate({ font_size })} />
+    </ListGroup>
+  )
+}
+
+function Choice<T extends string>({ label, ...rest }: { label: string; value: T; options: { value: T; label: string }[]; onChange: (value: T) => void }) {
+  return (
+    <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <span className="text-[0.9375rem]">{label}</span>
+      <Segmented {...rest} className="sm:w-64" />
+    </div>
+  )
+}
+
+function Security() {
+  const [exporting, setExporting] = useState(false)
   async function downloadData() {
     setExporting(true)
     try {
@@ -55,179 +249,16 @@ export default function SettingsPage() {
       a.click()
       URL.revokeObjectURL(url)
     } catch {
-      window.alert("Couldn't prepare your data - please try again.")
+      toast("Couldn't prepare your data. Please try again.")
     } finally {
       setExporting(false)
     }
   }
-  const navigate = useNavigate()
-  const [confirmingDelete, setConfirmingDelete] = useState(false)
-  const [editingName, setEditingName] = useState(false)
-  const [feedbackOpen, setFeedbackOpen] = useState(false)
-  const name = savedName(user)
-  const initial = (name[0] ?? user?.email?.[0] ?? '?').toUpperCase()
-
   return (
-    <div>
-      <PageHeader backTo="/" title="Settings" />
-
-      <div className="mb-6 flex items-center gap-3.5 rounded-2xl border border-border bg-bg-card p-4">
-        <span className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-full bg-accent text-xl font-semibold text-accent-contrast">
-          {initial}
-        </span>
-        <div className="min-w-0">
-          <p className="truncate text-base font-semibold">{name || user?.email}</p>
-          <p className="truncate text-sm text-text-muted">{name ? user?.email : 'Signed in'}</p>
-        </div>
-      </div>
-
-      <ListGroup title="Your name" footer="Used to greet you on the home screen.">
-        <ListRow icon={UserRound} iconColor="var(--sb-text-muted)" soft label="Name" detail={name || 'Not set'} chevron onClick={() => setEditingName(true)} />
-      </ListGroup>
-      {editingName && <NameSheet initial={name} onClose={() => setEditingName(false)} />}
-
-      <ListGroup title="Appearance">
-        <div className="px-4 py-3">
-          <p className="mb-2 text-sm text-text-muted">Theme</p>
-          <div className="grid grid-cols-2 gap-2.5">
-            {THEME_OPTIONS.map(({ value, label, icon: Icon }) => {
-              const active = settings?.theme === value
-              return (
-                <button key={value} type="button" aria-pressed={active} onClick={() => updateSettings.mutate({ theme: value })} className={`pressable flex h-11 items-center justify-center gap-2 rounded-xl border text-[0.9375rem] font-medium ${active ? 'border-accent bg-accent-soft text-accent' : 'border-border text-text-muted'}`}>
-                  <Icon size={17} strokeWidth={2} /> {label}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-        <div className="px-4 py-3">
-          <p className="mb-2 text-sm text-text-muted">Colours</p>
-          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-            {PALETTES.map((p) => {
-              const active = palette === p.id
-              const c = paletteColors(p.id, settings?.theme ?? 'light')
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    choosePalette(p.id, settings?.theme ?? 'light')
-                    setPalette(p.id)
-                  }}
-                  className={`pressable overflow-hidden rounded-xl border text-left ${active ? 'border-accent' : 'border-border'}`}
-                >
-                  <span className="flex h-12 items-center gap-2 px-3" style={{ background: c.bg }}>
-                    <span className="h-5 w-5 rounded-full" style={{ background: c.accent }} />
-                    <span className="h-1.5 w-12 rounded-full opacity-60" style={{ background: c.text }} />
-                  </span>
-                  <span className="flex h-10 items-center justify-between bg-bg-card px-3 text-sm font-medium">
-                    {p.name}
-                    {active && <Check size={16} strokeWidth={2.4} className="text-accent" />}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-        <div className="px-4 py-3">
-          <p className="mb-2 flex items-center gap-1.5 text-sm text-text-muted">
-            <Type size={14} strokeWidth={1.8} /> Text size
-          </p>
-          <Segmented
-            value={settings?.font_size ?? 'default'}
-            onChange={(v) => updateSettings.mutate({ font_size: v })}
-            options={FONT_SIZE_OPTIONS}
-          />
-        </div>
-      </ListGroup>
-
-      <PushSettings />
-
-      <EmailSettings />
-
-      <InstallSettings />
-
-      <ClaudeSettings />
-
+    <ListGroup>
       <AppLockSettings />
-
-      <ListGroup
-        title="Privacy"
-        footer="Your notes are encrypted at rest. To power search and AI extraction, the app decrypts your notes and shares text with our AI providers (Groq, NVIDIA and Cohere) for that processing only. Names you have saved, phone numbers and email addresses are swapped for stand-ins first, while that is on. Private spaces are left out: no AI gets them. We never sell or share your data."
-      >
-        <ListRow icon={ShieldCheck} iconColor="var(--sb-text-muted)" soft label="Encrypted at rest" />
-        <ListRow icon={EyeOff} iconColor="var(--sb-text-muted)" soft label="Names hidden from AI" detail="See the list, add to it, or switch it off" to="/you/names" />
-        <ListRow
-          icon={Download}
-          iconColor="var(--sb-text-muted)"
-          soft
-          label={exporting ? 'Preparing…' : 'Download my data'}
-          detail="Every note, task and space, as a file"
-          disabled={exporting}
-          onClick={downloadData}
-        />
-      </ListGroup>
-
-      {isAdmin && (
-        <ListGroup title="Admin">
-          <ListRow
-            icon={Activity}
-            iconColor="var(--sb-text-muted)"
-            soft
-            label="Usage, limits & errors"
-            detail="AI budget left, per-user usage, recent errors"
-            chevron
-            onClick={() => navigate('/admin')}
-          />
-        </ListGroup>
-      )}
-
-      <ListGroup title="Help">
-        <ListRow icon={CircleHelp} iconColor="var(--sb-text-muted)" soft label="Help & FAQ" detail="Answers to common questions" chevron onClick={() => navigate('/help')} />
-        <ListRow icon={Compass} iconColor="var(--sb-text-muted)" soft label="Take the tour again" chevron onClick={() => startTour()} />
-        <ListRow icon={Smile} iconColor="var(--sb-text-muted)" soft label="Send feedback" detail="Rate the app or report a problem" chevron onClick={() => setFeedbackOpen(true)} />
-      </ListGroup>
-      {feedbackOpen && <FeedbackMenu onClose={() => setFeedbackOpen(false)} />}
-
-      <ListGroup>
-        <ListRow icon={LogOut} iconColor="var(--sb-text-muted)" soft label="Sign out" onClick={() => signOut()} />
-      </ListGroup>
-
-      <ListGroup
-        footer="Permanently deletes your account and every note and task tied to it. This can’t be undone."
-      >
-        <ListRow
-          icon={Trash2}
-          iconColor="var(--sb-danger)"
-          soft
-          label={deleteAccount.isPending ? 'Deleting…' : 'Delete account'}
-          danger
-          disabled={deleteAccount.isPending}
-          onClick={() => setConfirmingDelete(true)}
-        />
-      </ListGroup>
-      {deleteAccount.isError && <p className="-mt-4 mb-6 px-4 text-sm text-danger">Something went wrong — please try again.</p>}
-
-      {confirmingDelete && (
-        <ConfirmDialog
-          title="Delete your account?"
-          message={`This permanently deletes your account and everything in it — every note and task${phoneOnly ? `, and the ${phoneOnly === 1 ? 'space' : `${phoneOnly} spaces`} kept only on this phone` : ''}. There's no way to undo this or recover the data afterward.`}
-          confirmLabel="Delete permanently"
-          busy={deleteAccount.isPending}
-          busyLabel="Deleting…"
-          onConfirm={() => {
-            deleteAccount.mutate(undefined, {
-              onSuccess: async () => {
-                await signOut(true)
-                navigate('/login', { replace: true })
-              },
-              onError: () => setConfirmingDelete(false),
-            })
-          }}
-          onCancel={() => setConfirmingDelete(false)}
-        />
-      )}
-    </div>
+      <ListRow icon={EyeOff} label="Names hidden from AI" to="/you/names" />
+      <ListRow icon={Download} label={exporting ? 'Preparing…' : 'Download my data'} disabled={exporting} chevron onClick={downloadData} />
+    </ListGroup>
   )
 }

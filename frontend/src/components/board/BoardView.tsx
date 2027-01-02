@@ -1,7 +1,7 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { Fragment, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { DndContext, DragOverlay, MouseSensor, TouchSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragOverEvent } from '@dnd-kit/core'
-import { ArrowDown, ArrowUp, Check, ChevronRight, Link2, ListChecks, ListTodo, Maximize2, Minimize2, NotebookText, Plus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronRight, Maximize2, Minimize2, Plus, X } from 'lucide-react'
 import { useArrangeBoard, useBoard, useEditCard, useOrderCards, useRemoveCard, type BoardCard } from '../../api/boards'
 import { useDocuments } from '../../api/documents'
 import { usePeople } from '../../api/people'
@@ -13,6 +13,10 @@ import ConfirmDialog from '../ConfirmDialog'
 import AddCardSheet from './AddCardSheet'
 import CardFace, { isEmptyCard } from './CardFace'
 import CardSheet from './CardSheet'
+import InitiativeThings from '../InitiativeThings'
+import { type Kind } from '../../lib/kinds'
+import { isSavedLink } from '../../lib/taskLink'
+import { KindTile } from '../IconTile'
 
 export interface SpaceStuff {
   spaceId: number // 0 = Others
@@ -24,7 +28,7 @@ export interface SpaceStuff {
 
 // A space as a board: each card shows what is saved in the space and can be used where it is (tick, log). While arranging, cards are
 // dragged, made wider or narrower, and removed; the arrows do the same without dragging.
-export default function BoardView({ space, arranging, onArranging, onPart }: { space: SpaceStuff; arranging: boolean; onArranging: (on: boolean) => void; onPart: (part: 'notes' | 'links' | 'todos' | 'lists') => void }) {
+export default function BoardView({ space, arranging, onArranging, onPart }: { space: SpaceStuff; arranging: boolean; onArranging: (on: boolean) => void; onPart: (part: 'notes' | 'links' | 'todos') => void }) {
   const { data: board, isError, refetch } = useBoard(space.spaceId)
   const { data: papers } = useDocuments()
   const { data: people } = usePeople()
@@ -55,18 +59,20 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
   if (isError && !board) return message('Couldn’t load this board.', 'Try again', () => refetch())
   if (!board) return <p className="py-8 text-center text-[0.9375rem] text-text-muted">Loading…</p>
 
-  const all = moved ? [...board.cards].sort((a, b) => moved.indexOf(a.id) - moved.indexOf(b.id)) : board.cards
+  // Lists are one section with all of them in it. A board arranged earlier may still hold a card for a single list: those are left out.
+  const own = board.cards.filter((c) => c.kind !== 'list')
+  const all = moved ? own.sort((a, b) => moved.indexOf(a.id) - moved.indexOf(b.id)) : own
   const paperCount = (papers?.documents ?? []).filter((d) => (d.initiative_id ?? 0) === space.spaceId).length
   const cards = arranging ? all : all.filter((c) => !isEmptyCard(c, space, paperCount, people?.people.length ?? 0))
   // What the space holds that no card on the page shows, so nothing is ever out of reach.
   const has = (kind: BoardCard['kind']) => cards.some((c) => c.kind === kind)
   const openCount = (test: (t: Task) => boolean) => space.items.filter((t) => t.status === 'open' && test(t)).length
-  const looseLists = space.lists.filter((l) => !cards.some((c) => c.kind === 'list' && c.settings.list_id === l.id)).length
-  const rest: { part: 'notes' | 'links' | 'todos' | 'lists'; label: string; count: number; icon: typeof X }[] = [
-    { part: 'todos' as const, label: 'To-dos', count: has('todos') ? 0 : openCount((t) => !t.list_id), icon: ListTodo },
-    { part: 'notes' as const, label: 'Notes', count: has('notes') ? 0 : space.notes.length, icon: NotebookText },
-    { part: 'lists' as const, label: 'Lists', count: looseLists, icon: ListChecks },
-    { part: 'links' as const, label: 'Links', count: has('links') ? 0 : openCount((t) => !!t.link), icon: Link2 },
+  const hasLists = space.lists.length > 0 || space.items.some((t) => t.list_id)
+  const afterTodos = cards.findIndex((c) => c.kind === 'todos') + 1 // no to-dos card: the lists come first
+  const rest: { part: 'notes' | 'links' | 'todos'; label: string; count: number; kind: Kind }[] = [
+    { part: 'todos' as const, label: 'To-dos', count: has('todos') ? 0 : openCount((t) => !t.list_id), kind: 'todo' as const },
+    { part: 'notes' as const, label: 'Notes', count: has('notes') ? 0 : space.notes.length, kind: 'note' as const },
+    { part: 'links' as const, label: 'Links', count: has('links') ? 0 : openCount(isSavedLink), kind: 'link' as const },
   ].filter((r) => r.count > 0)
   const opened = all.find((c) => c.id === openId)
   const dragging = all.find((c) => c.id === draggingId)
@@ -91,12 +97,14 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
     const ids = all.map((c) => c.id)
     return to < 0 || to >= ids.length ? ids : moveIn(ids, id, ids[to])
   }
-  async function save(ids: number[]) {
+  async function save(shown: number[]) {
+    // The cards for a single list are not on the page, but they are on the board: they keep the last places.
+    let ids = [...shown, ...board!.cards.filter((c) => c.kind === 'list').map((c) => c.id)]
     setMoved(ids)
     try {
       if (!board!.stored) {
         // Moving a card is the first change to a starting board: it is written down, and its cards get their own ids.
-        const at = new Map(all.map((c) => [c.id, c.position]))
+        const at = new Map(board!.cards.map((c) => [c.id, c.position]))
         const rows = await arrange.mutateAsync()
         ids = ids.map((id) => rows.find((r) => r.position === at.get(id))?.id ?? id)
         setMoved(ids)
@@ -117,10 +125,16 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
   }
   const onDragEnd = () => {
     setDraggingId(null)
-    if (moved && moved.some((id, i) => id !== board.cards[i]?.id)) void save(moved)
+    const before = board.cards.filter((c) => c.kind !== 'list')
+    if (moved && moved.some((id, i) => id !== before[i]?.id)) void save(moved)
     else setMoved(null)
   }
 
+  const lists = !arranging && hasLists && (
+    <div key="lists" className="col-span-2 lg:self-start">
+      <InitiativeThings only="lists" short items={space.items} labels={space.lists} spaceId={space.spaceId || null} spaceName={space.spaceName} />
+    </div>
+  )
   const face = (c: BoardCard) => <CardFace card={c} space={space} onOpen={() => open(c)} cardId={() => stored(c)} />
   // Arranging works on stored cards only: their ids are what is moved and removed.
   const ready = board.stored
@@ -154,8 +168,10 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
           }}
         >
           <div className="grid grid-flow-dense grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
+            {afterTodos === 0 && lists}
             {cards.map((c, i) => (
-              <div key={c.id} className={c.size === 'full' ? 'col-span-2' : ''}>
+              <Fragment key={c.id}>
+              <div className={c.size === 'full' ? 'col-span-2' : ''}>
                 {arranging ? (
                   <Movable id={c.id} framed>
                     <div inert>{face(c)}</div>
@@ -172,6 +188,8 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
                   </Movable>
                 )}
               </div>
+              {i + 1 === afterTodos && lists}
+              </Fragment>
             ))}
           </div>
           <DragOverlay dropAnimation={null}>{dragging && <div className="rounded-2xl opacity-95 shadow-float">{face(dragging)}</div>}</DragOverlay>
@@ -182,7 +200,7 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
           {rest.map((r) => (
             <li key={r.part}>
               <button type="button" onClick={() => onPart(r.part)} className="pressable flex min-h-12 w-full items-center gap-3 px-3.5 text-left">
-                <r.icon size={17} strokeWidth={2} className="flex-shrink-0 text-text-faint" />
+                <KindTile kind={r.kind} size="xs" />
                 <span className="flex-1 text-[0.9375rem]">{r.label}</span>
                 <span className="text-[0.875rem] text-text-faint tabular-nums">{r.count}</span>
                 <ChevronRight size={16} strokeWidth={2} className="text-text-faint" />
@@ -191,7 +209,7 @@ export default function BoardView({ space, arranging, onArranging, onPart }: { s
           ))}
         </ul>
       )}
-      {!arranging && cards.length === 0 && rest.length === 0 && <p className="px-1 pt-6 pb-4 text-center text-[0.9375rem] text-text-muted">Nothing in {space.spaceName} yet. Write or say something below, or add a card.</p>}
+      {!arranging && cards.length === 0 && rest.length === 0 && !hasLists && <p className="px-1 pt-6 pb-4 text-center text-[0.9375rem] text-text-muted">Nothing in {space.spaceName} yet. Write or say something below, or add a card.</p>}
       {board.can_change && !arranging && (
         <button type="button" onClick={() => setAdding(true)} className="pressable mx-auto mt-3 flex h-10 items-center gap-1.5 rounded-full px-4 text-[0.875rem] font-medium text-text-muted">
           <Plus size={16} strokeWidth={2.2} /> Add a card

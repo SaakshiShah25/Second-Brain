@@ -24,7 +24,7 @@ export default function NamesPage() {
       {data?.ready && (
         <>
           <div className="mb-3 flex items-center gap-4 rounded-2xl border border-border bg-bg-card p-4">
-            <p className="flex-1 text-base font-medium">Hide names, phone numbers and email addresses</p>
+            <p className="flex-1 text-[0.9375rem] font-medium">Hide names, phone numbers and email addresses</p>
             <Toggle on={data.on} label="Hide names, phone numbers and email addresses" onChange={() => !hide.isPending && hide.mutate(!data.on)} />
           </div>
           <p className="mb-6 px-1 text-[0.875rem] leading-relaxed text-text-muted">

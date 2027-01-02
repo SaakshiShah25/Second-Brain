@@ -285,9 +285,9 @@ function Writing({ note, spaceId, speak = false, onMade }: { note?: Interaction;
       {sheet === 'more' && note && (
         <Sheet onClose={() => setSheet(null)}>
           <ListGroup>
-            <ListRow icon={Info} soft label="Details" detail="Date, place, key points" onClick={() => setSheet('details')} />
-            <ListRow icon={FileDown} soft label="Export as PDF" onClick={exportPdf} />
-            <ListRow icon={Trash2} iconColor="var(--sb-danger)" soft danger label="Delete note" onClick={() => setSheet('delete')} />
+            <ListRow icon={Info} label="Details" detail="Date, place, key points" onClick={() => setSheet('details')} />
+            <ListRow icon={FileDown} label="Export as PDF" onClick={exportPdf} />
+            <ListRow icon={Trash2} danger label="Delete note" onClick={() => setSheet('delete')} />
           </ListGroup>
         </Sheet>
       )}

@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useNavigationType } from 'react-router-dom'
 import { ArrowUpDown, Check, CheckCircle2, ChevronDown, Search, X } from 'lucide-react'
 import { useInitiatives } from '../api/initiatives'
 import { useDeleteItem, useTasks, useUpdateTaskStatus } from '../api/tasks'
@@ -58,7 +59,7 @@ function Section({ title, tasks, tone, ...rowProps }: {
   return (
     <section className="mb-5" aria-label={title}>
       <h3
-        className={`mb-2 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide ${tone === 'danger' ? 'text-danger' : 'text-text-faint'}`}
+        className={`mb-2 px-1 text-[0.875rem] font-semibold ${tone === 'danger' ? 'text-danger' : 'text-text-muted'}`}
       >
         {title}
         <span className="font-medium normal-case tracking-normal opacity-80"> · {tasks.length}</span>
@@ -98,13 +99,19 @@ export default function TodayPage() {
   const deleteItem = useDeleteItem()
   // To-dos you just ticked stay where they were, struck through, until you swipe them away (or leave the page).
   const [justDone, setJustDone] = useState<Set<number>>(new Set())
-  // The tab you were on survives leaving and coming back (it used to snap back to Today).
+  // Opening the page shows every to-do from every space. Going back to it (from a note, say) or reloading keeps the tab and
+  // the space you had chosen.
+  const comingBack = useNavigationType() === 'POP'
+  useLayoutEffect(() => {
+    if (!comingBack) setInitiativeFilter(null, 'today')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const [view, setView] = useState<View>(() => {
     try {
-      const saved = sessionStorage.getItem('confia.todayView')
-      return saved === 'upcoming' || saved === 'anytime' || saved === 'all' ? saved : 'today'
+      const saved = comingBack ? sessionStorage.getItem('confia.todayView') : null
+      return saved === 'today' || saved === 'upcoming' || saved === 'anytime' ? saved : 'all'
     } catch {
-      return 'today'
+      return 'all'
     }
   })
   useEffect(() => {
@@ -258,7 +265,7 @@ export default function TodayPage() {
         type="button"
         onClick={() => setShowDone((v) => !v)}
         aria-expanded={showDone}
-        className="pressable mb-2 flex items-center gap-1.5 px-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-text-faint"
+        className="pressable mb-2 flex items-center gap-1.5 px-1 text-[0.875rem] font-semibold text-text-muted"
       >
         Completed <span className="font-medium normal-case tracking-normal">· {done.length}</span>
         <ChevronDown size={15} strokeWidth={2.2} className={showDone ? 'rotate-180' : ''} />
@@ -374,7 +381,7 @@ export default function TodayPage() {
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Search your to-dos"
-            className="pressable -ml-2.5 mr-auto flex h-9 items-center gap-2 rounded-full px-3 text-[1rem] font-semibold leading-none text-text"
+            className="pressable -ml-2.5 mr-auto flex h-9 items-center gap-2 rounded-full px-3 text-[0.9375rem] font-semibold leading-none text-text"
           >
             <Search size={18} strokeWidth={2.2} />
             Search

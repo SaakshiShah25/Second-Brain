@@ -17,7 +17,7 @@ const andList = (names: string[]) => (names.length < 2 ? names.join('') : `${nam
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h2 className="mb-1.5 px-1 text-[0.8125rem] font-semibold uppercase tracking-[0.06em] text-text-muted">{title}</h2>
+      <h2 className="mb-1.5 px-1 text-[0.875rem] font-semibold text-text-muted">{title}</h2>
       <div className="overflow-hidden rounded-2xl border border-border bg-bg-card">{children}</div>
     </section>
   )

@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react'
+import LinkChip from '../LinkChip'
 import type { RoomTodo } from '../../api/sharing'
 import { datedLabel, isoLocal, midSentence, timeLabel } from '../../lib/dates'
 
@@ -17,10 +18,13 @@ export default function RoomTodoRow({ todo, canTick, where, onTick, onOpen }: { 
           {todo.done && <Check size={13} strokeWidth={3} />}
         </span>
       </button>
-      <button type="button" onClick={onOpen} className="pressable min-w-0 flex-1 text-left">
+      <div className="min-w-0 flex-1">
+      <button type="button" onClick={onOpen} className="pressable block w-full text-left">
         <span className={`line-clamp-2 text-[0.9375rem] leading-snug ${todo.done ? 'text-text-faint line-through' : ''}`}>{todo.text}</span>
         <span className={`mt-0.5 block text-[0.8125rem] ${late ? 'text-danger' : 'text-text-muted'}`}>{facts.join(' · ')}</span>
       </button>
+      {todo.url && !todo.done && <LinkChip url={todo.url} className="mt-1.5" />}
+      </div>
     </div>
   )
 }

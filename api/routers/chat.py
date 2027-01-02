@@ -134,8 +134,9 @@ def _document_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
 
 
 def _link_reply(user_id: str, body: ChatRequest) -> Optional[dict]:
-    """A pasted link, with or without a few words, goes on its list (links.save)."""
-    if body.as_note or not links.is_link_message(body.text) or not db.links_supported():
+    """A pasted link, with or without a few words, goes on its list (links.save). One that comes with something to do is a to-do, and
+    keeps its link there (links.attach)."""
+    if body.as_note or not links.is_link_message(body.text) or links.is_todo(body.text) or not db.links_supported():
         return None
     try:
         done = links.save(user_id, body.text, body.initiative_id or body.space_id)

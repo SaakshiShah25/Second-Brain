@@ -81,7 +81,7 @@ export default function AppLockGate({ children }: { children: ReactNode }) {
       <div className="mb-4 text-text">
         <ConfiaLogo size={48} />
       </div>
-      <h1 className="mb-1 font-display text-2xl font-semibold tracking-[-0.025em] text-text">MyConfía is locked</h1>
+      <h1 className="mb-1 font-display text-[1.375rem] font-semibold tracking-[-0.025em] text-text">MyConfía is locked</h1>
       <p className="mb-6 flex items-center gap-1 text-sm text-text-muted">
         <ShieldCheck size={14} strokeWidth={1.6} />
         Enter your PIN to continue

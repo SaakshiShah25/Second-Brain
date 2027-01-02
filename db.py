@@ -1391,7 +1391,7 @@ def get_search_chunks(user_id: str, kinds=None, initiative_id=None,
         if date_to:
             q = q.lte("item_date", date_to)
         if person_id is not None:
-            q = q.contains("person_ids", [person_id])
+            q = q.contains("person_ids", [str(person_id)])       # the client joins these as text: a number fails
         return q
     rows = _decrypt_rows("search_chunk", _every(query))
     for r in rows:

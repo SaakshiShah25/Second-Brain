@@ -24,7 +24,7 @@ export interface TaskLink {
   title: string
   image: string | null
   source: string | null
-  kind: 'watch' | 'read' | 'listen' | 'buy' | 'visit'
+  kind: 'watch' | 'read' | 'listen' | 'buy' | 'visit' | 'open' // open: only what a to-do needs (lib/taskLink.ts)
   minutes: number | null
   by: string | null
   tags?: string[]
@@ -211,6 +211,7 @@ export interface PersonRow {
   notes?: number
   open_tasks?: number
   last_noted?: string | null
+  next?: PersonUpcoming | null // the soonest thing in the next 30 days
 }
 
 export interface PeopleResponse {

@@ -70,7 +70,7 @@ export default function DocumentsPage() {
           )}
           {soon.length > 0 && !search.data && (
             <section className="mb-6">
-              <h2 className="mb-2 px-1 text-[0.9375rem] font-medium text-text-muted">Needs renewing</h2>
+              <h2 className="mb-2 px-1 text-[0.875rem] font-semibold text-text-muted">Needs renewing</h2>
               <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">
                 {soon.map((d) => (
                   <button key={d.id} type="button" onClick={() => open(d.id)} className="pressable flex w-full items-center gap-3 px-4 py-3 text-left">
@@ -86,7 +86,7 @@ export default function DocumentsPage() {
       {data?.ready && (all.length > 0 || (checklists?.bundles.length ?? 0) > 0) && !search.data && (
         <section className="mb-6">
           <div className="mb-2 flex items-center justify-between px-1">
-            <h2 className="text-[0.9375rem] font-medium text-text-muted">Checklists</h2>
+            <h2 className="text-[0.875rem] font-semibold text-text-muted">Checklists</h2>
             <button type="button" onClick={() => setChoosing(true)} className="pressable py-1 text-[0.8125rem] font-semibold text-accent">New checklist</button>
           </div>
           {checklists?.bundles.length ? (

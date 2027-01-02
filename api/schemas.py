@@ -90,7 +90,7 @@ class TaskStatusUpdate(BaseModel):
     owner: Optional[str] = None  # "me" | "them"
     # Edits to the task itself. A field sent as null clears it (e.g. remove the time);
     # a field left out is untouched - so these are read with exclude_unset.
-    description: Optional[str] = Field(None, max_length=500)
+    description: Optional[str] = Field(None, max_length=3000)  # room for a pasted link, which is taken out of it (at most 500 are kept)
     due_date: Optional[str] = Field(None, max_length=10)   # YYYY-MM-DD
     due_time: Optional[str] = Field(None, max_length=8)    # HH:MM
     # Options the user sets on a task (needs scripts/migration_38_task_options.sql).
@@ -103,12 +103,13 @@ class TaskStatusUpdate(BaseModel):
     # Lists and repeats (needs scripts/migration_40_lists.sql).
     list_id: Optional[int] = None                          # null = the main Tasks list
     repeat: Optional[str] = Field(None, max_length=20)     # daily | weekdays | weekly | monthly | yearly | hours:N
-    detail: Optional[str] = Field(None, max_length=1000)
+    detail: Optional[str] = Field(None, max_length=3000)
+    link: Optional[str] = Field(None, max_length=2000)     # the address that goes with it; null takes it off
 
 
 class TaskCreate(BaseModel):
     """An item typed straight into a list (the quick-add box), no capture involved."""
-    description: str = Field(..., max_length=500)
+    description: str = Field(..., max_length=3000)         # a link pasted in it is taken out (at most 500 are kept)
     list_id: Optional[int] = None
     due_date: Optional[str] = Field(None, max_length=10)
     due_time: Optional[str] = Field(None, max_length=8)

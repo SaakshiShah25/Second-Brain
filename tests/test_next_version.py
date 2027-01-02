@@ -151,6 +151,26 @@ def test_a_connected_app_never_reaches_them(client):
 
 # ---- links, the editor, Rediscover, the download
 
+FORM = "https://docs.google.com/forms/d/e/1FAIp/viewform?usp=share_link&token=A9"
+
+
+def test_a_todo_keeps_its_link_from_adding_to_removing(client, monkeypatch):
+    monkeypatch.setitem(db._links_seen, "ok", True)
+    tid = client.post("/api/tasks", json={"description": f"Fill the form {FORM}", "list_id": None}).json()["id"]
+    task = lambda: next(t for t in client.get("/api/tasks?status_filter=all").json()["tasks"] if t["id"] == tid)      # noqa: E731
+    assert (task()["description"], task()["link"]["url"], task()["link"]["kind"]) == ("Fill the form", FORM, "open")
+    client.patch(f"/api/tasks/{tid}", json={"description": "Fill the visa form"})
+    assert task()["link"]["url"] == FORM                                                                              # other edits leave it
+    assert client.patch(f"/api/tasks/{tid}", json={"link": "not a link"}).status_code == 400
+    client.patch(f"/api/tasks/{tid}", json={"link": None})
+    assert not task()["link"]
+    client.patch(f"/api/tasks/{tid}", json={"detail": f"Bring photos {FORM}"})
+    assert (task()["detail"], task()["link"]["url"]) == ("Bring photos", FORM)
+    client.patch(f"/api/tasks/{tid}", json={"link": "www.passport.gov.in/apply"})
+    assert task()["link"]["url"] == "https://www.passport.gov.in/apply"
+    assert client.post("/api/tasks", json={"description": "word " * 200, "list_id": None}).status_code == 400
+
+
 def test_a_link_is_tagged_and_moves_with_its_list(client, monkeypatch):
     monkeypatch.setitem(db._links_seen, "ok", True)
     h = client.house

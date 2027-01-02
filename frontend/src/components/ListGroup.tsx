@@ -1,64 +1,53 @@
 import type { ReactNode } from 'react'
 import { ChevronRight, type LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import type { Kind } from '../lib/kinds'
+import IconTile, { KindTile } from './IconTile'
 
-// iOS "inset grouped" list - the Settings-app pattern: a small caps
+// iOS "inset grouped" list - the Settings-app pattern: a small
 // header, a rounded card of hairline-separated rows, and an optional
 // footnote. Used for Settings and any other list of short actions.
 export function ListGroup({ title, footer, children }: { title?: ReactNode; footer?: ReactNode; children: ReactNode }) {
   return (
     <section className="mb-6">
-      {title && <h2 className="mb-1.5 px-4 text-[0.8125rem] font-medium uppercase tracking-wide text-text-faint">{title}</h2>}
-      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card shadow-card">{children}</div>
+      {title && <h2 className="mb-1.5 px-4 text-[0.875rem] font-semibold text-text-muted">{title}</h2>}
+      <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-bg-card">{children}</div>
       {footer && <p className="mt-1.5 px-4 text-[0.8125rem] leading-relaxed text-text-faint">{footer}</p>}
     </section>
   )
 }
 
 interface ListRowProps {
+  // A thing of yours (kind) in its own colour, or an action or a setting (icon) in grey.
+  kind?: Kind
   icon?: LucideIcon
-  iconColor?: string
   // A custom leading visual instead of `icon` (e.g. the Google logo).
   leading?: ReactNode
   label: ReactNode
   detail?: ReactNode
+  // What it is set to now, said quietly on the right ("Dark").
+  value?: ReactNode
   trailing?: ReactNode
   onClick?: () => void
   to?: string
   chevron?: boolean
   danger?: boolean
   disabled?: boolean
-  // Quiet icon tile: a pale tint of iconColor with the icon in iconColor,
-  // instead of a solid fill with a white icon - for rows that shouldn't
-  // compete for attention (Merge, Delete).
-  soft?: boolean
 }
 
-export function ListRow({ icon: Icon, iconColor, leading, label, detail, trailing, onClick, to, chevron, danger, disabled, soft }: ListRowProps) {
+export function ListRow({ kind, icon, leading, label, detail, value, trailing, onClick, to, chevron, danger, disabled }: ListRowProps) {
   const body = (
     <>
       {leading && (
         <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-bg-elevated">{leading}</span>
       )}
-      {Icon && (
-        <span
-          className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg"
-          style={
-            soft
-              ? {
-                  backgroundColor: `color-mix(in srgb, ${iconColor ?? 'var(--sb-accent)'} 14%, transparent)`,
-                  color: iconColor ?? 'var(--sb-accent)',
-                }
-              : { backgroundColor: iconColor ?? 'var(--sb-accent)', color: '#fff' }
-          }
-        >
-          <Icon size={17} strokeWidth={2} />
-        </span>
-      )}
+      {kind && <KindTile kind={kind} size="sm" />}
+      {icon && <IconTile icon={icon} size="sm" quiet danger={danger} />}
       <span className="min-w-0 flex-1">
-        <span className={`block text-base ${danger ? 'text-danger' : 'text-text'}`}>{label}</span>
+        <span className={`block text-[0.9375rem] ${danger ? 'text-danger' : 'text-text'}`}>{label}</span>
         {detail && <span className="mt-0.5 block text-[0.8125rem] leading-snug text-text-muted">{detail}</span>}
       </span>
+      {value && <span className="max-w-[55%] flex-shrink-0 truncate text-[0.9375rem] text-text-muted">{value}</span>}
       {trailing}
       {(chevron || to) && <ChevronRight size={18} strokeWidth={2} className="flex-shrink-0 text-text-faint" />}
     </>

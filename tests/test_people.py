@@ -786,6 +786,26 @@ def test_coming_up_lists_only_the_next_30_days_soonest_first():
         ("todo", "Send the deck", 2), ("away", "On vacation (until 4 Jan 2027)", 8), ("date", "Priya's birthday", 9)]
 
 
+def test_the_list_says_the_next_thing_with_each_person_as_their_page_does(world):
+    from api.routers import people as routes
+    capture(world, "Met Priya", [person("Priya")], summary="- Met Priya",
+            follow_ups=[{"description": "Send Priya the deck", "due_date": "2026-12-29", "owner": "me"},
+                        {"description": "Priya's birthday", "due_date": "2027-01-05", "repeat": "yearly", "list": "Birthdays"}])
+    capture(world, "Met Ravi", [person("Ravi")], summary="- Met Ravi")
+    ids = {p["name"]: p["id"] for p in db.get_people(U)}
+    up = people_brief.next_up(U, D0)
+    assert set(up) == {ids["Priya"]} and up[ids["Priya"]]["label"] == "Send Priya the deck"
+    assert up[ids["Priya"]] == people_brief.upcoming(people.profile(U, ids["Priya"]), D0)[0]
+    assert {p["name"]: "next" in p for p in routes.list_people(U)["people"]} == {"Priya": True, "Ravi": True}
+    assert not any("next" in p for p in people.overview(U))   # connected apps read this one
+
+
+def test_a_childs_birthday_is_not_called_the_parents():
+    dates = people.key_dates("Neha", [], [{"type": "birthday", "text": "Daughter (Mia): Birthday: 5 January", "own": False},
+                                          {"type": "birthday", "text": "Birthday: 5 October", "own": True}])
+    assert [d["description"] for d in dates] == ["Neha's daughter (Mia): birthday", "Neha's birthday"] and all(d["date"] for d in dates)
+
+
 def test_last_conversation_is_the_newest_note_with_what_was_said_about_them(world):
     capture(world, "Met Priya, she works at Acme.", [person("Priya")], summary="- Met Priya at Acme", date_mentioned="2026-12-01")
     capture(world, "Priya wants to move to Pune next year.", [person("Priya")], summary="- Priya wants to move to Pune",
@@ -858,6 +878,20 @@ def test_asking_again_for_an_unchanged_brief_costs_nothing(world, monkeypatch):
     assert seen["calls"] == 1 and charged == [1] and not first["cached"] and second["cached"]
     assert people_brief.brief(U, pid, date(2026, 12, 28), before_model=lambda: charged.append(1))   # a new day reads the dates again
     assert seen["calls"] == 2
+
+
+def test_nobody_slow_is_asked_for_a_recap():
+    rungs = people_brief.llm_chain.RECAP
+    assert rungs[0].model == people_brief.llm_chain.SUPER_NVIDIA and all(r.timeout and r.timeout <= 10 for r in rungs)
+    assert people_brief.llm_chain.QWEN_NVIDIA not in [r.model for r in rungs]
+
+
+def test_notes_of_one_person_are_found(world):
+    capture(world, "Met Priya, she loves golf", [person("Priya", facts=[fact("Loves golf", "likes")])], summary="- Met Priya")
+    pid = db.get_people(U)[0]["id"]
+    world.tables["search_chunk"] = [{"id": n, "user_id": U, "kind": "note", "entity_id": n, "title": "", "text": "x", "item_date": None, "person_ids": who, "initiative_id": None, "meta": {}}
+                                    for n, who in ((1, [pid]), (2, [pid + 1]))]
+    assert [r["id"] for r in db.get_search_chunks(U, person_id=pid)] == [1]                  # a number used to fail in the real client
 
 
 def test_a_brief_for_someone_with_nothing_saved_makes_no_model_call(world, monkeypatch):

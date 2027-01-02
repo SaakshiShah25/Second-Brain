@@ -7,11 +7,13 @@ export type InitiativeFilter = null | -1 | number
 // own - so opening a space on the Notes tab no longer quietly narrows what Today shows.
 export type FilterScope = 'spaces' | 'today'
 
-function makeStore(key: string) {
+// `lasting` = remembered after the app is closed.
+function makeStore(key: string, lasting = true) {
+  const box = () => (lasting ? localStorage : sessionStorage)
   const listeners = new Set<() => void>()
   function read(): InitiativeFilter {
     try {
-      const raw = localStorage.getItem(key)
+      const raw = box().getItem(key)
       if (raw === null) return null
       const n = Number(raw)
       return Number.isInteger(n) && (n === -1 || n > 0) ? n : null
@@ -25,8 +27,8 @@ function makeStore(key: string) {
     set(value: InitiativeFilter) {
       current = value
       try {
-        if (value === null) localStorage.removeItem(key)
-        else localStorage.setItem(key, String(value))
+        if (value === null) box().removeItem(key)
+        else box().setItem(key, String(value))
       } catch {
         // Private mode etc. - the choice still holds for this session.
       }
@@ -43,7 +45,8 @@ function makeStore(key: string) {
 
 const stores: Record<FilterScope, ReturnType<typeof makeStore>> = {
   spaces: makeStore('confia.initiativeFilter'),
-  today: makeStore('confia.todayFilter'),
+  // My to-dos opens on every space each time (TodayPage), so its choice is only kept for going back and reloading.
+  today: makeStore('confia.todayFilter', false),
 }
 
 export function setInitiativeFilter(value: InitiativeFilter, scope: FilterScope = 'spaces') {
